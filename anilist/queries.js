@@ -1,0 +1,34 @@
+const AniQueries=(()=>{
+ const card=`fragment Card on Media {
+  id type isAdult title { english romaji native }
+  coverImage { large } bannerImage genres format averageScore status seasonYear
+ }`
+ const summary=`description(asHtml:false) popularity season episodes duration
+ startDate { year month day }`
+ const home=`query Home($ids:[Int],$season:MediaSeason,$year:Int){
+  featured:Page(perPage:10){media(type:ANIME,isAdult:false,id_in:$ids){...Card ${summary}}}
+  trending:Page(perPage:10){media(type:ANIME,isAdult:false,sort:TRENDING_DESC){...Card}}
+  popular:Page(perPage:10){media(type:ANIME,isAdult:false,sort:POPULARITY_DESC){...Card}}
+  rated:Page(perPage:10){media(type:ANIME,isAdult:false,sort:SCORE_DESC){...Card}}
+  seasonal:Page(perPage:10){media(type:ANIME,isAdult:false,season:$season,seasonYear:$year,sort:POPULARITY_DESC){...Card}}
+  upcoming:Page(perPage:10){media(type:ANIME,isAdult:false,status:NOT_YET_RELEASED,sort:POPULARITY_DESC){...Card}}
+ } ${card}`
+ const search=`query Browse($page:Int,$search:String,$genre:String,$formats:[MediaFormat],$status:MediaStatus,$season:MediaSeason,$year:Int,$sort:[MediaSort]){
+  Page(page:$page,perPage:20){
+   pageInfo{hasNextPage}
+   media(type:ANIME,isAdult:false,search:$search,genre:$genre,format_in:$formats,status:$status,season:$season,seasonYear:$year,sort:$sort){...Card ${summary}}
+  }
+ } ${card}`
+ const detail=`query Details($id:Int!){
+  Media(id:$id,type:ANIME,isAdult:false){
+   ...Card ${summary}
+   tags {name isMediaSpoiler isGeneralSpoiler isAdult}
+   studios {nodes{name}}
+   characters(page:1,perPage:8,sort:[ROLE,RELEVANCE]){nodes{name{full} image{medium}}}
+   relations {edges{relationType node{...Card}}}
+   recommendations(page:1,perPage:8,sort:RATING_DESC){nodes{mediaRecommendation{...Card}}}
+   externalLinks{site url type}
+  }
+ } ${card}`
+ return {home,search,detail}
+})()

@@ -1,0 +1,37 @@
+const Anime=(()=>{
+ const client=new AniClient()
+ const keys=items=>items.filter(MediaModel.valid).map(registerAnime)
+ async function home(){
+  const {data,stale}=await client.request('home',{ids:banners,...MediaModel.season()})
+  keys(data.featured.media)
+  const groups=['trending','popular','rated','seasonal','upcoming'].map(k=>keys(data[k].media))
+  return {groups,stale}
+ }
+ async function search(options,page=1){
+  const {data,stale}=await client.request('search',{...options,page})
+  return {list:keys(data.Page.media),more:data.Page.pageInfo.hasNextPage,stale}
+ }
+ async function details(i){
+  const {data,stale}=await client.request('detail',{id:catalog[i].aniId})
+  registerAnime(data.Media)
+  return {item:catalog[i],stale}
+ }
+ // Retain only card fields for titles the viewer explicitly saves or opens.
+ function remember(i){
+  if(ids.includes(i))return
+  const c=catalog[i]
+  try{localStorage.setItem('dekoy:card:'+i,JSON.stringify({
+   id:c.aniId,title:c.title,type:'ANIME',genres:c.genres,format:c.format,
+   bannerImage:c.banner,coverImage:{large:c.cover},averageScore:c.score,status:c.status,seasonYear:c.year
+  }))}catch{}
+ }
+ function restore(i){
+  if(!Number.isSafeInteger(i)||i<0)return false
+  if(catalog[i])return true
+  try{
+   const raw=JSON.parse(localStorage.getItem('dekoy:card:'+i))
+   return MediaModel.valid(raw)&&MediaModel.key(raw.id)===i&&registerAnime(raw)===i
+  }catch{return false}
+ }
+ return {home,search,details,remember,restore}
+})()

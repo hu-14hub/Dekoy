@@ -21,7 +21,7 @@ function read(key){
  try{
   const value=JSON.parse(localStorage.getItem(key)||'[]')
   if(!Array.isArray(value))throw Error()
-  return [...new Set(value.filter(i=>ids.includes(i)))]
+  return [...new Set(value.filter(Anime.restore))]
  }catch{limited=true;return []}
 }
 let saved=read('wanoList'),recent=read('wanoRecent')
@@ -46,9 +46,10 @@ function round(symbol,label,handler,extra=''){
 }
 function media(i,priority=false){
  const item=catalog[i]
- return `<div class="image" style="--position:${item.position}%"><img alt="" src="${item.image}" ${priority?'fetchpriority="high"':'loading="lazy"'} onload="this.parentNode.classList.add('ready')" onerror="this.parentNode.classList.add('failed');this.hidden=true"><span>Artwork unavailable</span></div>`
+ return `<div class="image" style="--position:${item.position}%"><img alt="" src="${esc(priority&&ids.includes(i)?'art/'+item.aniId+'.jpg':item.image)}" ${priority?'fetchpriority="high"':'loading="lazy"'} onload="this.parentNode.classList.add('ready')" onerror="imageFallback(this,${i})"><span>Artwork unavailable</span></div>`
 }
 function save(i){
+ Anime.remember(i)
  const added=!saved.includes(i)
  saved=added?[i,...saved]:saved.filter(n=>n!==i)
  persist('wanoList',saved,added?'Added to My List':'Removed from My List')
@@ -61,12 +62,12 @@ function save(i){
 }
 function actions(i,detail=false){
  const has=saved.includes(i)
- return `<div class="actions"><button class="ts-button" onclick="watch(${i})">${icon('play')} ${recent.includes(i)?'Continue':'Watch Now'}</button>
+ return `<div class="actions">${catalog[i].url?`<button class="ts-button" onclick="watch(${i})">${icon('play')} ${recent.includes(i)?'Continue':'Watch Now'}</button>`:`<a class="ts-button" href="https://anilist.co/anime/${catalog[i].aniId}" target="_blank" rel="noopener noreferrer">AniList ${icon('external')}</a>`}
  ${round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)}
  ${detail?'':round('info','More info',`details(${i})`)}</div>`
 }
 function metadata(i){
- return `<div class="meta">${catalog[i].genres.map(g=>`<span>${g}</span>`).join('')}<small>${i?catalog[i].type:'Ep. 892'}</small></div>`
+ return `<div class="meta">${catalog[i].genres.slice(0,3).map(g=>`<span>${esc(g)}</span>`).join('')}<small>${i?catalog[i].type:'Ep. 892'}</small></div>`
 }
 // Keep decoded title images for the current session. A failed load leaves the
 // accessible text heading intact and can be retried on a later visit.
@@ -99,10 +100,11 @@ function feature(n){
  const actionIndex=[...panel.querySelectorAll('button')].indexOf(document.activeElement)
  slide=next
  const i=features[slide]
- const [title,subtitle]=names[i].split(': ')
+ const heroName=i?catalog[i].name:names[0]
+ const [title,subtitle]=esc(heroName).split(': ')
  const previous=panel.querySelector('.scene:last-of-type')
  panel.innerHTML=`<div class="scene scene${i}">${media(i,true)}</div>
- <article><h1 aria-label="${names[i]}" class="${i?'':'wano'}">${i?title:'ONE PIECE'}${subtitle?` <span>${subtitle}</span>`:''}</h1>${metadata(i)}<p>${desc[i]}</p>${actions(i)}</article>`
+ <article><h1 aria-label="${esc(heroName)}" class="${i?'':'wano'}">${i?title:'ONE PIECE'}${subtitle?` <span>${subtitle}</span>`:''}</h1>${metadata(i)}<p>${esc(teaser(i))}</p>${actions(i)}</article>`
  applyLogo(i,panel.querySelector('h1'))
  if(previous){
   previous.setAttribute('aria-hidden','true')
@@ -120,9 +122,10 @@ function home(){
  <div id="feature" aria-live="polite"></div>
  <div class="dots" role="group" aria-label="Choose a feature" aria-keyshortcuts="ArrowLeft ArrowRight Home End">${features.map((f,j)=>`<button aria-label="Feature ${names[f]}, ${j+1} of ${features.length}" aria-controls="feature" onclick="feature(${j})"></button>`).join('')}</div>
  <div class="arrows">${round('left','Previous','feature(slide-1)')}${round('right','Next','feature(slide+1)')}</div></div>
- <div id="personal"></div>${row('Popular Series',[1,4,6,5,2,3,0])}${row('Anime Movies',movies)}`
+ <div id="personal"></div><div id="discover">${localHome()}</div>`
  feature(slide)
  collections()
+ discover()
  let start
  $('#hero').ontouchstart=e=>start=e.touches[0]
  $('#hero').ontouchend=e=>{
@@ -132,8 +135,8 @@ function home(){
 }
 function cards(list,continuing=false){
  return list.map(i=>`<button class="card" data-id="${i}" onclick="details(${i})">
- <div class="pic">${media(i)}<span class="preview"><span>${catalog[i].type} · ${catalog[i].provider}</span>${icon('info')}</span></div>
- <strong>${names[i]}</strong><div class="sub">${continuing?'Continue on '+catalog[i].provider:genres[i]}</div></button>`).join('')
+ <div class="pic">${media(i)}<span class="preview"><span>${catalog[i].type} · ${catalog[i].provider||'AniList'}</span>${icon('info')}</span></div>
+ <strong>${esc(catalog[i].name)}</strong><div class="sub">${continuing?'Continue on '+catalog[i].provider:cardInfo(i)}</div></button>`).join('')
 }
 function row(label,list,continuing=false){
  if(!list.length)return ''
@@ -164,24 +167,16 @@ function expandRow(btn){
 function collections(){
  const seeds=[...new Set([...recent,...saved])]
  const score=i=>seeds.reduce((sum,j)=>sum+catalog[i].genres.filter(g=>catalog[j].genres.includes(g)).length,0)
- const picks=ids.filter(i=>!seeds.includes(i)&&score(i)).sort((a,b)=>score(b)-score(a)).slice(0,5)
+ const suggested=seeds.flatMap(i=>catalog[i].recommendations||[])
+ const picks=[...new Set([...suggested.filter(i=>!seeds.includes(i)),...ids.filter(i=>!seeds.includes(i)&&score(i)).sort((a,b)=>score(b)-score(a))])].slice(0,5)
  const personal=$('#personal')
  personal.classList.toggle('paired',Boolean(recent.length&&saved.length&&recent.length<=2&&saved.length<=2))
  personal.innerHTML=row('Continue Watching',recent,true)+row('My List',saved)+row('Picked for You',picks)
  updateRails()
 }
 function grid(){
- const query=$('input')?.value.trim().toLowerCase().replaceAll("'","’")||''
- const list=(page===3?saved:ids).filter(i=>{
-  const item=catalog[i]
-  return (page!==1||item.type==='Series')&&(page!==2||item.type==='Movie')&&
-   (filter==='All'||item.genres.includes(filter))&&
-   (item.name+' '+genres[i]).toLowerCase().includes(query)
- })
- $('.results').innerHTML=list.length?`<div class="grid">${cards(list)}</div>`:
- `<div class="empty">${icon(page===3?'list':'search')}<h2>${page===3?'Your list is empty':'No matches found'}</h2>
- <p>${page===3?'Select + on a title to keep it here.':'Try a different title or genre.'}</p>
- <button class="ts-button" onclick="go(${page===3?1:4})">${page===3?'Browse Series':'Clear search'}</button></div>`
+ if(page===3)displayList(saved)
+ else browse()
 }
 function choose(btn){
  filter=btn.textContent
@@ -200,6 +195,7 @@ function alignNav(){
  nav.style.setProperty('--active-w',active.offsetWidth+'px')
 }
 function render(){
+ cancelBrowse()
  if(modal.open)modal.close()
  page=Math.max(0,routes.indexOf(location.hash.slice(1)))
  document.title=tabs[page]+' · Wano'
@@ -208,13 +204,14 @@ function render(){
  alignNav()
  if(!page)home()
  else{
-  const options=[...new Set(catalog.filter(c=>c.type===(page===1?'Series':'Movie')).flatMap(c=>c.genres))]
+  const options=MediaModel.genres
   main.innerHTML=`<section class="library"><h1>${tabs[page]}</h1>
   ${page===4?`<label>${icon('search')}<input type="search" placeholder="Search by title or genre" aria-label="Search by title or genre"></label>`:''}
   ${page<3?`<div class="filters">${['All',...options].map(g=>`<button aria-pressed="${g==='All'}" onclick="choose(this)">${g}</button>`).join('')}</div>`:''}
+  ${page===4?advanced():''}
   <div class="results" aria-live="polite"></div></section>`
   grid()
-  if(page===4){$('input').focus();$('input').oninput=grid}
+  if(page===4){$('input').focus();$('input').oninput=()=>browse(true)}
  }
  scrollTo(0,0)
 }
@@ -225,8 +222,13 @@ function show(html){
  if(!modal.open)modal.showModal()
 }
 function details(i){
- show(`<div class="cover">${media(i,true)}</div><article><h2 id="dialog-title">${names[i]}</h2>${metadata(i)}<p>${desc[i]}</p>${actions(i,true)}
- ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}</article>`)
+ const c=catalog[i]
+ show(`<div class="cover">${media(i,true)}</div><article><h2 id="dialog-title">${esc(c.name)}</h2>${metadata(i)}
+ <p class="synopsis">${esc(c.description)}</p>${actions(i,true)}
+ ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
+ <div id="facts" aria-live="polite"></div></article>`)
+ modal.scrollTop=0
+ loadFacts(i)
 }
 function finish(i){
  recent=recent.filter(n=>n!==i)
@@ -242,12 +244,13 @@ function refreshPersonal(i){
 }
 function watch(i){
  const {url,provider}=catalog[i]
- show(`<div class="cover">${media(i,true)}</div><article><h2 id="dialog-title">${names[i]}</h2>
+ show(`<div class="cover">${media(i,true)}</div><article><h2 id="dialog-title">${esc(catalog[i].name)}</h2>
  <p>${i===0?'Episode 892 · The Land of Wano!<br>':''}Opens on ${provider} in a new tab. Availability depends on your region and subscription.</p>
  <a class="ts-button" href="${url}" target="_blank" rel="noopener noreferrer" onclick="record(${i})">${icon('play')} Watch on ${provider} ${icon('external')}</a></article>`)
  modal.querySelector('a').focus()
 }
 function record(i){
+ Anime.remember(i)
  recent=[i,...recent.filter(n=>n!==i)]
  modal.close()
  persist('wanoRecent',recent)
@@ -269,7 +272,7 @@ modal.onclick=e=>{
  if(e.target===modal&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))modal.close()
 }
 document.addEventListener('keydown',e=>{
- if(modal.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input'))return
+ if(modal.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select'))return
  if(e.key==='/'){e.preventDefault();go(4)}
  if(e.target.closest('#hero')&&['Home','End'].includes(e.key)){
   e.preventDefault()
@@ -294,4 +297,3 @@ window.onresize=()=>{alignNav();updateRails()}
 render()
 document.fonts.ready.then(alignNav)
 if(limited)notify('Some saved data could not be loaded.')
-
