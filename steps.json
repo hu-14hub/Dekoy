@@ -1,0 +1,3 @@
+[["tap",".save0"],["tap",".ts-button"],["see","dialog a[href*=GRVDQ1G4R]"],["key","Escape"],["see",".ts-button:focus"],["reopen"],["tap","nav button:last-child"],["see",".grid","One Piece"],["tap","#search"],["type","frieren"],["see",".grid","Frieren"],["tap",".card"],["see","dialog","Frieren"],["key","Escape"],["see",".card:focus"]]
+
+

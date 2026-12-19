@@ -1,0 +1,11 @@
+.taste-skill/
+node_modules/
+*.zip
+Thumbs.db
+.DS_Store
+
+# Superseded demo assets and temporary source notes
+/hero.png
+/shows.png
+/sample.mp4
+/art/*.txt
