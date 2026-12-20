@@ -10,6 +10,7 @@ struct Choice {
     bool selected = false;
 };
 struct Snapshot {
+    EpisodeCues::Prompt prompt;
     double time = 0, duration = 0, volume = 100, speed = 1;
     bool paused = false, muted = false, buffering = true;
     std::vector<Choice> audio, subs;
@@ -100,7 +101,7 @@ public:
         return !work.empty();
     }
 
-    void publish(mpv_handle* mpv, double time) {
+    void publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next) {
         auto number = [&](const char* key, double fallback) {
             double v{};
             return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v) >= 0 && std::isfinite(v) ? v : fallback;
@@ -116,6 +117,7 @@ public:
         client.buffering = flag("paused-for-cache");
         client.volume = number("volume",100);
         client.speed = number("speed",1);
+        client.prompt=cues.at(time,client.duration,client.speed,next);
         if (tracksDirty) tracks(mpv);
         if (GetTickCount64() >= errorUntil) client.error.clear();
         std::lock_guard guard(lock);

@@ -1,11 +1,13 @@
 #pragma once
 #include <commdlg.h>
 #include <atomic>
+#include "cues.h"
 #include <charconv>
 #include <string_view>
 
 // The only input is the inherited pipe. No listener, shell, or mpv command passthrough.
 struct Bridge {
+    EpisodeCues cues;
     bool enabled = false;
     std::atomic<int> navigation{0};
     bool paused = false, muted = false;
@@ -76,6 +78,16 @@ struct Bridge {
         if (split == line.npos) throw std::runtime_error("Invalid control");
         auto key = line.substr(0, split);
         auto arg = line.substr(split + 1);
+        if (key=="intro" || key=="outro") {
+            EpisodeCues::Range range;
+            auto begin=arg.data(), end=begin+arg.size();
+            auto a=std::from_chars(begin,end,range.start);
+            if (a.ec!=std::errc{} || a.ptr==end || *a.ptr!=' ') throw std::runtime_error("Invalid cue");
+            auto b=std::from_chars(a.ptr+1,end,range.end);
+            if (b.ec!=std::errc{} || b.ptr!=end || !range.valid(604800)) throw std::runtime_error("Invalid cue");
+            (key=="intro"?cues.onlineIntro:cues.onlineOutro)=range;
+            return;
+        }
         double value{};
         auto parsed = std::from_chars(arg.data(), arg.data()+arg.size(), value);
         if (parsed.ec != std::errc{} || parsed.ptr != arg.data()+arg.size() ||
@@ -84,6 +96,10 @@ struct Bridge {
             check(mpv_set_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &value), "seek");
         } else if (key == "volume" && value <= 100) {
             check(mpv_set_property(mpv, "volume", MPV_FORMAT_DOUBLE, &value), "volume");
+        } else if (key=="countdown" && value<=1) {
+            cues.countdownEnabled=value!=0;
+        } else if (key=="cancel-next" && value==1) {
+            cues.canceled=true;
         } else if (key == "navigation" && value <= 3 && value == int(value)) {
             navigation = int(value);
         } else if (key == "pause" && value <= 1) flag(mpv, "pause", value != 0);
@@ -113,7 +129,7 @@ struct Bridge {
         return true;
     }
 
-    void publish(mpv_handle* mpv, double position) {
+    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt) {
         double duration{};
         int pause{}, mute{};
         if (!std::isfinite(position)) return;
@@ -127,8 +143,9 @@ struct Bridge {
         paused = pause;
         muted = mute;
         std::printf("{\"v\":1,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
+                    "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
-                    paused ? "paused" : "playing", position, duration, volume,
+                    paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
         std::fflush(stdout);
     }

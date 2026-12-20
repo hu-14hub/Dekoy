@@ -70,7 +70,7 @@ public:
         dc->SetTarget(bitmap.Get());
         dc->SetDpi(96,96);
     }
-    void begin(float scale, float opacity, float w, float h) {
+    void begin(float scale, float opacity, float w, float h,bool shadeVideo=true) {
         alpha = opacity;
         dc->BeginDraw();
         dc->SetTransform(Matrix3x2F::Scale(scale,scale));
@@ -80,6 +80,7 @@ public:
             fade->SetEndPoint(Point2F(0,to));
             dc->FillRectangle(RectF(0,std::min(from,to),w,std::max(from,to)),fade.Get());
         };
+        if (!shadeVideo) return;
         shade(std::min(140.f,h*.4f),0,.83f);
         shade(std::max(0.f,h-235),h,1);
     }

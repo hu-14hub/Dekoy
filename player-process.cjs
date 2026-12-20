@@ -6,11 +6,17 @@ const {createResolver,episodeKey}=require('./media-sources.cjs')
 const binary=path.join(__dirname,'native','DekoyPlayer','build','bin','DekoyPlayer.exe')
 const active=new Set(['playing','paused'])
 function validState(s){
- return s?.v===1&&(s.state==='loading'||s.state==='next'||s.state==='previous'||s.state==='ended'||s.state==='stopped'||(
+ return s?.v===1&&(s.state==='loading'||s.state==='next'||s.state==='previous'||s.state==='completed'||s.state==='ended'||s.state==='stopped'||(
   active.has(s.state)&&[s.position,s.duration,s.volume].every(Number.isFinite)&&
   s.duration>=0&&typeof s.muted==='boolean'&&typeof s.fullscreen==='boolean'))
 }
 function control(action,value,state){
+ if(action==='timing'&&['intro','outro'].includes(value?.kind)&&
+    Number.isFinite(value.start)&&Number.isFinite(value.end)&&value.start>=0&&
+    value.end>value.start&&value.end-value.start<=300&&value.end<=Math.min(state.duration,604800))
+  return value.kind+' '+value.start+' '+value.end
+ if(action==='cancel-next'&&value===true)return 'cancel-next 1'
+ if(action==='countdown'&&typeof value==='boolean')return 'countdown '+Number(value)
  if(action==='navigation'&&Number.isInteger(value)&&value>=0&&value<=3)return 'navigation '+value
  if(['pause','mute','fullscreen'].includes(action)&&typeof value==='boolean')
   return action+' '+Number(value)

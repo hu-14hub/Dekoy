@@ -3,7 +3,7 @@
 #include "controls.h"
 
 namespace ui {
-enum Control { None, Back, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, Full, Previous, Next, Seek, Item };
+enum Control { None, Back, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, Full, Previous, Next, Skip, CancelNext, Seek, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
 class Overlay {
@@ -58,6 +58,14 @@ class Overlay {
     }
     void activate(HWND hwnd,Control id) {
         switch(id) {
+        case Skip:
+            if (available(Skip)) change("time-pos",data.prompt.target);
+            focus=None;
+            break;
+        case CancelNext:
+            if (available(CancelNext)) *canceled=true;
+            focus=None;
+            break;
         case Previous: case Next:
             if (available(id)) {
                 destination=id==Next?"next":"previous";
@@ -82,8 +90,11 @@ class Overlay {
 public:
     Mailbox mailbox;
     std::atomic<int>* navigation=nullptr;
+    std::atomic<bool>* canceled=nullptr;
     const char* destination=nullptr;
     bool available(Control id) const {
+        if (id==Skip) return data.prompt.target>data.time;
+        if (id==CancelNext) return canceled && !*canceled && data.prompt.countdown>0;
         if (id!=Previous && id!=Next) return true;
         return navigation && (navigation->load() & (id==Previous?1:2));
     }
@@ -120,7 +131,7 @@ public:
             else if (code==VK_HOME||code==VK_END) cursor=code==VK_HOME?0:std::max(0,count-1);
             else return false;
         } else if (code==VK_TAB) {
-            constexpr Control order[]={Back,Previous,Next,Seek,Mute,Volume,Rewind,Play,Forward,Audio,Captions,Speed,Full};
+            constexpr Control order[]={Back,Skip,CancelNext,Previous,Next,Seek,Mute,Volume,Rewind,Play,Forward,Audio,Captions,Speed,Full};
             constexpr int n=int(std::size(order));
             int index=int(std::find(order,order+n,focus)-order);
             bool reverse=GetKeyState(VK_SHIFT)<0;
@@ -135,6 +146,8 @@ public:
         else if (code=='A') open(Audio);
         else if (code=='C') open(Captions);
         else if (code=='S') open(Speed);
+        else if (code=='I' && available(Skip)) activate(hwnd,Skip);
+        else if (code=='X' && available(CancelNext)) activate(hwnd,CancelNext);
         else if (code=='N') activate(hwnd,Next);
         else if (code=='P') activate(hwnd,Previous);
         else if (code=='F') activate(hwnd,Full);
@@ -197,6 +210,7 @@ public:
 
 inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     data=mailbox.snapshot();
+    if (!available(focus)) focus=None;
     tick();
     // Move text subtitles above the transport while controls are showing.
     bool lift=visible && !data.subs.empty() && !data.subs.front().selected;
@@ -204,13 +218,47 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         mailbox.enqueue("sub-pos",lift?"70":"100");
         raised=lift;
     }
-    if (!visible) return;
+    const bool skip=available(Skip), countdown=available(CancelNext);
+    hits.clear();
+    if (!visible && !skip && !countdown) return;
     scale=std::min({pixelsX/720.f,pixelsY/350.f,
         std::clamp(std::min(pixelsX/960.f,pixelsY/520.f),.85f,1.85f)});
     float w=pixelsX/scale,h=pixelsY/scale;
     float y=h-48,bar=h-109,mid=w/2;
+    // Keep prompts anchored as the transport fades or the pointer moves over them.
+    auto prompts=[&] {
+        if ((!skip && !countdown) || menu!=None || drag!=None) return;
+        c.begin(scale,1,w,h,false);
+        float right=w-34,cy=h-181;
+        if (countdown) {
+            auto panel=RectF(right-216,cy-22,right,cy+22);
+            c.box(panel,22,.92f,0x15151a);
+            c.border(panel,22,.28f);
+            c.text(L"Next episode in "+std::to_wstring(data.prompt.countdown)+L"s",
+                RectF(right-208,cy-19,right-46,cy+19),15);
+            auto cancel=center(right-23,cy,34,34);
+            hits.push_back({CancelNext,cancel});
+            c.box(cancel,17,hit().id==CancelNext?.35f:.15f);
+            if (focus==CancelNext) c.border(cancel,17,1,2);
+            c.icon(L'\uE8BB',right-23,cy,13);
+            right-=228;
+        }
+        if (skip) {
+            auto r=RectF(right-148,cy-22,right,cy+22);
+            hits.push_back({Skip,r});
+            c.box(r,22,hit().id==Skip?1.f:.94f);
+            if (focus==Skip) c.border(center(right-74,cy,156,52),26,1,2);
+            c.icon(L'\uE893',right-122,cy,16,0x111115);
+            c.text(std::string_view(data.prompt.kind)=="intro"?L"Skip Intro":L"Skip Outro",
+                RectF(right-108,cy-20,right-10,cy+20),16,false,1,false,0x111115);
+        }
+        c.end();
+    };
+    if (!visible) {
+        prompts();
+        return;
+    }
     c.begin(scale,opacity,w,h);
-    hits.clear();
     std::wstring tooltip;
     float tipX=0;
     auto add=[&](Control id,Rect r,const wchar_t* name,int index=-1) {
@@ -333,5 +381,6 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             right-3,top+43+36.f*rows*(first+rows)/count),2,.5f);
     }
     c.end();
+    prompts();
 }
 } // namespace ui

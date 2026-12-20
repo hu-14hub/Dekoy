@@ -6,7 +6,7 @@ const EpisodeSource=(()=>{
  const day=86400000
  async function query(url,normalize){
   const host=new URL(url).host
-  const {data}=await cache.run('episodes-v3:'+url,6*3600000,async()=>{
+  const {data}=await cache.run('episodes-v4:'+url,6*3600000,async()=>{
    if(until.get(host)>Date.now())throw new AniError('Cooling down',429)
    const res=await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(6500)})
    if(res.status===429)until.set(host,AniError.reset(res.headers))
@@ -59,7 +59,7 @@ const EpisodeSource=(()=>{
    const url=safeURL(image.url)
    if(/^https:\/\/artworks\.thetvdb\.com\/.*\.(png|webp)$/i.test(url))logoUrls.push(url)
   }
-  return {entries,tvdb:Number(raw.mappings.thetvdb_id),logoUrls}
+  return {entries,mal:Number(raw.mappings.mal_id),tvdb:Number(raw.mappings.thetvdb_id),logoUrls}
  }
  const lookup=id=>query('https://api.ani.zip/mappings?anilist_id='+id,raw=>normalize(raw,id))
  async function maze(tvdb){
@@ -138,5 +138,23 @@ const EpisodeSource=(()=>{
   for(const row of rows)if(!row.name&&row.originalName)row.name=row.originalName
   return rows
  }
- return {load,normalize,merge,fillGaps,logos:async id=>(await lookup(id)).logoUrls||[]}
+ // AniSkip timings are release-specific. Ignore mismatched cuts and uncertain IDs.
+ async function timings(id,episode,duration){
+  if(!Number.isSafeInteger(episode)||episode<1||duration<300||!Number.isFinite(duration))return []
+  const {mal}=await lookup(id)
+  if(!Number.isSafeInteger(mal)||mal<1)return []
+  const url='https://api.aniskip.com/v2/skip-times/'+mal+'/'+episode+'?types[]=op&types[]=ed&episodeLength=0'
+  const rows=await query(url,data=>data.found&&Array.isArray(data.results)?data.results:[])
+  const cues=[]
+  for(const row of rows){
+   const kind=row?.skipType==='op'?'intro':row?.skipType==='ed'?'outro':null
+   const start=row?.interval?.startTime,end=row?.interval?.endTime
+   if(!kind||![start,end,row.episodeLength].every(Number.isFinite)||
+      Math.abs(row.episodeLength-duration)>12||start<0||end>duration+1||
+      end-start<2||end-start>300||cues.some(c=>c.kind===kind))continue
+   cues.push({kind,start:Math.round(start*1000)/1000,end:Math.min(duration,Math.round(end*1000)/1000)})
+  }
+  return cues
+ }
+ return {load,normalize,merge,fillGaps,timings,logos:async id=>(await lookup(id)).logoUrls||[]}
 })()

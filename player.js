@@ -24,6 +24,14 @@ const LocalPlayer=(()=>{
   if(!response.ok)throw Error('Sources unavailable')
   return (await response.json()).sources
  }
+ async function detect(ep,duration){
+  if(catalog[ep.i].type==='Movie')return
+  const cues=await EpisodeSource.timings(ep.aniId,ep.episode,duration).catch(()=>[])
+  for(const cue of cues){
+   if(ep!==nowPlaying||ep.stopRequested||!active(current.state)||cue.end>current.duration)return
+   await send('timing',cue)
+  }
+ }
  async function navigation(ep){
   const mask=await Promise.all([-1,1].map(async direction=>{
    const n=ep.numbers[ep.index+direction]
@@ -34,6 +42,7 @@ const LocalPlayer=(()=>{
   if(ep!==nowPlaying||!active(current.state))return
   ep.mask=mask[0]+mask[1]
   if(ep.mask)send('navigation',ep.mask)
+  if(ep.mask&2)send('countdown',autoplay)
  }
  function sync(){
   const ep=nowPlaying
@@ -58,14 +67,18 @@ const LocalPlayer=(()=>{
     if(ep.prepared)send('pause',false)
     navigation(ep)
    }
+   if(current.duration>0&&!ep.detecting){
+    ep.detecting=true
+    detect(ep,current.duration)
+   }
    if(ep.seeking&&(Math.abs(current.position-ep.start)<1||Date.now()-ep.seeking>3500))ep.seeking=0
    if(!ep.saved||Date.now()-ep.saved>=2000||ep.paused!==(current.state==='paused'))checkpoint()
    ep.paused=current.state==='paused'
   }else if(!running(current.state)){
    const ended=current.state==='ended'
-   if(ended&&ep.ready)WatchHistory.save(ep,0,current.duration||0,true)
+   if((ended||current.state==='completed')&&ep.ready)WatchHistory.save(ep,0,current.duration||0,true)
    const direction=ep.stopRequested?follow:current.state==='previous'?-1:
-    current.state==='next'||(ended&&autoplay)?1:0
+    current.state==='next'||(ended&&autoplay&&!ep.cancelNext)?1:0
    follow=0
    if(direction&&ep.numbers[ep.index+direction]!==undefined)advance(ep,direction)
   }
@@ -156,6 +169,11 @@ const LocalPlayer=(()=>{
     const response=await request(action,value,session)
     const data=await response.json()
     if(session!==token)return
+    // Optional timing updates can race EOF or a duration change. Keep polling the owner.
+    if(!response.ok&&['timing','cancel-next','countdown'].includes(action)){
+     timer=setTimeout(()=>send('state'),250)
+     return
+    }
     if(!response.ok)throw new Error(data.message||'Playback request failed.')
     if(active(current.state)&&!active(data.state)&&data.state!=='ended')checkpoint()
     current=data
@@ -215,6 +233,8 @@ const LocalPlayer=(()=>{
   row.className='episode-playback'
   row.innerHTML=`<button class="ts-button" data-play></button>
    <select aria-label="Playback source" hidden></select>
+   <button class="episode-control skip" hidden></button>
+   <button class="episode-control countdown" hidden></button>
    <button class="episode-control restart" hidden>Start over</button>
    <button class="episode-control previous" hidden>Previous</button>
    <button class="episode-control next" hidden>Next</button>
@@ -227,11 +247,22 @@ const LocalPlayer=(()=>{
   const select=row.querySelector('select'),status=row.querySelector('[role=status]')
   const refresh=row.querySelector('.source-refresh')
   const restart=row.querySelector('.restart'),previous=row.querySelector('.previous'),next=row.querySelector('.next')
+  const skip=row.querySelector('.skip'),countdown=row.querySelector('.countdown')
+  skip.onclick=()=>{
+   if(current.skipEnd>current.position)send('seek',current.skipEnd)
+  }
+  countdown.onclick=()=>{
+   if(!nowPlaying||!current.countdown)return
+   nowPlaying.cancelNext=true
+   countdown.hidden=true
+   send('cancel-next',true)
+  }
   const toggle=row.querySelector('input')
   toggle.closest('label').hidden=context.numbers.length<2
   toggle.checked=autoplay
   toggle.onchange=()=>{
    autoplay=toggle.checked
+   if(active(current.state)&&(nowPlaying?.mask&2))send('countdown',autoplay)
    persist('dekoy:autoplay',autoplay)
   }
   previous.onclick=()=>stop(-1)
@@ -251,6 +282,10 @@ const LocalPlayer=(()=>{
    if(!root.isConnected)return
    const s=current.state,busy=running(s),same=nowPlaying?.aniId===aniId&&nowPlaying?.episode===target.episode
    const controlling=same&&active(s)
+   skip.hidden=!controlling||!current.skip
+   skip.textContent=current.skip==='intro'?'Skip Intro':'Skip Outro'
+   countdown.hidden=!controlling||!current.countdown||!autoplay||nowPlaying.cancelNext
+   countdown.textContent='Next in '+(current.countdown||0)+'s · Cancel'
    previous.hidden=!controlling||!(nowPlaying.mask&1)
    next.hidden=!controlling||!(nowPlaying.mask&2)
    const at=WatchHistory.entry(context.i,target.episode)?.position

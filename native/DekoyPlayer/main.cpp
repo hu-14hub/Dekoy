@@ -252,6 +252,7 @@ struct Client {
                 if (bridge.enabled && !bridge.poll(mpv, hwnd)) break;
                 if (!test && mailbox.dispatch(mpv)) next=video::Clock::now();
                 auto* event = mpv_wait_event(mpv, test ? .1 : .03);
+                if (!test && event->event_id==MPV_EVENT_FILE_LOADED) bridge.cues.readChapters(mpv);
                 if (event->event_id==MPV_EVENT_PROPERTY_CHANGE || event->event_id==MPV_EVENT_FILE_LOADED)
                     mailbox.changed();
                 if (event->event_id == MPV_EVENT_COMMAND_REPLY) check(event->error, "loadfile");
@@ -269,11 +270,11 @@ struct Client {
                     if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) >= 0) {
                         position = t;
                         if (!test) {
-                            mailbox.publish(mpv,t);
+                            mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2);
                             auto current=mailbox.snapshot();
+                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt);
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
-                        if (bridge.enabled) bridge.publish(mpv, position);
                     }
                     if (test) {
                         probe.sample(mpv);
@@ -318,6 +319,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     video::Renderer renderer(hwnd, mpv, test ? &metrics : nullptr);
     if (!test) {
         renderer.overlay=&window.overlay;
+        window.overlay.canceled=&window.bridge.cues.canceled;
         window.overlay.navigation=&window.bridge.navigation;
     }
     std::jthread events([&](std::stop_token stop) { client.run(stop, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
@@ -347,6 +349,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     if (window.bridge.enabled) {
         if (window.overlay.destination)
             std::printf("{\"v\":1,\"state\":\"%s\"}\n",window.overlay.destination);
+        else if (client.eof && window.bridge.cues.canceled)
+            std::puts("{\"v\":1,\"state\":\"completed\"}");
         else std::puts(client.eof ? "{\"v\":1,\"state\":\"ended\"}" : "{\"v\":1,\"state\":\"stopped\"}");
         std::fflush(stdout);
     }

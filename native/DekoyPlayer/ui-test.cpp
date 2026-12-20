@@ -27,65 +27,85 @@ void drive(HWND hwnd) {
         click(480,492);
         break;
     case 1:
-        if (!s.paused) return;
-        click(551,492);
+        if (!s.paused || std::string_view(s.prompt.kind)!="intro") return;
+        click(852,359);
         break;
     case 2:
+        if (std::abs(s.time-5)>.2 || s.prompt.target) return;
+        overlay.mailbox.enqueue("time-pos","25.5");
+        break;
+    case 3:
+        if (std::string_view(s.prompt.kind)!="outro" || s.prompt.countdown!=5) return;
+        key('I');
+        break;
+    case 4:
+        if (std::abs(s.time-28)>.2 || s.prompt.target || !s.prompt.countdown) return;
+        click(903,359);
+        break;
+    case 5:
+        if (!window.bridge.cues.canceled || s.prompt.countdown) return;
+        overlay.mailbox.enqueue("time-pos","1");
+        break;
+    case 6:
+        if (s.time>2 || !s.paused) return;
+        click(551,492);
+        break;
+    case 7:
         if (s.time<10) return;
         click(409,492);
         break;
-    case 3:
+    case 8:
         if (s.time>4) return;
         PostMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(70,431));
         PostMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(480,431));
         PostMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(480,431));
         break;
-    case 4:
+    case 9:
         if (std::abs(s.time-s.duration*.5)>1) return;
         click(129,492);
         break;
-    case 5:
+    case 10:
         if (s.volume<47 || s.volume>53 || s.muted) return;
         click(48,492);
         break;
-    case 6:
+    case 11:
         if (!s.muted) return;
         click(753,492);
         break;
-    case 7: key(VK_END); key(VK_RETURN); break;
-    case 8:
+    case 12: key(VK_END); key(VK_RETURN); break;
+    case 13:
         if (!s.audio[1].selected) return;
         click(803,492);
         break;
-    case 9: click(790,380); break;
-    case 10:
+    case 14: click(790,380); break;
+    case 15:
         if (!s.subs[1].selected) return;
         key('C'); key(VK_HOME); key(VK_RETURN);
         break;
-    case 11:
+    case 16:
         if (!s.subs.front().selected) return;
         click(860,492);
         break;
-    case 12: key(VK_DOWN); key(VK_RETURN); break;
-    case 13:
+    case 17: key(VK_DOWN); key(VK_RETURN); break;
+    case 18:
         if (s.speed!=1.25) return;
         click(917,492);
         break;
-    case 14:
+    case 19:
         if (!window.fullscreen) return;
         key(VK_ESCAPE);
         break;
-    case 15:
+    case 20:
         if (window.fullscreen) return;
         SetWindowPos(hwnd,nullptr,0,0,560,350,SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOZORDER);
         key('S');
         break;
-    case 16: key(VK_ESCAPE); key(VK_SPACE); break;
-    case 17:
+    case 21: key(VK_ESCAPE); key(VK_SPACE); break;
+    case 22:
         if (s.paused || !overlay.hidden()) return;
         PostMessageW(hwnd,WM_MOUSEMOVE,0,MAKELPARAM(230,100));
         break;
-    case 18:
+    case 23:
         if (overlay.hidden()) return;
         key(VK_TAB); key(VK_RETURN);
         break;
@@ -132,6 +152,8 @@ int wmain(int argc,wchar_t** argv) {
     window.overlay.window=hwnd;
     window.overlay.title=L"Dekoy Player";
     window.bridge.muted=true;
+    window.bridge.navigation=2;
+    window.bridge.cues.countdownEnabled=true;
     double resume=0;
     deadline=GetTickCount64()+8000;
     // Posted messages keep input checks running even with continuous frame updates.
@@ -146,5 +168,5 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
-    return failed || step!=19;
+    return failed || step!=24;
 }

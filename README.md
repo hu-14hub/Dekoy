@@ -14,7 +14,15 @@ Build the [native player](native/DekoyPlayer/README.md) with PowerShell, then ru
 
 ## Episode media sources
 
-Start Dekoy through the Windows launcher after building the Phase 7 native player. Choose **Watch Now**, highlight an episode, select a source if several are available, then press **Play Episode**. Moving between cards never starts playback. Pause, resume or stop from the episode browser. The other controls remain in Profile. Use **Previous** or **Next** during playback to switch directly to an adjacent episode with a configured source.
+Start Dekoy through the Windows launcher after building the Phase 8 native player. Choose **Watch Now**, highlight an episode, select a source if several are available, then press **Play Episode**. Moving between cards never starts playback. Pause, resume or stop from the episode browser. The other controls remain in Profile. Use **Previous** or **Next** during playback to switch directly to an adjacent episode with a configured source.
+
+### Anime playback
+
+**Skip Intro** and **Skip Outro** appear during recognized segments in the player and episode browser. Press **I** in the player to skip the current segment. Detection is automatic and skipping is optional. An ending with a separate epilogue skips only to the end of the marked segment.
+
+Named video chapters take priority. For seekable series episodes at least five minutes long, Dekoy also uses the AniZip AniList-to-MyAnimeList mapping and the [AniSkip API](https://api.aniskip.com/) for community timings. Requests contain public anime IDs and episode numbers. Media paths and signed playback URLs stay private. A duration difference over 12 seconds, missing data or network failure can leave some episodes without skip prompts. Different edits of similar length can still have different timings.
+
+With autoplay enabled and a playable next episode, a five-second countdown follows the playback clock. Pause freezes it and seeking away hides it. Use **X**, the close icon on the countdown, or **Cancel** in the episode browser to stop this transition while retaining your autoplay preference.
 
 ### Resume and autoplay
 
