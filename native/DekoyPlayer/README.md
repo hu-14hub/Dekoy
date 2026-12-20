@@ -1,4 +1,4 @@
-# Dekoy Player · Phase 5
+# Dekoy Player · Phase 6
 
 Standalone Windows x64 C++20 player for trusted local MP4 and MKV files. Supports standalone operation and a private session launched by the local Dekoy server.
 
@@ -13,6 +13,26 @@ Open PowerShell in this directory on Windows 10 1703 or later or Windows 11 with
 ```
 
 Keep libmpv-2.dll beside the executable. You can also drop one file on the executable in Explorer. Use F11, Alt+Enter, or a double-click for borderless fullscreen on the current monitor. Escape restores the previous window or closes the player when windowed. Playback ends at EOF.
+
+## Playback controls
+
+Move the pointer to show the controls. They fade out after three seconds during playback and stay visible while paused, buffering, dragging, navigating with Tab or choosing a setting. Click or drag the timeline to seek on media with a known, seekable duration. Dragging previews the timestamp and releasing seeks. The volume slider changes the player's volume only.
+
+| Key | Action |
+| --- | --- |
+| Space or K | Play or pause |
+| Left / Right | Skip 10 seconds back or forward |
+| Up / Down or mouse wheel | Change volume |
+| M | Mute or unmute |
+| A / C / S | Open audio tracks, subtitles or speed (0.5× to 2×) |
+| Up / Down, Home / End, Enter | Navigate and select a menu item |
+| Tab / Shift+Tab, Enter | Focus and activate controls |
+| F, F11 or Alt+Enter | Toggle fullscreen |
+| Escape | Dismiss menu or focus, leave fullscreen, then close |
+
+The menus use the tracks libmpv reports for the current source. Select Off under subtitles to disable them. Text subtitles move up while the controls are visible. Image subtitles and explicitly positioned captions may retain their own placement.
+
+Direct2D and DirectWrite are Windows components. canvas.h binds a Direct2D target to the existing DXGI back buffer and releases it before resize. overlay.h handles layout and Win32 input. controls.h exchanges queued commands and playback snapshots with the mpv client thread. The overlay draws after video rendering and before Present. The bridge and media source protocol are unchanged.
 
 ## Rendering
 
@@ -46,6 +66,8 @@ node tests/sources.cjs
 The suite uses an isolated test configuration, FFmpeg fixtures, Edge, an ephemeral loopback media server, and --bridge-source-test for hidden muted playback. It exercises real MP4, MKV, direct HTTP, HLS and DASH playback. No production library entries are written.
 
 ## Verification
+
+Run ` .\test-ui.ps1 ` for a hidden-window check using a generated MKV with two silent audio tracks and an embedded subtitle. Pass -Sample with a local video path to reuse its video stream. The test builds a separate PlayerUITest.exe, sends Win32 input and checks real playback state, track selection, speed, seeking, fullscreen, resize, auto-hide and keyboard close. The regular hardware and frame pacing tests measure the renderer with the overlay disabled.
 
 ```powershell
 .\test.ps1 -RequireHardware

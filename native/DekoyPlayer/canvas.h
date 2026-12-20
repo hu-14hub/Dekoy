@@ -1,0 +1,121 @@
+#pragma once
+#include <d2d1_1.h>
+#include <dwrite.h>
+#include <map>
+#include <windowsx.h>
+
+namespace ui {
+using Microsoft::WRL::ComPtr;
+using namespace D2D1;
+using Rect = D2D1_RECT_F;
+using video::checkDX;
+
+inline Rect center(float x, float y, float w, float h) {
+    return RectF(x-w/2,y-h/2,x+w/2,y+h/2);
+}
+inline std::wstring timestamp(double seconds) {
+    int t = std::max(0,static_cast<int>(seconds));
+    wchar_t buf[40];
+    if (t >= 3600) swprintf(buf,40,L"%d:%02d:%02d",t/3600,t/60%60,t%60);
+    else swprintf(buf,40,L"%d:%02d",t/60,t%60);
+    return buf;
+}
+
+class Canvas {
+    ComPtr<ID2D1Device> graphics;
+    ComPtr<ID2D1DeviceContext> dc;
+    ComPtr<ID2D1SolidColorBrush> brush;
+    ComPtr<ID2D1LinearGradientBrush> fade;
+    ComPtr<IDWriteFactory> fonts;
+    std::map<int,ComPtr<IDWriteTextFormat>> styles;
+    float alpha = 1;
+
+    ID2D1Brush* ink(float opacity, UINT color) {
+        brush->SetColor(ColorF(color,alpha*opacity));
+        return brush.Get();
+    }
+public:
+    void detach() { if (dc) dc->SetTarget(nullptr); }
+    void reset() {
+        detach();
+        brush.Reset();
+        fade.Reset();
+        dc.Reset();
+        graphics.Reset();
+    }
+    void attach(ID3D11Texture2D* buffer) {
+        ComPtr<IDXGISurface> surface;
+        checkDX(buffer->QueryInterface(IID_PPV_ARGS(surface.GetAddressOf())), "Overlay surface");
+        if (!dc) {
+            ComPtr<IDXGIDevice> device;
+            checkDX(surface->GetDevice(IID_PPV_ARGS(device.GetAddressOf())), "Overlay device");
+            ComPtr<ID2D1Factory1> factory;
+            checkDX(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()),"Direct2D");
+            checkDX(factory->CreateDevice(device.Get(),&graphics),"Overlay device");
+            checkDX(graphics->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc),"Overlay context");
+            checkDX(dc->CreateSolidColorBrush(ColorF(0xffffff),&brush),"Overlay brush");
+            if (!fonts) checkDX(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+                reinterpret_cast<IUnknown**>(fonts.GetAddressOf())),"DirectWrite");
+            dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            D2D1_GRADIENT_STOP stops[] = {{0,ColorF(0,0.f)},{0.45f,ColorF(0,0.34f)},{1,ColorF(0,0.86f)}};
+            ComPtr<ID2D1GradientStopCollection> collection;
+            checkDX(dc->CreateGradientStopCollection(stops,3,&collection),"Gradient stops");
+            checkDX(dc->CreateLinearGradientBrush(LinearGradientBrushProperties(Point2F(),Point2F(0,1)),
+                                                   collection.Get(),&fade),"Overlay gradient");
+        }
+        ComPtr<ID2D1Bitmap1> bitmap;
+        auto props = BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
+        checkDX(dc->CreateBitmapFromDxgiSurface(surface.Get(),&props,&bitmap),"Overlay target");
+        dc->SetTarget(bitmap.Get());
+        dc->SetDpi(96,96);
+    }
+    void begin(float scale, float opacity, float w, float h) {
+        alpha = opacity;
+        dc->BeginDraw();
+        dc->SetTransform(Matrix3x2F::Scale(scale,scale));
+        auto shade = [&](float from,float to,float a) {
+            fade->SetOpacity(a*alpha);
+            fade->SetStartPoint(Point2F(0,from));
+            fade->SetEndPoint(Point2F(0,to));
+            dc->FillRectangle(RectF(0,std::min(from,to),w,std::max(from,to)),fade.Get());
+        };
+        shade(std::min(140.f,h*.4f),0,.83f);
+        shade(std::max(0.f,h-235),h,1);
+    }
+    void end() {
+        HRESULT result=dc->EndDraw();
+        if (result==D2DERR_RECREATE_TARGET) throw video::DeviceLost("Overlay device lost");
+        checkDX(result,"Draw overlay");
+    }
+    void box(Rect r,float radius,float opacity=1,UINT color=0xffffff) {
+        dc->FillRoundedRectangle(RoundedRect(r,radius,radius),ink(opacity,color));
+    }
+    void border(Rect r,float radius,float a=1,float weight=1) {
+        dc->DrawRoundedRectangle(RoundedRect(r,radius,radius),ink(a,0xffffff),weight);
+    }
+    void line(float x,float y,float x2,float y2,float thickness=2,float a=1) {
+        dc->DrawLine(Point2F(x,y),Point2F(x2,y2),ink(a,0xffffff),thickness);
+    }
+    void text(const std::wstring& value,Rect r,int size,bool left=false,float opacity=1,
+              bool glyph=false,UINT color=0xffffff) {
+        auto& format=styles[glyph?-size:size];
+        if (!format) {
+            checkDX(fonts->CreateTextFormat(glyph?L"Segoe MDL2 Assets":L"Segoe UI",nullptr,
+                glyph?DWRITE_FONT_WEIGHT_NORMAL:DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,float(size),L"en-us",&format),"Overlay font");
+            format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            ComPtr<IDWriteInlineObject> ellipsis;
+            fonts->CreateEllipsisTrimmingSign(format.Get(),&ellipsis);
+            DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
+            format->SetTrimming(&trim,ellipsis.Get());
+        }
+        format->SetTextAlignment(left?DWRITE_TEXT_ALIGNMENT_LEADING:DWRITE_TEXT_ALIGNMENT_CENTER);
+        dc->DrawText(value.c_str(),UINT(value.size()),format.Get(),r,ink(opacity,color),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+    void icon(wchar_t glyph,float x,float y,int size,UINT color=0xffffff) {
+        text(std::wstring(1,glyph),center(x,y,size+10,size+10),size,false,1,true,color);
+    }
+};
+} // namespace ui

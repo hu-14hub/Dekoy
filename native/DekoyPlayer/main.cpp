@@ -15,7 +15,7 @@
 #include <string>
 
 #include <thread>
-#include "renderer.h"
+#include <vector>
 
 namespace {
 
@@ -34,6 +34,7 @@ std::string property(mpv_handle* mpv, const char* key) {
 
 } // namespace
 #include "bridge.h"
+#include "renderer.h"
 namespace {
 // Sample playback clocks only in the automated, muted smoke test.
 struct Probe {
@@ -73,6 +74,7 @@ constexpr UINT clientDone = WM_APP + 2;
 constexpr UINT repaint = WM_APP + 3;
 
 struct Window {
+    ui::Overlay overlay;
     Bridge bridge;
     bool done = false;
     video::Renderer* renderer = nullptr;
@@ -141,6 +143,7 @@ struct Window {
                               SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED))
                 throw std::runtime_error("Cannot restore window");
         }
+        overlay.fullscreen = fullscreen;
         bridge.fullscreen = fullscreen;
         ++transitions;
     }
@@ -153,7 +156,21 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     auto* state = reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (!state) return DefWindowProcW(hwnd, msg, w, l);
     try {
+        if (state->renderer && state->renderer->overlay) {
+            auto& ui=state->overlay;
+            if (msg==WM_SETCURSOR && LOWORD(l)==HTCLIENT && ui.hidden()) {
+                SetCursor(nullptr);
+                return TRUE;
+            }
+            if ((msg==WM_KEYDOWN && !(l & (1L<<30)) && ui.key(hwnd,w)) || ui.pointer(hwnd,msg,w,l)) {
+                PostMessageW(hwnd,repaint,0,0);
+                return 0;
+            }
+        }
         switch (msg) {
+        case WM_GETMINMAXINFO:
+            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={560,350};
+            return 0;
         case WM_APP + 4:
             if (state->fullscreen != (w != 0)) state->toggle(hwnd);
             return 0;
@@ -194,7 +211,11 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         case video::updateMessage:
         case repaint:
             if (state->renderer && !state->failure) {
-                state->renderer->draw(msg == repaint);
+                // Coalesce pointer, paint and resize invalidations into one presentation.
+                MSG extra{};
+                bool redraw=msg==repaint;
+                while (PeekMessageW(&extra,hwnd,repaint,repaint,PM_REMOVE)) redraw=true;
+                state->renderer->draw(redraw);
                 if (state->exercise && state->step < 5 && video::Clock::now() >= state->nextStep) {
                     state->nextStep = video::Clock::now() + std::chrono::milliseconds(850);
                     state->exerciseWindow(hwnd);
@@ -217,18 +238,22 @@ struct Client {
     bool eof = false;
     std::exception_ptr failure;
 
-    void run(std::stop_token stop, Bridge& bridge, HWND hwnd, mpv_handle* mpv,
+    void run(std::stop_token stop, Bridge& bridge, ui::Mailbox& mailbox, HWND hwnd, mpv_handle* mpv,
              const std::filesystem::path& path, bool test) {
         try {
             const auto file = path.u8string();
             const char* input = bridge.stream.empty() ?
                 reinterpret_cast<const char*>(file.c_str()) : bridge.stream.c_str();
+            if (!test) mailbox.watch(mpv);
             const char* args[] = {"loadfile", input, "replace", nullptr};
             check(mpv_command_async(mpv, 1, args), "loadfile");
             auto next = video::Clock::now();
             while (!stop.stop_requested()) {
                 if (bridge.enabled && !bridge.poll(mpv, hwnd)) break;
-                auto* event = mpv_wait_event(mpv, bridge.enabled ? 0.04 : 0.1);
+                if (!test && mailbox.dispatch(mpv)) next=video::Clock::now();
+                auto* event = mpv_wait_event(mpv, test ? .1 : .03);
+                if (event->event_id==MPV_EVENT_PROPERTY_CHANGE || event->event_id==MPV_EVENT_FILE_LOADED)
+                    mailbox.changed();
                 if (event->event_id == MPV_EVENT_COMMAND_REPLY) check(event->error, "loadfile");
                 if (event->event_id == MPV_EVENT_SHUTDOWN) break;
                 if (event->event_id == MPV_EVENT_END_FILE) {
@@ -239,10 +264,15 @@ struct Client {
                     break;
                 }
                 if (video::Clock::now() >= next) {
-                    next = video::Clock::now() + std::chrono::milliseconds(test ? 90 : bridge.enabled ? 180 : 500);
+                    next = video::Clock::now() + std::chrono::milliseconds(test ? 90 : 110);
                     double t = 0;
                     if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) >= 0) {
                         position = t;
+                        if (!test) {
+                            mailbox.publish(mpv,t);
+                            auto current=mailbox.snapshot();
+                            if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
+                        }
                         if (bridge.enabled) bridge.publish(mpv, position);
                     }
                     if (test) {
@@ -286,7 +316,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     video::Metrics metrics;
     Client client;
     video::Renderer renderer(hwnd, mpv, test ? &metrics : nullptr);
-    std::jthread events([&](std::stop_token stop) { client.run(stop, window.bridge, hwnd, mpv, path, test); });
+    if (!test) renderer.overlay=&window.overlay;
+    std::jthread events([&](std::stop_token stop) { client.run(stop, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
     window.renderer = &renderer;
     if (window.exercise) {
         renderer.checkPixels = true;
@@ -295,7 +326,10 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     MSG msg{};
     window.done = false;
     int status = 0;
-    while (!window.done && (status = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+    // Present can block until the next frame. Prioritize input over queued frame callbacks.
+    while (!window.done) {
+        if (!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE | PM_QS_INPUT) &&
+            (status=GetMessageW(&msg,nullptr,0,0))<=0) break;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -391,6 +425,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 960, 540,
             nullptr, nullptr, instance, &window);
         if (!hwnd) throw std::runtime_error("Window creation failed");
+        window.overlay.window=hwnd;
+        window.overlay.title=path.stem().wstring();
         if (!test && !unattended) ShowWindow(hwnd, SW_SHOW);
         double resume = 0;
         try {

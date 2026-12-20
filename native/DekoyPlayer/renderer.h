@@ -57,6 +57,9 @@ struct Metrics {
     }
 };
 
+} // namespace video
+#include "overlay.h"
+namespace video {
 // Only the window thread touches the immediate context and the swap chain.
 class Renderer {
     HWND window;
@@ -66,17 +69,20 @@ class Renderer {
     ComPtr<ID3D11Texture2D> backBuffer;
     std::unique_ptr<mpv_render_context, decltype(&mpv_render_context_free)> context{nullptr, mpv_render_context_free};
     UINT width = 0, height = 0;
+    ui::Canvas canvas;
     Metrics* metrics;
 
     void resize(UINT w, UINT h) {
         if (backBuffer && width == w && height == h) return;
         if (backBuffer) {
+            canvas.detach();
             immediate->ClearState();
             backBuffer.Reset();
             checkDX(chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers");
             if (metrics) ++metrics->resizes;
         }
         checkDX(chain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())), "GetBuffer");
+        if (overlay) canvas.attach(backBuffer.Get());
         width = w;
         height = h;
     }
@@ -104,6 +110,7 @@ class Renderer {
     }
 
 public:
+    ui::Overlay* overlay = nullptr;
     bool checkPixels = false;
     Renderer(HWND hwnd, mpv_handle* mpv, Metrics* stats) : window(hwnd), metrics(stats) {
         // Do not use SINGLETHREADED. The hardware decoder shares this device.
@@ -144,6 +151,7 @@ public:
     ~Renderer() {
         mpv_render_context_set_update_callback(context.get(), nullptr, nullptr);
         context.reset();
+        canvas.reset();
         immediate->ClearState();
         backBuffer.Reset();
         chain.Reset();
@@ -172,6 +180,7 @@ public:
         }
         if (!skip) {
             if (checkPixels && (metrics->presents == 10 || metrics->presents == 16)) sampleTexture();
+            if (overlay) overlay->draw(canvas,width,height);
             HRESULT status = chain->Present(1, 0);
             checkDX(status, "Present");
             if (metrics) metrics->presented(status, frame);

@@ -1,0 +1,125 @@
+#pragma once
+#include <mutex>
+#include <deque>
+#include <string_view>
+
+namespace ui {
+struct Choice {
+    std::wstring label;
+    std::string value;
+    bool selected = false;
+};
+struct Snapshot {
+    double time = 0, duration = 0, volume = 100, speed = 1;
+    bool paused = false, muted = false, buffering = true;
+    std::vector<Choice> audio, subs;
+    std::wstring error;
+};
+
+inline std::wstring wide(const std::string& text) {
+    if (text == "unavailable" || text.empty()) return {};
+    int len = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+    std::wstring out(len, 0);
+    if (len) {
+        MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), len);
+        out.pop_back();
+    }
+    return out;
+}
+
+// Only the mpv client thread executes commands and reads properties.
+// Neither thread holds the mailbox lock while calling mpv, DXGI or Win32.
+class Mailbox {
+    struct Action { std::string key, value; };
+    std::mutex lock;
+    std::deque<Action> pending;
+    Snapshot latest, client;
+    bool tracksDirty = true;
+    ULONGLONG errorUntil = 0;
+
+    void tracks(mpv_handle* mpv) {
+        int64_t count{};
+        if (mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count) < 0) return;
+        client.audio.clear();
+        client.subs = {{L"Off", "no", true}};
+        for (int64_t n = 0; n < count; ++n) {
+            auto prefix = "track-list/" + std::to_string(n) + "/";
+            auto read = [&](const char* k) { return property(mpv, (prefix+k).c_str()); };
+            auto kind = read("type");
+            if (kind != "audio" && kind != "sub") continue;
+            auto id = read("id");
+            auto lang = wide(read("lang"));
+            if (lang == L"eng" || lang == L"en") lang = L"English";
+            if (lang == L"jpn" || lang == L"ja") lang = L"Japanese";
+            auto title = wide(read("title"));
+            if (title.empty()) title = lang.empty() ?
+                (kind == "audio" ? L"Audio " : L"Subtitles ") + wide(id) : lang;
+            else if (!lang.empty() && title.find(lang) == std::wstring::npos) title = lang + L" · " + title;
+            bool selected = read("selected") == "yes";
+            if (kind == "sub" && selected) client.subs.front().selected = false;
+            (kind == "audio" ? client.audio : client.subs).push_back({title,id,selected});
+        }
+        tracksDirty = false;
+    }
+
+public:
+    void enqueue(std::string key, std::string value) {
+        std::lock_guard guard(lock);
+        if (!pending.empty() && pending.back().key == key && (key == "volume" || key == "time-pos"))
+            pending.pop_back();
+        pending.push_back({std::move(key),std::move(value)});
+    }
+    Snapshot snapshot() {
+        std::lock_guard guard(lock);
+        return latest;
+    }
+    void watch(mpv_handle* mpv) {
+        tracksDirty = true;
+        check(mpv_observe_property(mpv, 10, "track-list", MPV_FORMAT_NONE), "observe tracks");
+    }
+    void changed() { tracksDirty = true; }
+
+    bool dispatch(mpv_handle* mpv) {
+        std::deque<Action> work;
+        {
+            std::lock_guard guard(lock);
+            work.swap(pending);
+        }
+        for (auto& a : work) {
+            int result;
+            if (a.key == "cycle") {
+                const char* cmd[] = {"cycle", a.value.c_str(), nullptr};
+                result = mpv_command(mpv,cmd);
+            } else result = mpv_set_property_string(mpv,a.key.c_str(),a.value.c_str());
+            if (a.key == "aid" || a.key == "sid") tracksDirty = true;
+            if (result < 0) {
+                client.error = L"Unavailable for this video";
+                errorUntil = GetTickCount64() + 2000;
+            }
+        }
+        return !work.empty();
+    }
+
+    void publish(mpv_handle* mpv, double time) {
+        auto number = [&](const char* key, double fallback) {
+            double v{};
+            return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v) >= 0 && std::isfinite(v) ? v : fallback;
+        };
+        auto flag = [&](const char* key) {
+            int v{};
+            return mpv_get_property(mpv,key,MPV_FORMAT_FLAG,&v) >= 0 && v != 0;
+        };
+        client.time = time;
+        client.duration = flag("seekable") ? number("duration",0) : 0;
+        client.paused = flag("pause");
+        client.muted = flag("mute");
+        client.buffering = flag("paused-for-cache");
+        client.volume = number("volume",100);
+        client.speed = number("speed",1);
+        if (tracksDirty) tracks(mpv);
+        if (GetTickCount64() >= errorUntil) client.error.clear();
+        std::lock_guard guard(lock);
+        latest = client;
+    }
+};
+} // namespace ui
