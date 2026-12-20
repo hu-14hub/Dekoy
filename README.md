@@ -19,3 +19,17 @@ Classic scripts are loaded in dependency order in `index.html` to support file U
 ## Checks
 
 Node 22+ is recommended. Run `node tests/client.cjs` for isolated error, rate limit and cache tests and `node tests/live.cjs` for three real public queries. For Edge UI tests install Playwright Core locally with `npm install --no-save --package-lock=false playwright-core`. Run `node tests/browser.cjs` for live discovery, search, pagination, saved cards and offline recovery, then `node tests/providers.cjs` for offline provider handoffs. Edge must be installed. Provider navigation is intercepted before leaving the browser.
+
+## Episode browser
+
+Watch Now opens the episode selector from the hero or any anime details screen. The separate external button retains configured provider handoffs. The Wano hero opens its curated arc. The One Piece catalog entry opens the whole series when online. Missing episode images and synopses are marked unavailable rather than copied from the series. Upcoming titles and series without a known episode list show availability information. Choose a card or use the arrow keys, Home and End to preview episodes. Escape returns to the carousel.
+
+Episode names, air dates, ratings, runtimes, still URLs and synopses in `episodes-data.js` are adapted from [TVmaze](https://www.tvmaze.com/api#licensing) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The data subset is redistributed under that license. Source show IDs are [One Piece](https://www.tvmaze.com/shows/1505), [Frieren](https://www.tvmaze.com/shows/69956), [Demon Slayer](https://www.tvmaze.com/shows/41469) and [Solo Leveling](https://www.tvmaze.com/shows/64632). Stills load from static.tvmaze.com and remain the property of their respective owners.
+
+### Episode data sources
+
+The browser loads [AniZip](https://api.ani.zip/) mappings by AniList media ID only when a viewer requests a series without complete local coverage. `episode-source.js` merges numeric season-local keys with AniList streaming episodes. It ignores non-episode extras, uses the next airing number to exclude upcoming episodes when available, and checks for conflicting broadcast order. It consults [TVmaze](https://www.tvmaze.com/api) via the mapped TVDB ID for missing fields, using a unique normalized title or unambiguous air date. Provider metadata can be incomplete or differ between releases. Movies use the original film metadata.
+
+Lookups use a six-hour browser session cache, deduplicate simultaneous requests and honor HTTP 429 cooldowns. Permit connections to api.ani.zip, api.tvmaze.com, and the HTTPS image hosts referenced by these services. TVmaze data is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Additional local stills and sources are listed in [artwork credits](art/sources.md).
+
+Run `node tests/episodes.cjs` with Playwright Core and Edge to measure live episode coverage across a sample of series. The check counts metadata fields, not the availability of every individual image file.

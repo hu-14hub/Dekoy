@@ -62,7 +62,9 @@ function save(i){
 }
 function actions(i,detail=false){
  const has=saved.includes(i)
- return `<div class="actions">${catalog[i].url?`<button class="ts-button" onclick="watch(${i})">${icon('play')} ${recent.includes(i)?'Continue':'Watch Now'}</button>`:`<a class="ts-button" href="https://anilist.co/anime/${catalog[i].aniId}" target="_blank" rel="noopener noreferrer">AniList ${icon('external')}</a>`}
+ const resume=!detail&&recent.includes(i)&&catalog[i].url
+ return `<div class="actions"><button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&i===0?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
+ ${detail&&catalog[i].url?round('external','Watch on '+catalog[i].provider,`watch(${i})`,'provider-action'):''}
  ${round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)}
  ${detail?'':round('info','More info',`details(${i})`)}</div>`
 }

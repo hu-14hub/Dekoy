@@ -26,6 +26,8 @@ function mapAnime(raw){
   release:[date?.year,date?.month,date?.day].filter(Boolean).map(n=>String(n).padStart(2,'0')).join('-')
  })
  if(raw.characters)Object.assign(result,{
+  streams:(raw.streamingEpisodes||[]).filter(Boolean).map(ep=>({name:plain(ep.title),still:safeURL(ep.thumbnail)})),
+  nextEpisode:raw.nextAiringEpisode?.episode,
   characters:raw.characters.nodes.filter(Boolean).map(c=>({name:c.name.full,image:safeURL(c.image?.medium)})),
   studios:raw.studios.nodes.filter(Boolean).map(s=>s.name),
   tags:raw.tags.filter(t=>!t.isAdult&&!t.isMediaSpoiler&&!t.isGeneralSpoiler).map(t=>t.name),

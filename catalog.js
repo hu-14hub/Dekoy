@@ -5,8 +5,12 @@ const banners=[21,113415,16498,19603,101922,154587,151807,21519,199,20954]
 
 const ids=names.map((_,i)=>i),movies=[7,8,9],features=[0,5,7,4,6],tabs=['Home','Series','Movies','My List','Search']
 
+// The featured One Piece entry covers only the Land of Wano arc.
+// Other featured titles use AniList counts, with offline defaults by media ID.
+const episodeRanges={21:{first:892,last:1088}}
+const offlineEpisodes={113415:24,16498:25,19603:13,199:1,20954:1,154587:28,21519:1,101922:26,151807:12}
 const catalog=Object.fromEntries(ids.map(id=>({
- id,aniId:banners[id],name:names[id],genres:genres[id].split(' • '),description:desc[id],
+ id,aniId:banners[id],episodes:offlineEpisodes[banners[id]],name:names[id],genres:genres[id].split(' • '),description:desc[id],
  logo:logos[banners[id]],
  image:'art/'+banners[id]+'.jpg',position:[10,50,50,50,70,51,49,47,50,51][id],
  type:movies.includes(id)?'Movie':'Series',
