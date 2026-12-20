@@ -2,10 +2,13 @@ const Anime=(()=>{
  const client=new AniClient()
  const keys=items=>items.filter(MediaModel.valid).map(registerAnime)
  async function home(){
-  const {data,stale}=await client.request('home',{ids:banners,...MediaModel.season()})
-  keys(data.featured.media)
+  const {data,stale}=await client.request('home',MediaModel.season())
+  const featured=data.featured.media.filter(m=>MediaModel.valid(m)&&
+   safeURL(m.bannerImage)&&plain(m.description)&&
+   (m.title?.english||m.title?.romaji||m.title?.native)
+  ).slice(0,5).map(registerAnime)
   const groups=['trending','popular','rated','seasonal','upcoming'].map(k=>keys(data[k].media))
-  return {groups,stale}
+  return {groups,featured,stale}
  }
  async function search(options,page=1){
   const {data,stale}=await client.request('search',{...options,page})

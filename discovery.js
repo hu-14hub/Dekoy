@@ -2,8 +2,8 @@ const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;'
 const human=s=>s?.replaceAll('_',' ').toLowerCase().replace(/\b\w/g,l=>l.toUpperCase())
 const scoreText=c=>c.score?c.score+'%':''
 function teaser(i){
- const text=catalog[i].description||desc[i]
- if(!i)return desc[i]
+ if(isWano(i))return desc[0]
+ const text=(catalog[i].description||desc[i]||'').replace(/\s+/g,' ').trim()
  return text.length>130?text.slice(0,128).replace(/\s+\S*$/,'')+'…':text
 }
 function cardInfo(i){
@@ -31,21 +31,21 @@ const cachedNote='<div class="statusline">Showing cached AniList results.</div>'
 async function discover(){
  const target=$('#discover')
  try{
-  const {groups,stale}=await Anime.home()
+  const {groups,featured,stale}=await Anime.home()
   if(!target.isConnected)return
   const labels=['Trending Anime','Popular Anime','Top Rated','This Season','Upcoming Anime']
   target.innerHTML=(stale?cachedNote:'')+groups.map((list,n)=>row(labels[n],list)).join('')+localHome()
-  // Update live copy in place so focus and the loaded hero artwork survive.
-  const hero=features[slide]
-  $('#feature .meta').outerHTML=metadata(hero)
-  $('#feature p').textContent=teaser(hero)
+  setFeatures(featured)
   collections()
   const seed=recent[0]??saved[0]
   if(seed!==undefined){
    Anime.details(seed).then(()=>{if(target.isConnected)collections()}).catch(()=>{})
   }
  }catch(error){
-  if(target.isConnected)target.innerHTML=localHome()+warning(error,'discover()')
+  if(target.isConnected){
+   if(!features.length)setFeatures([])
+   target.innerHTML=localHome()+warning(error,'discover()')
+  }
  }
  updateRails()
 }

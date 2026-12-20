@@ -5,8 +5,8 @@ const AniQueries=(()=>{
  }`
  const summary=`description(asHtml:false) popularity season episodes duration
  startDate { year month day }`
- const home=`query Home($ids:[Int],$season:MediaSeason,$year:Int){
-  featured:Page(perPage:10){media(type:ANIME,isAdult:false,id_in:$ids){...Card ${summary}}}
+ const home=`query Home($season:MediaSeason,$year:Int){
+  featured:Page(perPage:20){media(type:ANIME,isAdult:false,status_in:[RELEASING,FINISHED],format_in:[TV,TV_SHORT,ONA,MOVIE],sort:TRENDING_DESC){...Card ${summary}}}
   trending:Page(perPage:10){media(type:ANIME,isAdult:false,sort:TRENDING_DESC){...Card}}
   popular:Page(perPage:10){media(type:ANIME,isAdult:false,sort:POPULARITY_DESC){...Card}}
   rated:Page(perPage:10){media(type:ANIME,isAdult:false,sort:SCORE_DESC){...Card}}

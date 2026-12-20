@@ -17,6 +17,8 @@ $('#search').innerHTML=icon('search')
 
 const routes=['home','series','movies','my-list','search']
 const navIcons=['home','series','film','list']
+let features=[]
+const isWano=i=>i===0&&features===offlineFeatures
 let page,slide=0,filter='All',timer,opener,limited=false
 function read(key){
  try{
@@ -45,9 +47,9 @@ function persist(key,value,message){
 function round(symbol,label,handler,extra=''){
  return `<button class="round ${extra}" aria-label="${label}" data-tip="${label}" onclick="${handler}">${icon(symbol)}</button>`
 }
-function media(i,priority=false){
+function media(i,priority=false,live=false){
  const item=catalog[i]
- return `<div class="image" style="--position:${item.position}%"><img alt="" src="${esc(priority&&ids.includes(i)?'art/'+item.aniId+'.jpg':item.image)}" ${priority?'fetchpriority="high"':'loading="lazy"'} onload="this.parentNode.classList.add('ready')" onerror="imageFallback(this,${i})"><span>Artwork unavailable</span></div>`
+ return `<div class="image" style="--position:${item.position}%"><img alt="" src="${esc(priority&&!live&&ids.includes(i)?'art/'+item.aniId+'.jpg':item.image)}" ${priority?'fetchpriority="high"':'loading="lazy"'} onload="this.parentNode.classList.add('ready')" onerror="imageFallback(this,${i})"><span>Artwork unavailable</span></div>`
 }
 function save(i){
  Anime.remember(i)
@@ -64,27 +66,46 @@ function save(i){
 function actions(i,detail=false){
  const has=saved.includes(i)
  const resume=!detail&&recent.includes(i)&&catalog[i].url
- return `<div class="actions"><button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&i===0?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
+ return `<div class="actions"><button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
  ${detail?`<button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>`:''}
  ${detail&&catalog[i].url?round('external','Watch on '+catalog[i].provider,`watch(${i})`,'provider-action'):''}
  ${round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)}
  ${detail?'':round('info','More info',`details(${i})`)}</div>`
 }
 function metadata(i){
- return `<div class="meta">${catalog[i].genres.slice(0,3).map(g=>`<span>${esc(g)}</span>`).join('')}<small>${i?catalog[i].type:'Ep. 892'}</small></div>`
+ return `<div class="meta">${catalog[i].genres.slice(0,3).map(g=>`<span>${esc(g)}</span>`).join('')}<small>${isWano(i)?'Ep. 892':catalog[i].type}</small></div>`
 }
-function feature(n){
+function setFeatures(list){
+ const lineup=list.length?list:offlineFeatures
+ const dots=$('#hero .dots')
+ if($('#feature h1')&&lineup.length===features.length&&
+    lineup.every((id,j)=>id===features[j])&&
+    (lineup===offlineFeatures)===(features===offlineFeatures))return
+ const focused=dots.contains(document.activeElement)
+ const current=features[slide]
+ features=lineup
+ slide=Math.max(0,features.indexOf(current))
+ dots.innerHTML=features.map((i,j)=>`<button aria-label="Feature ${esc(isWano(i)?names[0]:catalog[i].name)}, ${j+1} of ${features.length}" aria-controls="feature" onclick="feature(${j})"></button>`).join('')
+ dots.hidden=$('#hero .arrows').hidden=features.length<2
+ $('#feature').removeAttribute('aria-busy')
+ feature(slide,true)
+ if(focused)dots.children[slide].focus({preventScroll:true})
+}
+function feature(n,refresh=false){
+ if(!features.length)return
  const panel=$('#feature')
  const next=(n+features.length)%features.length
- if(next===slide&&panel.childElementCount)return
+ if(!refresh&&next===slide&&panel.childElementCount)return
  const actionIndex=[...panel.querySelectorAll('button')].indexOf(document.activeElement)
  slide=next
  const i=features[slide]
- const heroName=i?catalog[i].name:names[0]
- const [title,subtitle]=esc(heroName).split(': ')
+ const arc=isWano(i)
+ const heroName=arc?names[0]:catalog[i].name
+ const [title,...rest]=esc(heroName).split(': ')
+ const subtitle=rest.join(': ')
  const previous=panel.querySelector('.scene:last-of-type')
- panel.innerHTML=`<div class="scene scene${i}">${media(i,true)}</div>
- <article><h1 aria-label="${esc(heroName)}" class="${i?'':'wano'}">${i?title:'ONE PIECE'}${subtitle?` <span>${subtitle}</span>`:''}</h1>${metadata(i)}<p>${esc(teaser(i))}</p>${actions(i)}</article>`
+ panel.innerHTML=`<div class="scene scene${i}">${media(i,true,features!==offlineFeatures)}</div>
+ <article><h1 aria-label="${esc(heroName)}" class="${arc?'wano':heroName.length>35?'long-title':''}">${arc?'ONE PIECE':title}${subtitle?` <span>${subtitle}</span>`:''}</h1>${metadata(i)}<p>${esc(teaser(i))}</p>${actions(i)}</article>`
  applyLogo(i,panel.querySelector('h1'))
  if(previous){
   previous.setAttribute('aria-hidden','true')
@@ -99,11 +120,11 @@ function feature(n){
 }
 function home(){
  main.innerHTML=`<div id="hero" role="region" aria-label="Featured anime">
- <div id="feature" aria-live="polite"></div>
- <div class="dots" role="group" aria-label="Choose a feature" aria-keyshortcuts="ArrowLeft ArrowRight Home End">${features.map((f,j)=>`<button aria-label="Feature ${names[f]}, ${j+1} of ${features.length}" aria-controls="feature" onclick="feature(${j})"></button>`).join('')}</div>
- <div class="arrows">${round('left','Previous','feature(slide-1)')}${round('right','Next','feature(slide+1)')}</div></div>
+ <div id="feature" aria-live="polite" aria-busy="true"><article><p role="status">Loading featured anime…</p></article></div>
+ <div class="dots" role="group" aria-label="Choose a feature" aria-keyshortcuts="ArrowLeft ArrowRight Home End" hidden></div>
+ <div class="arrows" hidden>${round('left','Previous','feature(slide-1)')}${round('right','Next','feature(slide+1)')}</div></div>
  <div id="personal"></div><div id="discover">${localHome()}</div>`
- feature(slide)
+ if(features.length)setFeatures(features)
  collections()
  discover()
  let start
@@ -281,7 +302,7 @@ modal.onclick=e=>{
 document.addEventListener('keydown',e=>{
  if(modal.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select'))return
  if(e.key==='/'){e.preventDefault();go(4)}
- if(e.target.closest('#hero')&&['Home','End'].includes(e.key)){
+ if(features.length&&e.target.closest('#hero')&&['Home','End'].includes(e.key)){
   e.preventDefault()
   feature(e.key==='Home'?0:features.length-1)
   if(e.target.closest('.dots'))$('.dots [aria-pressed=true]').focus({preventScroll:true})
@@ -292,7 +313,7 @@ document.addEventListener('keydown',e=>{
  if(e.target.matches('.card')){
   const next=dir>0?e.target.nextElementSibling:e.target.previousElementSibling
   next?.focus()
- }else if(!page&&(e.target.closest('#hero')||(e.target===document.body&&scrollY<$('#hero').offsetHeight))){
+ }else if(!page&&features.length&&(e.target.closest('#hero')||(e.target===document.body&&scrollY<$('#hero').offsetHeight))){
   e.preventDefault()
   feature(slide+dir)
   if(e.target.closest('.dots'))$('.dots [aria-pressed=true]').focus({preventScroll:true})

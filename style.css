@@ -76,6 +76,7 @@ aside{gap:16px}
 .scene:not(.scene0) img{object-position:38% center}
 #hero article{position:absolute;left:var(--edge);bottom:16%;width:min(46%,790px);animation:enter .38s both;text-shadow:0 2px 14px #0004}
 #hero h1{font-size:clamp(40px,min(5.15vw,11cqh),96px);line-height:1.04;text-wrap:balance;overflow-wrap:anywhere}
+#hero h1.long-title:not(.with-logo){font-size:clamp(27px,min(3.6vw,7cqh),64px);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 #hero h1:not(.wano) span{display:block;font-size:.58em;font-weight:590;line-height:1.14;letter-spacing:-.025em;margin-top:.22em}
 #hero p{font-size:clamp(16px,min(1.22vw,3.2cqh),22px);text-wrap:pretty}
 #hero .wano{font-size:clamp(64px,min(6.8vw,16cqh),152px);font-weight:900;letter-spacing:-.067em;margin-left:-.04em}
