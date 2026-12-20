@@ -248,3 +248,12 @@ dialog h2{font-size:30px}
  .scene4 + article .title-logo{max-height:132px}
  .scene6 + article .title-logo{width:min(84vw,490px)}
 }
+
+/* Keep dialog logos contained without affecting episode or hero sizing. */
+dialog .cover+article h2.with-logo,dialog .ep-message h2.with-logo{width:fit-content;max-width:100%}
+dialog .cover+article .title-logo,dialog .ep-message .title-logo{
+ width:auto;max-width:min(100%,320px);max-height:108px;object-position:left center
+}
+@media(max-width:600px){
+ dialog .cover+article .title-logo,dialog .ep-message .title-logo{max-width:min(100%,65vw);max-height:82px}
+}

@@ -7,6 +7,7 @@ async function showEpisodes(i,arc=false){
  if(!instant){
   show(`<article class="ep-message"><h2 id="dialog-title">${esc(title)}</h2><p role="status">Loading episodes…</p></article>`)
   loading=modal.querySelector('.ep-message')
+  applyLogo(i,loading.querySelector('h2'))
   if(!c.streams){
    try{c=(await Anime.details(i)).item}catch{failed=true}
    if(!modal.open||!loading.isConnected)return
@@ -19,6 +20,7 @@ async function showEpisodes(i,arc=false){
   const message=c.status==='NOT_YET_RELEASED'?'This title hasn’t premiered yet.':'Episode information is unavailable.'
   show(`<article class="ep-message"><h2 id="dialog-title">${esc(title)}</h2><p>${message}</p>
    ${failed?`<button class="ts-button" onclick="showEpisodes(${i})">Retry</button>`:''}</article>`)
+  applyLogo(i,modal.querySelector('#dialog-title'))
   modal.querySelector('.close').focus()
   return
  }

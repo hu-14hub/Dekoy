@@ -6,7 +6,7 @@ const EpisodeSource=(()=>{
  const day=86400000
  async function query(url,normalize){
   const host=new URL(url).host
-  const {data}=await cache.run('episodes:'+url,6*3600000,async()=>{
+  const {data}=await cache.run('episodes-v2:'+url,6*3600000,async()=>{
    if(until.get(host)>Date.now())throw new AniError('Cooling down',429)
    const res=await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(6500)})
    if(res.status===429)until.set(host,AniError.reset(res.headers))
@@ -48,7 +48,15 @@ const EpisodeSource=(()=>{
    row.summary=clean(raw.episodes[key].summary)
    row.rating=undefined
   }
-  return {entries,tvdb:Number(raw.mappings.thetvdb_id)}
+  const logoUrls=[]
+  const imdb=raw.mappings.imdb_id
+  if(/^tt[0-9]+$/.test(imdb))logoUrls.push('https://images.metahub.space/logo/medium/'+imdb+'/img')
+  for(const image of raw.images||[]){
+   if(image.coverType?.toLowerCase()!=='clearlogo')continue
+   const url=safeURL(image.url)
+   if(/^https:\/\/artworks\.thetvdb\.com\/.*\.(png|webp)$/i.test(url))logoUrls.push(url)
+  }
+  return {entries,tvdb:Number(raw.mappings.thetvdb_id),logoUrls}
  }
  const lookup=id=>query('https://api.ani.zip/mappings?anilist_id='+id,raw=>normalize(raw,id))
  async function maze(tvdb){
@@ -125,5 +133,5 @@ const EpisodeSource=(()=>{
   }
   return rows
  }
- return {load,normalize,merge,fillGaps}
+ return {load,normalize,merge,fillGaps,logos:async id=>(await lookup(id)).logoUrls||[]}
 })()

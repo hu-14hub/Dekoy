@@ -71,30 +71,6 @@ function actions(i,detail=false){
 function metadata(i){
  return `<div class="meta">${catalog[i].genres.slice(0,3).map(g=>`<span>${esc(g)}</span>`).join('')}<small>${i?catalog[i].type:'Ep. 892'}</small></div>`
 }
-// Keep decoded title images for the current session. A failed load leaves the
-// accessible text heading intact and can be retried on a later visit.
-const logoCache=new Map()
-function applyLogo(i,heading){
- const {logo}=catalog[i]
- if(!logo)return
- let image=logoCache.get(logo)
- if(!image){
-  image=new Image()
-  image.alt=''
-  image.className='title-logo'
-  image.src='logos/'+logo
-  logoCache.set(logo,image)
- }
- function display(){
-  if(!heading.isConnected)return
-  const arc=i===0?heading.querySelector('span'):null
-  heading.replaceChildren(image)
-  if(arc)heading.append(arc)
-  heading.classList.add('with-logo')
- }
- if(image.complete&&image.naturalWidth)display()
- else image.decode().then(display,()=>logoCache.delete(logo))
-}
 function feature(n){
  const panel=$('#feature')
  const next=(n+features.length)%features.length
@@ -229,6 +205,7 @@ function details(i){
  <p class="synopsis">${esc(c.description)}</p>${actions(i,true)}
  ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
  <div id="facts" aria-live="polite"></div></article>`)
+ applyLogo(i,modal.querySelector('#dialog-title'))
  modal.scrollTop=0
  loadFacts(i)
 }
@@ -249,6 +226,7 @@ function watch(i){
  show(`<div class="cover">${media(i,true)}</div><article><h2 id="dialog-title">${esc(catalog[i].name)}</h2>
  <p>${i===0?'Episode 892 · The Land of Wano!<br>':''}Opens on ${provider} in a new tab. Availability depends on your region and subscription.</p>
  <a class="ts-button" href="${url}" target="_blank" rel="noopener noreferrer" onclick="record(${i})">${icon('play')} Watch on ${provider} ${icon('external')}</a></article>`)
+ applyLogo(i,modal.querySelector('#dialog-title'))
  modal.querySelector('a').focus()
 }
 function record(i){

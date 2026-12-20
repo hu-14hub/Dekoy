@@ -1,13 +1,20 @@
-# Wano hero logos
+# Dekoy title artwork
 
 Local copies of transparent title artwork. All marks belong to their respective owners.
 
 | File | Source |
 | --- | --- |
+| death-note.png | [Death Note (2006) on Netflix](https://www.netflix.com/title/70204970) |
+| spirited-away.png | [MetaHub logo](https://images.metahub.space/logo/medium/tt0245429/img) |
+| attack-on-titan.png | [MetaHub logo](https://images.metahub.space/logo/medium/tt2560140/img) |
+| unlimited-blade-works.png | [MetaHub logo](https://images.metahub.space/logo/medium/tt3621796/img) |
+| a-silent-voice.png | [MetaHub logo](https://images.metahub.space/logo/medium/tt5323662/img) |
+| jujutsu-kaisen.png | [MetaHub logo](https://images.metahub.space/logo/medium/tt12343534/img) |
+| firefly-wedding.svg | [Firefly Wedding official site](https://hotaru-anime.com/assets/img/common/logo/logo-w.svg) |
 | one-piece.png | [One Piece on Netflix](https://www.netflix.com/title/80107103) · series logo, with Wano arc caption rendered separately |
 | frieren.png | [Frieren on Netflix](https://www.netflix.com/sg/title/81726714) |
 | your-name.png | [Your Name official site](https://www.kiminona.com/images/top/main_title02.png) |
 | demon-slayer.png | [Demon Slayer official site](https://demonslayer-anime.com/risshihen/assets/img/top/logo.png) |
 | solo-leveling.png | [Solo Leveling on Netflix](https://www.netflix.com/sg/title/81749761) |
 
-The catalog maps anime IDs to filenames. Use PNG or WebP with transparency. Leave the mapping unset for the text fallback.
+The catalog maps anime IDs to filenames. Use PNG or WebP with transparency. Without a local mapping, Dekoy uses AniZip identifiers to request MetaHub logo artwork or a TVDB Clearlogo. These third-party marks are not individually verified by the publisher. Missing artwork falls back to text.

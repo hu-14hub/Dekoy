@@ -119,7 +119,9 @@ async function loadFacts(i){
   const {item:c,stale}=await Anime.details(i)
   if(!box.isConnected)return
   $('.synopsis').textContent=c.description||desc[i]||'No synopsis available.'
-  $('#dialog-title').textContent=c.name
+  const heading=$('#dialog-title')
+  heading.setAttribute('aria-label',c.name)
+  if(!heading.querySelector('img'))heading.textContent=c.name
   modal.querySelector('.meta').outerHTML=metadata(i)
   const values=[
    ['AniList ID',c.aniId],['English',c.title.english],['Romaji',c.title.romaji],['Native',c.title.native],
