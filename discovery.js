@@ -118,6 +118,7 @@ async function loadFacts(i){
  try{
   const {item:c,stale}=await Anime.details(i)
   if(!box.isConnected)return
+  syncTrailer(i)
   $('.synopsis').textContent=c.description||desc[i]||'No synopsis available.'
   $('.full-story').textContent=$('.synopsis').textContent
   const heading=$('#dialog-title')

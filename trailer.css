@@ -1,0 +1,31 @@
+.trailer-action{
+ display:inline-flex;gap:9px;min-height:clamp(50px,3.7vw,72px);
+ padding:0 clamp(20px,1.9vw,42px);border-radius:var(--pill);
+ color:white;background:#ffffff25;backdrop-filter:blur(24px) saturate(140%);
+ box-shadow:var(--rim),var(--shadow);white-space:nowrap;
+ font-size:clamp(16px,1.1vw,22px);letter-spacing:-.02em
+}
+.trailer-action:hover{background:#ffffff40;transform:scale(1.035)}
+.trailer-action svg{width:1.25em;height:1.25em}
+dialog:has(.trailer-stage){width:min(92vw,148dvh,1780px);max-height:95dvh;background:#000}
+.trailer-stage p{padding:40px;line-height:1.5}
+.trailer-stage{color:white;background:black}
+.trailer-bar{display:flex;align-items:center;gap:18px;padding:12px 18px;background:#141416}
+.trailer-bar strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trailer-bar span{font-weight:450;color:#bcbcc3}
+.trailer-bar button{background:#ffffff1f;padding:9px 16px 9px 10px;gap:4px;border-radius:40px}
+.trailer-bar button:hover{background:#ffffff38}
+.trailer-stage iframe{display:block;border:0;width:100%;height:min(51.75vw,calc(95dvh - 68px),1001px)}
+@media(max-width:780px){
+ .title-preview .actions:has(.trailer-action:not([hidden])){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:9px}
+ .preview-controls:has(.trailer-action:not([hidden])){flex-wrap:wrap;align-items:end;position:relative}
+ .title-preview .actions:has(.trailer-action:not([hidden])) .round{grid-row:2;grid-column:1;width:42px;height:42px}
+ .title-preview .actions:has(.trailer-action:not([hidden])) .provider-action + .round{margin-left:50px}
+ .preview-controls:has(.trailer-action:not([hidden])) .show-info{position:absolute;right:0;bottom:0}
+ .title-preview .actions:has(.trailer-action:not([hidden])) .ts-button,.trailer-action{min-height:44px;padding:0 8px;font-size:14px;gap:5px}
+ .trailer-bar{font-size:14px;padding:10px;gap:10px}
+}
+@media(max-width:650px){
+ .title-preview:has(.trailer-action:not([hidden])) .title-hero{padding-top:130px}
+}
+@media(max-width:350px){.trailer-action svg,.title-preview .actions:has(.trailer-action:not([hidden])) .ts-button svg{display:none}}

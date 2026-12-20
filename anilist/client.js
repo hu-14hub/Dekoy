@@ -6,7 +6,7 @@ class AniClient {
   this.queue=Promise.resolve()
  }
  request(operation,variables){
-  const key=operation+JSON.stringify(variables)
+  const key=(operation==='detail'?'detail:v2':operation)+JSON.stringify(variables)
   return this.cache.run(key,operation==='detail'?3600000:600000,()=>{
    const task=this.queue.then(()=>this.send(AniQueries[operation],variables))
    this.queue=task.catch(()=>{})

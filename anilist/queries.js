@@ -22,6 +22,7 @@ const AniQueries=(()=>{
  const detail=`query Details($id:Int!){
   Media(id:$id,type:ANIME,isAdult:false){
    ...Card ${summary}
+   trailer { id site }
    streamingEpisodes {title thumbnail}
    nextAiringEpisode {episode}
    tags {name isMediaSpoiler isGeneralSpoiler isAdult}

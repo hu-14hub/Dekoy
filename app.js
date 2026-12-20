@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s), main=$('main'), modal=$('dialog')
 const paths={
+ trailer:'M3 9h18v10q0 2-2 2H5q-2 0-2-2ZM3 9L2 5l18-3 1 4ZM8 4l3 3M14 3l3 3M10 12l5 3-5 3Z',
  home:'M3 10L12 3l9 7v10H15v-7H9v7H3Z',
  series:'M3 5h18v13H3ZM9 21h6',
  film:'M3 8h18v12H3ZM3 8L2 4l18-3 1 4ZM8 3l3 3M14 2l3 3',
@@ -64,6 +65,7 @@ function actions(i,detail=false){
  const has=saved.includes(i)
  const resume=!detail&&recent.includes(i)&&catalog[i].url
  return `<div class="actions"><button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&i===0?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
+ ${detail?`<button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>`:''}
  ${detail&&catalog[i].url?round('external','Watch on '+catalog[i].provider,`watch(${i})`,'provider-action'):''}
  ${round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)}
  ${detail?'':round('info','More info',`details(${i})`)}</div>`
@@ -231,6 +233,7 @@ function details(i){
   <div id="facts" aria-live="polite"></div>
  </div></article>`)
  applyLogo(i,modal.querySelector('#dialog-title'))
+ syncTrailer(i)
  loadFacts(i)
 }
 function finish(i){
