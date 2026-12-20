@@ -7,7 +7,7 @@ const assert=require('node:assert/strict')
  await p.goto(require('url').pathToFileURL(process.cwd()+'/index.html').href+'#my-list')
  const stats=await p.evaluate(async()=>{
   const stats=[]
-  const ids=[1,113415,16498,19603,131681,5114,11061,21,205909,154587,101922,151807]
+  const ids=[1,113415,16498,19603,131681,5114,11061,21,205909,154587,101922,151807,191656]
   const query='query($ids:[Int]){Page{media(type:ANIME,id_in:$ids){id type title{english} episodes description nextAiringEpisode{episode} streamingEpisodes{title thumbnail}}}}'
   const response=await fetch('https://graphql.anilist.co',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,variables:{ids}})})
   if(!response.ok)throw Error('AniList '+response.status)
@@ -28,5 +28,17 @@ const assert=require('node:assert/strict')
  assert.equal(stats[4].count,12)
  assert.match(stats[4].first,/judg/i)
  assert(stats[7].count>1088)
+ assert.match(stats.at(-1).first,/Even High School Boys/i)
+ await p.evaluate(async()=>{
+  const i=registerAnime({id:191656,type:'ANIME',title:{english:'Even the Student Council Has Its Holes!'}})
+  await showEpisodes(i)
+ })
+ const heading=p.locator('.ep-copy h3')
+ const cards=p.locator('.episode-list li strong')
+ assert.equal(await heading.textContent(),await cards.first().textContent())
+ assert.match(await heading.textContent(),/Even High School Boys/i)
+ await p.keyboard.press('ArrowRight')
+ assert.equal(await heading.textContent(),await cards.nth(1).textContent())
+ assert.match(await heading.textContent(),/Savior Tan/i)
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

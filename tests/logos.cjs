@@ -24,6 +24,7 @@ const assert=require('node:assert/strict')
    return entries
   })
   for(const [id,src,w,label] of result)assert(src&&w&&label,'Missing logo '+id)
+  assert(result.find(([id])=>id===191656)[1].endsWith('/logos/student-council.svg'))
   console.log(result.length,'decoded logos')
   await p.evaluate(async()=>{
    const h=document.createElement('h2')
@@ -33,6 +34,12 @@ const assert=require('node:assert/strict')
    EpisodeSource.logos=async()=>['logos/nonexistent.png']
    await applyLogo(11,h)
    if(h.textContent!=='Fallback')throw Error('Missing fallback')
+   const square='https://images.metahub.space/logo/medium/tt0000000/img'
+   logoCache.set(square,Promise.resolve({naturalWidth:512,naturalHeight:512,cloneNode:()=>new Image()}))
+   EpisodeSource.logos=async()=>[square]
+   await applyLogo(11,h)
+   logoCache.delete(square)
+   if(h.textContent!=='Fallback')throw Error('Square show icon displayed as title')
    let release
    EpisodeSource.logos=()=>new Promise(resolve=>{release=resolve})
    const loading=applyLogo(11,h)

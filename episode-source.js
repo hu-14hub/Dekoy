@@ -6,7 +6,7 @@ const EpisodeSource=(()=>{
  const day=86400000
  async function query(url,normalize){
   const host=new URL(url).host
-  const {data}=await cache.run('episodes-v2:'+url,6*3600000,async()=>{
+  const {data}=await cache.run('episodes-v3:'+url,6*3600000,async()=>{
    if(until.get(host)>Date.now())throw new AniError('Cooling down',429)
    const res=await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(6500)})
    if(res.status===429)until.set(host,AniError.reset(res.headers))
@@ -18,16 +18,19 @@ const EpisodeSource=(()=>{
  function clean(text){
   return plain(text).replaceAll('&#39;',"'").replaceAll('`',"'").replace(/\s*Source: [^\n]+$/i,'').trim()
  }
+ // Some feeds put Japanese titles in the English field.
+ const englishTitle=name=>/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(name)?'':name
  function normalize(raw,id){
   if(Number(raw.mappings?.anilist_id)!==id)throw new Error('Mismatched anime')
   const entries={}
   for(const [key,e] of Object.entries(raw.episodes||{})){
    if(!/^[1-9]\d*$/.test(key)||!e||+key>10000)continue
-   const title=clean(e.title?.en||e.title?.['x-jat']||e.title?.ja)
+   const title=englishTitle(clean(e.title?.en))
    const date=e.airdate||e.airDate
    if(date&&Date.parse(date)>Date.now()+day)continue
    entries[key]={
     name:/^(episode\s*\d+|complete movie|tba|tbd)$/i.test(title)?'':title,
+    originalName:clean(e.title?.['x-jat']||e.title?.ja||e.title?.en),
     summary:clean(e.summary||e.overview),still:safeURL(e.image),
     minutes:Number(e.runtime||e.length)||undefined,
     date:/^\d{4}-\d\d-\d\d$/.test(date)?date:undefined,
@@ -66,7 +69,7 @@ const EpisodeSource=(()=>{
    return data.id
   })
   return query('https://api.tvmaze.com/shows/'+show+'/episodes',data=>data.map(e=>({
-   name:clean(e.name),summary:clean(e.summary),date:e.airdate,still:safeURL(e.image?.original),
+   name:englishTitle(clean(e.name)),summary:clean(e.summary),date:e.airdate,still:safeURL(e.image?.original),
    minutes:e.runtime,rating:e.rating?.average
   })))
  }
@@ -113,7 +116,8 @@ const EpisodeSource=(()=>{
     (norm(candidate?.name)===norm(entry.name)||(!entry.still&&!entry.absolute&&streams.size===total))?candidate:
     entry.absolute>total?streams.get(entry.absolute):null
    return {
-    num:idx+base,conflict:entry?.conflict,name:stream?.name||entry?.name,summary:entry?.summary,
+    num:idx+base,conflict:entry?.conflict,name:englishTitle(stream?.name)||entry?.name,
+    originalName:stream?.name||entry?.originalName,summary:entry?.summary,
     still:stream?.still||entry?.still,alternate:stream?.still?entry?.still:null,
     minutes:entry?.minutes||c.duration,date:entry?.date,rating:entry?.rating
    }
@@ -131,6 +135,7 @@ const EpisodeSource=(()=>{
    const extra=await maze(data.tvdb).catch(()=>[])
    if(extra.length)fillGaps(rows,extra)
   }
+  for(const row of rows)if(!row.name&&row.originalName)row.name=row.originalName
   return rows
  }
  return {load,normalize,merge,fillGaps,logos:async id=>(await lookup(id)).logoUrls||[]}

@@ -10,6 +10,7 @@ Local copies of transparent title artwork. All marks belong to their respective 
 | unlimited-blade-works.png | [MetaHub logo](https://images.metahub.space/logo/medium/tt3621796/img) |
 | a-silent-voice.png | [MetaHub logo](https://images.metahub.space/logo/medium/tt5323662/img) |
 | jujutsu-kaisen.png | [MetaHub logo](https://images.metahub.space/logo/medium/tt12343534/img) |
+| student-council.svg | [Aniplex USA – Even the Student Council Has Its Holes!](https://aniplexusa.com/studentholes/teaser_assets/img/footer/logo_footer.svg) · English title logo, AniList 191656 |
 | firefly-wedding.svg | [Firefly Wedding official site](https://hotaru-anime.com/assets/img/common/logo/logo-w.svg) |
 | one-piece.png | [One Piece on Netflix](https://www.netflix.com/title/80107103) · series logo, with Wano arc caption rendered separately |
 | frieren.png | [Frieren on Netflix](https://www.netflix.com/sg/title/81726714) |

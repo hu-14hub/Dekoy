@@ -1,5 +1,6 @@
 // Local transparent title treatments, keyed by the same anime ID as the banners.
 const logos={
+ 191656:'student-council.svg',
  199:'spirited-away.png',
  16498:'attack-on-titan.png',
  19603:'unlimited-blade-works.png',
@@ -42,6 +43,8 @@ async function applyLogo(i,heading){
   try{
    const decoded=await decodeLogo(src)
    if(!heading.isConnected)return true
+   // MetaHub can return a square show icon instead of a title treatment.
+   if(src.startsWith('https://images.metahub.space/')&&decoded.naturalWidth===decoded.naturalHeight)return false
    const img=decoded.cloneNode()
    img.alt=''
    img.className='title-logo'
