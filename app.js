@@ -199,14 +199,38 @@ function show(html){
  modal.querySelector('article').insertAdjacentHTML('beforeend','<div class="feedback" role="status"></div>')
  if(!modal.open)modal.showModal()
 }
-function details(i){
+function previewMeta(i){
  const c=catalog[i]
- show(`<div class="cover">${media(i,true)}</div><article><h2 id="dialog-title">${esc(c.name)}</h2>${metadata(i)}
- <p class="synopsis">${esc(c.description)}</p>${actions(i,true)}
- ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
- <div id="facts" aria-live="polite"></div></article>`)
+ const parts=[c.year||c.release?.slice(0,4),c.type,c.genres.slice(0,2).join(' · '),c.score&&c.score+'%'].filter(Boolean)
+ return `<div class="meta">${parts.map(part=>' <span>'+esc(part)+'</span>').join('')}</div>`
+}
+function movePreview(toInfo){
+ const target=modal.querySelector(toInfo?'.title-info':'.title-hero')
+ target.focus({preventScroll:true})
+ target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+}
+function details(i){
+ const c=catalog[i],text=esc(c.description||'')
+ show(`<article class="title-preview">
+ <div class="title-hero" tabindex="-1">
+  ${media(i,true)}
+  <div class="title-copy">
+   <h2 id="dialog-title">${esc(c.name)}</h2>
+   ${previewMeta(i)}
+   <p class="synopsis">${text}</p>
+  </div>
+  <div class="preview-controls">
+   ${actions(i,true)}
+   <button class="show-info" onclick="movePreview(true)" aria-controls="title-info">Details ${icon('right')}</button>
+  </div>
+ </div>
+ <div class="title-info" id="title-info" tabindex="-1">
+  <button class="show-info" onclick="movePreview(false)">${icon('right')} Back to preview</button>
+  <h3>About ${esc(c.name)}</h3><p class="full-story">${text}</p>
+  ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
+  <div id="facts" aria-live="polite"></div>
+ </div></article>`)
  applyLogo(i,modal.querySelector('#dialog-title'))
- modal.scrollTop=0
  loadFacts(i)
 }
 function finish(i){
