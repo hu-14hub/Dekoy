@@ -2,23 +2,27 @@ const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 const path=require('node:path')
 
+const {createResolver,episodeKey}=require('./media-sources.cjs')
 const binary=path.join(__dirname,'native','DekoyPlayer','build','bin','DekoyPlayer.exe')
 const active=new Set(['playing','paused'])
 function validState(s){
  return s?.v===1&&(s.state==='loading'||s.state==='ended'||s.state==='stopped'||(
   active.has(s.state)&&[s.position,s.duration,s.volume].every(Number.isFinite)&&
-  s.duration>0&&typeof s.muted==='boolean'&&typeof s.fullscreen==='boolean'))
+  s.duration>=0&&typeof s.muted==='boolean'&&typeof s.fullscreen==='boolean'))
 }
 function control(action,value,state){
  if(['pause','mute','fullscreen'].includes(action)&&typeof value==='boolean')
   return action+' '+Number(value)
  if(Number.isFinite(value)&&value>=0&&(
-   (action==='volume'&&value<=100)||(action==='seek'&&value<=Math.min(state.duration,604800))))
+   (action==='volume'&&value<=100)||(action==='seek'&&state.duration>0&&value<=Math.min(state.duration,604800))))
   return action+' '+value
 }
 
-// Only the test harness can inject a launch function. The HTTP interface accepts no file paths.
-function createPlayer(launch=()=>spawn(binary,['--bridge'],{windowsHide:false,stdio:['pipe','pipe','pipe']})){
+// The browser selects an opaque ID. Only Node can supply a player path or media URL.
+function launchPlayer(resolved){
+ return spawn(binary,[resolved?'--bridge-source':'--bridge'],{windowsHide:false,stdio:['pipe','pipe','pipe']})
+}
+function createPlayer(launch=launchPlayer,resolve=createResolver()){
  let processHandle=null,owner=null,state={state:'idle'},expiry,deadline,watchdog
  function failure(message){
   state={state:'error',message}
@@ -36,16 +40,23 @@ function createPlayer(launch=()=>spawn(binary,['--bridge'],{windowsHide:false,st
   expiry=setTimeout(stop,120000)
   expiry.unref()
  }
- function start(token){
+ function start(token,source){
   owner=token
-  state={state:'opening'}
+  state={state:source?'loading':'opening'}
   let child
-  try{child=launch()}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
+  try{child=launch(Boolean(source))}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
   processHandle=child
   heartbeat()
   let errorText='',terminal=null
   child.on('error',err=>failure(err.code==='ENOENT'?'Build Dekoy Player before opening a local video.':'Unable to start the native player.'))
   child.stdin.on('error',()=>{}) // close reports the final exit status, including broken pipes
+  if(source){
+   const bytes=Buffer.from(source,'utf8')
+   const length=Buffer.alloc(4)
+   length.writeUInt32LE(bytes.length)
+   child.stdin.write(Buffer.concat([length,bytes]))
+   watchdog=setTimeout(()=>failure('Player did not start. Check the media source.'),20000)
+  }
   child.stderr.setEncoding('utf8')
   child.stderr.on('data',data=>{errorText=(errorText+data).slice(-512)})
   const lines=createInterface({input:child.stdout,crlfDelay:Infinity})
@@ -67,7 +78,7 @@ function createPlayer(launch=()=>spawn(binary,['--bridge'],{windowsHide:false,st
    if(state.state==='error')return
    if(state.state==='stopping')state={state:'stopped'}
    else if(code===0&&terminal)state={state:terminal}
-   else state={state:'error',message:errorText.trim()||'Player exited unexpectedly. Check the native build and media file.'}
+   else state={state:'error',message:source?'Cannot play this source. Check the file or authorized URL and try again.':errorText.trim()||'Player exited unexpectedly. Check the native build and media file.'}
   })
  }
  async function handle(req,res){
@@ -91,7 +102,19 @@ function createPlayer(launch=()=>spawn(binary,['--bridge'],{windowsHide:false,st
    return reply(400,{message:'Unsupported player request.'})
   const {action,value}=request
   if(['open','stop','state'].includes(action)&&value!==undefined)return reply(400,{message:'Unexpected argument.'})
-  if(action==='open'){
+  if(action==='sources'||action==='play'){
+   if(!episodeKey(value,action==='play'))return reply(400,{message:'Invalid episode request.'})
+   let result
+   try{result=await resolve(value)}catch{return reply(503,{message:'Source lookup failed.'})}
+   if(action==='sources')return reply(200,{
+    sources:result.sources.map(({id,label})=>({id,label})),warning:result.warning
+   })
+   if(processHandle)return reply(409,{message:'Stop the current video before playing another.'})
+   const match=result.sources.find(s=>s.id===value.source)
+   if(!match)return reply(410,{message:result.warning||'Source changed or unavailable. Refresh sources.'})
+   if(res.destroyed)return
+   start(token,match.location)
+  }else if(action==='open'){
    if(processHandle)return reply(409,{message:'Dekoy Player is already open.'})
    start(token)
   }else{

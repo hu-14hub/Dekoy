@@ -10,7 +10,30 @@ struct Bridge {
     bool paused = false, muted = false;
     double volume = 100;
     std::atomic<bool> fullscreen{false};
-    std::string pending;
+    std::string pending, stream;
+
+    // A source session begins with a length-prefixed UTF-8 record on the
+    // inherited input pipe. Read exactly that record, leaving controls queued.
+    static std::string readSource() {
+        auto readAll = [](void* dst, DWORD size) {
+            auto* p = static_cast<char*>(dst);
+            while (size) {
+                DWORD n{};
+                if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), p, size, &n, nullptr) || !n)
+                    throw std::runtime_error("Source connection closed");
+                p += n;
+                size -= n;
+            }
+        };
+        DWORD size{};
+        readAll(&size, sizeof(size));
+        if (!size || size > 65536) throw std::runtime_error("Invalid source length");
+        std::string text(size, '\0');
+        readAll(text.data(), size);
+        if (text.find_first_of("\r\n\0", 0, 3) != std::string::npos)
+            throw std::runtime_error("Invalid media source");
+        return text;
+    }
 
     static bool available(DWORD& bytes) {
         return PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), nullptr, 0, nullptr, &bytes, nullptr);
@@ -90,8 +113,11 @@ struct Bridge {
     void publish(mpv_handle* mpv, double position) {
         double duration{};
         int pause{}, mute{};
-        if (mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &duration) < 0 ||
-            !std::isfinite(duration) || !std::isfinite(position) || duration <= 0) return;
+        if (!std::isfinite(position)) return;
+        int seekable{};
+        mpv_get_property(mpv, "seekable", MPV_FORMAT_FLAG, &seekable);
+        if (!seekable || mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &duration) < 0 ||
+            !std::isfinite(duration) || duration < 0) duration = 0;
         if (mpv_get_property(mpv, "pause", MPV_FORMAT_FLAG, &pause) < 0 ||
             mpv_get_property(mpv, "mute", MPV_FORMAT_FLAG, &mute) < 0 ||
             mpv_get_property(mpv, "volume", MPV_FORMAT_DOUBLE, &volume) < 0) return;

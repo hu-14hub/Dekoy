@@ -59,6 +59,7 @@ async function showEpisodes(i,arc=false){
  if(arc)label.innerHTML='ONE PIECE <span>Land of Wano</span>'
  if(!arc&&i===0)label.textContent='One Piece'
  applyLogo(i,label)
+ const playback=LocalPlayer.episodes(root,c.aniId)
  let selected=0
  function chooseEpisode(n,focus=false){
   if(n<0||n>=buttons.length)return
@@ -66,6 +67,7 @@ async function showEpisodes(i,arc=false){
   buttons[selected].setAttribute('aria-pressed','false')
   selected=n
   const ep=episodes[n],button=buttons[n]
+  playback(episodeNumber(n),number(n))
   button.tabIndex=0
   button.setAttribute('aria-pressed','true')
   const art=root.querySelector('.ep-art')
@@ -114,7 +116,7 @@ async function showEpisodes(i,arc=false){
   nextImage()
  })
  root.onkeydown=e=>{
-  if(e.target===select)return
+  if(e.target.closest('select,.episode-playback'))return
   const next={ArrowLeft:selected-1,ArrowRight:selected+1,Home:0,End:count-1}[e.key]
   if(next!==undefined){e.preventDefault();chooseEpisode(next,true)}
  }

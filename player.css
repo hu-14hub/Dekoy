@@ -6,3 +6,17 @@
 .local-player [data-player=status]:not(:empty){margin-top:12px;color:#d7d7dd}
 .local-player [data-player=time]{font-variant-numeric:tabular-nums;font-size:14px}
 .local-player [data-player=controls] .local-row{margin-top:10px}
+
+.episode-playback{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+.episode-playback .ts-button{min-height:44px;font-size:16px;padding:0 22px}
+.episode-playback select,.episode-playback .source-stop,.episode-playback .source-refresh{
+ color:white;background:#292a30df;box-shadow:var(--rim);border:0;border-radius:var(--pill);
+ font:inherit;font-size:15px;min-height:42px;padding:0 16px;max-width:100%;cursor:pointer
+}
+.episode-playback :disabled{opacity:.65;cursor:wait}
+.episode-playback [role=status]{font-size:14px;color:#ddd;overflow-wrap:anywhere}
+@media(max-width:760px){
+ .episode-playback{gap:8px}
+ .episode-playback .ts-button,.episode-playback select{font-size:14px;padding:0 12px}
+ .episode-playback select{flex:1;min-width:125px}
+}

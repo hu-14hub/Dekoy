@@ -221,7 +221,9 @@ struct Client {
              const std::filesystem::path& path, bool test) {
         try {
             const auto file = path.u8string();
-            const char* args[] = {"loadfile", reinterpret_cast<const char*>(file.c_str()), "replace", nullptr};
+            const char* input = bridge.stream.empty() ?
+                reinterpret_cast<const char*>(file.c_str()) : bridge.stream.c_str();
+            const char* args[] = {"loadfile", input, "replace", nullptr};
             check(mpv_command_async(mpv, 1, args), "loadfile");
             auto next = video::Clock::now();
             while (!stop.stop_requested()) {
@@ -267,6 +269,10 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("ytdl", "no");
     option("input-default-bindings", "no");
     option("vo", "libmpv");
+    if (!window.bridge.stream.empty()) {
+        option("tls-verify", "yes");
+        option("network-timeout", "10");
+    }
     option("hwdec", software ? "no" : "d3d11va,auto-safe");
     const auto resumeAtStart = resume;
     if (resume > 0) option("start", std::to_string(resume).c_str());
@@ -324,7 +330,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const bool exercise = argc >= 2 && !wcscmp(argv[1], L"--test-window");
     const bool test = exercise || (argc >= 2 && !wcscmp(argv[1], L"--test"));
     const bool picker = argc == 2 && !wcscmp(argv[1], L"--bridge");
-    const bool unattended = argc == 3 && !wcscmp(argv[1], L"--bridge-test");
+    const bool sourceTest = argc == 2 && !wcscmp(argv[1], L"--bridge-source-test");
+    const bool source = sourceTest || (argc == 2 && !wcscmp(argv[1], L"--bridge-source"));
+    const bool unattended = sourceTest || (argc == 3 && !wcscmp(argv[1], L"--bridge-test"));
     const int index = (test || unattended) ? 2 : 1;
     const bool software = argc > index && !wcscmp(argv[index], L"--software");
     const int fileIndex = index + software;
@@ -333,10 +341,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     Window window;
     HWND hwnd = nullptr;
     window.exercise = exercise;
-    window.bridge.enabled = picker || unattended;
+    window.bridge.enabled = picker || unattended || source;
     window.bridge.muted = unattended;
     int result = 1;
     try {
+        if (source) {
+            auto input = Bridge::readSource();
+            if (input.starts_with("https://") || input.starts_with("http://127.0.0.1:") ||
+                input.starts_with("http://localhost:") || input.starts_with("http://[::1]:") ||
+                input.starts_with("http://127.0.0.1/") || input.starts_with("http://localhost/") ||
+                input.starts_with("http://[::1]/")) {
+                window.bridge.stream = std::move(input);
+                path = L"Authorized stream";
+            } else {
+                path = std::u8string(reinterpret_cast<const char8_t*>(input.data()), input.size());
+                if (!path.is_absolute()) throw std::runtime_error("Invalid local source");
+            }
+        }
         if (picker) {
             path = Bridge::choose();
             if (path.empty()) {
@@ -346,11 +367,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
         if (path.empty() || (path.has_root_name() && path.root_name().native().starts_with(L"\\\\")))
             throw std::runtime_error("Usage: DekoyPlayer.exe [--software] <local MP4 or MKV file>");
-        path = std::filesystem::absolute(path);
-        const auto ext = path.extension().wstring();
-        if ((_wcsicmp(ext.c_str(), L".mp4") && _wcsicmp(ext.c_str(), L".mkv")) ||
-            !std::filesystem::is_regular_file(path))
-            throw std::runtime_error("Select an existing local .mp4 or .mkv file.");
+        if (window.bridge.stream.empty()) {
+            path = std::filesystem::absolute(path);
+            const auto ext = path.extension().wstring();
+            if ((_wcsicmp(ext.c_str(), L".mp4") && _wcsicmp(ext.c_str(), L".mkv")) ||
+                !std::filesystem::is_regular_file(path))
+                throw std::runtime_error("Select an existing local .mp4 or .mkv file.");
+        }
         if (window.bridge.enabled) {
             std::puts("{\"v\":1,\"state\":\"loading\"}");
             std::fflush(stdout);

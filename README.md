@@ -10,7 +10,31 @@ Search with `/`, move between cards or featured titles with the arrow keys, and 
 
 ## Windows local playback
 
-Build the [native player](native/DekoyPlayer/README.md) with PowerShell, then run Start Dekoy.cmd. In Profile select **Open local video** and choose a trusted MP4 or MKV. The player opens in a separate window. Return to Profile to pause, resume, seek, change volume, mute, toggle fullscreen or stop. Navigation inside Dekoy keeps playback active. Reloading or closing the owning tab ends its session. Local playback requires the Node launcher. Episode selection and trailers are independent.
+Build the [native player](native/DekoyPlayer/README.md) with PowerShell, then run Start Dekoy.cmd. In Profile select **Open local video** and choose a trusted MP4 or MKV. The player opens in a separate window. Return to Profile to pause, resume, seek, change volume, mute, toggle fullscreen or stop. Navigation inside Dekoy keeps playback active. Reloading or closing the owning tab ends its session. Local playback requires the Node launcher. Trailers remain independent of episode playback.
+
+## Episode media sources
+
+Start Dekoy through the Windows launcher after building the Phase 5 native player. Choose **Watch Now**, highlight an episode, select a source if several are available, then press **Play Episode**. Moving between cards never starts playback. Pause, resume or stop from the episode browser. The other controls remain in Profile. Stop the current video before switching episodes.
+
+- Place local media under %USERPROFILE%\Videos\Dekoy\<AniList ID>\<episode number>.mp4 or .mkv, using the numeric ID and unpadded number. Example: `%USERPROFILE%\Videos\Dekoy\154587\1.mkv`. Override the library root with DEKOY_LIBRARY before starting the server.
+- Use the displayed episode number, including episode 0 and absolute One Piece arc numbers. Movies use 1. Each separately listed season uses its own AniList ID.
+- **Choose local file** opens the Windows picker for one playback session without changing the library.
+- For multiple qualities, custom paths or authorized streams, create `%LOCALAPPDATA%\Dekoy\sources.json` outside the project, or set DEKOY_SOURCES to its absolute path. Use an object keyed by AniList ID and episode number. The following entries illustrate the format. Replace the paths and URLs with your own.
+
+~~~json
+{
+  "154587:1": [
+    {"label":"Local 1080p","file":"D:/Anime/Frieren/01.mkv"},
+    {"label":"HLS · Auto","url":"https://media.example.org/episode-1/master.m3u8"},
+    {"label":"DASH","url":"https://media.example.org/episode-1/manifest.mpd"},
+    {"label":"Direct 720p","url":"https://media.example.org/episode-1.mp4","expiresAt":"2030-01-01T00:00:00Z"}
+  ]
+}
+~~~
+
+Each entry has one absolute local file or direct media URL. Use trusted, authorized HTTPS endpoints and manifests, including trusted redirects and segment hosts. HTTP is accepted only for loopback sources. Signed URLs are supported. Keep credentials out of labels, source control and logs. The configuration is a local plaintext file. Protect it as you would any file containing access tokens. No credentials or media are bundled. AniList provides metadata. Subscription watch pages, DRM playback, automatic token renewal and account sign-in are outside this integration.
+
+The server checks available files and optional ISO expiry times on lookup and again at launch. Replace expired URLs in the file and choose **Refresh sources**, or reselect the episode. The browser receives source labels and temporary IDs. The native player receives the location over its private pipe.
 
 ## Data flow and configuration
 

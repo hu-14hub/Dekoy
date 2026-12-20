@@ -1,4 +1,4 @@
-# Dekoy Player · Phase 4
+# Dekoy Player · Phase 5
 
 Standalone Windows x64 C++20 player for trusted local MP4 and MKV files. Supports standalone operation and a private session launched by the local Dekoy server.
 
@@ -31,6 +31,19 @@ From the repository root, start `node serve.cjs --open`, open Profile and choose
 - The browser uses a per-launch random session identifier and same-origin JSON POST requests to /player. The server checks the host, origin, session owner, command and bounds. One local player may be active. These checks protect against cross-site browser requests. Local processes running under the same account are trusted.
 - Closing Profile keeps playback active. Closing or reloading the owner tab requests stop. The server expires abandoned sessions after two minutes without requests, detects missing state after 15 seconds of loading or playback and allows three seconds for graceful shutdown. Losing the stdin pipe also stops the player.
 - Run `node tests/bridge.cjs` from the repository root after the default native tests, with Playwright Core and Edge available. The harness starts an ephemeral loopback server and launches the real player hidden and muted with `--bridge-test` and a local fixture instead of the interactive picker. This mode cannot be chosen over HTTP.
+
+## Episode playback
+
+The Node resolver in media-sources.cjs loads the private [episode library configuration](../../README.md#episode-media-sources). The sources and play requests use a numeric AniList ID and episode number. Play also requires a per-server source ID bound to that episode. Only the server launches --bridge-source. Before the Phase 4 control lines, it writes a four-byte little-endian length and the exact UTF-8 media location. The native player reads that frame separately, so paths and signed URLs never appear in command-line arguments. Stream windows use a generic title. TLS verification is enabled for network playback. Non-seekable media reports zero duration to disable seeking.
+
+After building and installing the test dependencies, run the following from the repository root.
+
+~~~powershell
+.\native\DekoyPlayer\dependencies.ps1 -Tests
+node tests/sources.cjs
+~~~
+
+The suite uses an isolated test configuration, FFmpeg fixtures, Edge, an ephemeral loopback media server, and --bridge-source-test for hidden muted playback. It exercises real MP4, MKV, direct HTTP, HLS and DASH playback. No production library entries are written.
 
 ## Verification
 
