@@ -33,8 +33,8 @@ async function discover(){
  try{
   const {groups,featured,stale}=await Anime.home()
   if(!target.isConnected)return
-  const labels=['Trending Anime','Popular Anime','Top Rated','This Season','Upcoming Anime']
-  target.innerHTML=(stale?cachedNote:'')+groups.map((list,n)=>row(labels[n],list)).join('')+localHome()
+  const labels=['Trending Anime','Popular Anime','Top Rated','This Season','Upcoming Anime','Popular Series','Anime Movies']
+  target.innerHTML=(stale?cachedNote:'')+groups.map((list,n)=>row(labels[n],list)).join('')
   setFeatures(featured)
   collections()
   const seed=recent[0]??saved[0]
@@ -143,7 +143,7 @@ async function loadFacts(i){
    ${section('Characters',characters&&`<div class="cast">${characters}</div>`)}
    ${section('Related titles',relations&&`<div class="links">${relations}</div>`)}
    ${section('Recommendations',c.recommendations.length?`<div class="suggestions">${cards(c.recommendations)}</div>`:'')}
-   <h3>External links</h3><div class="links">${link('AniList','https://anilist.co/anime/'+c.aniId)}
+   <h3>External links</h3><div class="links">${link('AniList',animeURL(c.aniId))}
    ${c.links.map(l=>link(l.label,l.url)).join('')}</div>`
  }catch(error){
   if(box.isConnected)box.innerHTML=warning(error,`loadFacts(${i})`)

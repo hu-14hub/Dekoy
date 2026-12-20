@@ -11,6 +11,8 @@ const AniQueries=(()=>{
   popular:Page(perPage:10){media(type:ANIME,isAdult:false,sort:POPULARITY_DESC){...Card}}
   rated:Page(perPage:10){media(type:ANIME,isAdult:false,sort:SCORE_DESC){...Card}}
   seasonal:Page(perPage:10){media(type:ANIME,isAdult:false,season:$season,seasonYear:$year,sort:POPULARITY_DESC){...Card}}
+  series:Page(perPage:10){media(type:ANIME,isAdult:false,format:TV,status:RELEASING,sort:POPULARITY_DESC){...Card}}
+  movies:Page(perPage:10){media(type:ANIME,isAdult:false,format:MOVIE,status:FINISHED,sort:POPULARITY_DESC){...Card}}
   upcoming:Page(perPage:10){media(type:ANIME,isAdult:false,status:NOT_YET_RELEASED,sort:POPULARITY_DESC){...Card}}
  } ${card}`
  const search=`query Browse($page:Int,$search:String,$genre:String,$formats:[MediaFormat],$status:MediaStatus,$season:MediaSeason,$year:Int,$sort:[MediaSort]){

@@ -63,12 +63,18 @@ function save(i){
  if(page===3)grid()
  if(!page)collections()
 }
+const animeURL=id=>'https://anilist.co/anime/'+id
+function externalAction(i){
+ const c=catalog[i]
+ if(c.url)return round('external','Watch on '+c.provider,'watch('+i+')','provider-action')
+ return `<a class="round provider-action" aria-label="View on AniList" data-tip="View on AniList" href="${animeURL(c.aniId)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`
+}
 function actions(i,detail=false){
  const has=saved.includes(i)
  const resume=!detail&&recent.includes(i)&&catalog[i].url
  return `<div class="actions"><button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
  ${detail?`<button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>`:''}
- ${detail&&catalog[i].url?round('external','Watch on '+catalog[i].provider,`watch(${i})`,'provider-action'):''}
+ ${detail?externalAction(i):''}
  ${round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)}
  ${detail?'':round('info','More info',`details(${i})`)}</div>`
 }
@@ -123,7 +129,7 @@ function home(){
  <div id="feature" aria-live="polite" aria-busy="true"><article><p role="status">Loading featured anime…</p></article></div>
  <div class="dots" role="group" aria-label="Choose a feature" aria-keyshortcuts="ArrowLeft ArrowRight Home End" hidden></div>
  <div class="arrows" hidden>${round('left','Previous','feature(slide-1)')}${round('right','Next','feature(slide+1)')}</div></div>
- <div id="personal"></div><div id="discover">${localHome()}</div>`
+ <div id="personal"></div><div id="discover"></div>`
  if(features.length)setFeatures(features)
  collections()
  discover()
@@ -137,7 +143,7 @@ function home(){
 function cards(list,continuing=false){
  return list.map(i=>`<button class="card" data-id="${i}" onclick="details(${i})">
  <div class="pic">${media(i)}<span class="preview"><span>${catalog[i].type} · ${catalog[i].provider||'AniList'}</span>${icon('info')}</span></div>
- <strong>${esc(catalog[i].name)}</strong><div class="sub">${continuing?'Continue on '+catalog[i].provider:cardInfo(i)}</div></button>`).join('')
+ <strong>${esc(catalog[i].name)}</strong><div class="sub">${continuing&&catalog[i].provider?'Continue on '+catalog[i].provider:cardInfo(i)}</div></button>`).join('')
 }
 function row(label,list,continuing=false){
  if(!list.length)return ''
@@ -272,7 +278,7 @@ function refreshPersonal(i){
 function watch(i){
  const {url,provider}=catalog[i]
  show(`<div class="cover">${media(i,true)}</div><article><h2 id="dialog-title">${esc(catalog[i].name)}</h2>
- <p>${i===0?'Episode 892 · The Land of Wano!<br>':''}Opens on ${provider} in a new tab. Availability depends on your region and subscription.</p>
+ <p>Opens on ${provider} in a new tab. Availability depends on your region and subscription.</p>
  <a class="ts-button" href="${url}" target="_blank" rel="noopener noreferrer" onclick="record(${i})">${icon('play')} Watch on ${provider} ${icon('external')}</a></article>`)
  applyLogo(i,modal.querySelector('#dialog-title'))
  modal.querySelector('a').focus()
@@ -286,7 +292,7 @@ function record(i){
 }
 function profile(){
  show(`<article class="profile"><div class="avatar"></div><h2 id="dialog-title">Wano Guest</h2><p>${saved.length} saved · ${recent.length} recently opened</p>
- <p>${limited?'Storage is limited. Changes may be lost on reload.':'Your list and recent titles stay on this device.'} Continue Watching reopens titles on the provider’s site. The provider manages playback progress.</p>
+ <p>${limited?'Storage is limited. Changes may be lost on reload.':'Your list and recent titles stay on this device.'} Continue Watching keeps your previous titles. Playback progress stays with the streaming service.</p>
  <button class="ts-button" onclick="modal.close();go(3)">${icon('list')} My List</button></article>`)
 }
 modal.onclose=()=>{

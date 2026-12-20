@@ -1,6 +1,7 @@
 function safeURL(value){
  try{
   const url=new URL(value)
+  if(/(^|\.)crunchyroll\.com$/i.test(url.hostname))return ''
   return url.protocol==='https:'?url.href:''
  }catch{return ''}
 }
@@ -32,7 +33,7 @@ function mapAnime(raw){
   characters:raw.characters.nodes.filter(Boolean).map(c=>({name:c.name.full,image:safeURL(c.image?.medium)})),
   studios:raw.studios.nodes.filter(Boolean).map(s=>s.name),
   tags:raw.tags.filter(t=>!t.isAdult&&!t.isMediaSpoiler&&!t.isGeneralSpoiler).map(t=>t.name),
-  links:raw.externalLinks.map(l=>({label:l.site,url:safeURL(l.url)})).filter(l=>l.url),
+  links:raw.externalLinks.filter(l=>!/crunchyroll/i.test(l.site)).map(l=>({label:l.site,url:safeURL(l.url)})).filter(l=>l.url),
   relations:raw.relations.edges.filter(e=>e.node&&!e.node.isAdult).map(e=>({
    kind:e.relationType,name:e.node.title.english||e.node.title.romaji,
    id:MediaModel.valid(e.node)?registerAnime(e.node):null,

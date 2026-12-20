@@ -7,7 +7,7 @@ const Anime=(()=>{
    safeURL(m.bannerImage)&&plain(m.description)&&
    (m.title?.english||m.title?.romaji||m.title?.native)
   ).slice(0,5).map(registerAnime)
-  const groups=['trending','popular','rated','seasonal','upcoming'].map(k=>keys(data[k].media))
+  const groups=['trending','popular','rated','seasonal','upcoming','series','movies'].map(k=>keys(data[k].media))
   return {groups,featured,stale}
  }
  async function search(options,page=1){
