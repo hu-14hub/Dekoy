@@ -1,0 +1,119 @@
+#pragma once
+#include <array>
+#include <commdlg.h>
+
+namespace ui {
+struct Language {
+    const wchar_t* name;
+    const char* codes;
+};
+inline constexpr Language languages[]={
+    {L"Automatic",""},{L"English","eng,en"},{L"Japanese","jpn,ja"},{L"Arabic","ara,ar"},
+    {L"Spanish","spa,es"},{L"Portuguese","por,pt"},{L"French","fra,fre,fr"},
+    {L"German","deu,ger,de"},{L"Italian","ita,it"},{L"Chinese","zho,chi,zh"},
+    {L"Korean","kor,ko"},{L"Russian","rus,ru"},{L"Hindi","hin,hi"},{L"Turkish","tur,tr"},
+    {L"Indonesian","ind,id"},{L"Thai","tha,th"},{L"Vietnamese","vie,vi"},
+    {L"Dutch","nld,dut,nl"},{L"Polish","pol,pl"},{L"Persian","fas,per,fa"}
+};
+inline int languageIndex(std::string code) {
+    code=code.substr(0,code.find_first_of("-_"));
+    for (auto& ch:code) ch=char(std::tolower(static_cast<unsigned char>(ch)));
+    if (code.size()<2 || code.size()>3) return 0;
+    for (size_t i=1;i<std::size(languages);++i)
+        if ((","+std::string(languages[i].codes)+",").find(","+code+",")!=std::string::npos) return int(i);
+    return 0;
+}
+
+struct SubtitlePrefs {
+    enum Row { LanguageRow, Delay, Size, Font, Color, Outline, Background, Position, Override, Reset, RowCount };
+    struct Setting {
+        const wchar_t* label;
+        const char* property;
+        std::vector<std::pair<const wchar_t*,const char*>> options;
+    };
+    static inline const Setting settings[]={
+        {L"Preferred language","",{}},{L"Sync","",{}},
+        {L"Text size","sub-font-size",{{L"Medium","38"},{L"Large","46"},{L"Extra large","56"},{L"Small","30"}}},
+        {L"Font","sub-font",{{L"Segoe UI","Segoe UI"},{L"Arial","Arial"},{L"Georgia","Georgia"},{L"Consolas","Consolas"}}},
+        {L"Text color","sub-color",{{L"White","#FFFFFF"},{L"Yellow","#FFDE58"},{L"Cyan","#96F5FF"},{L"Ivory","#FFF1D0"}}},
+        {L"Outline","sub-outline-size",{{L"Medium","2"},{L"Heavy","3.5"},{L"None","0"},{L"Thin","1"}}},
+        {L"Background","sub-border-style",{{L"None","outline-and-shadow"},{L"Dark","background-box"}}},
+        {L"Position","sub-pos",{{L"Bottom","100"},{L"Raised","89"},{L"Middle","60"},{L"High","25"}}},
+        {L"ASS / SSA styles","sub-ass-override",{{L"Original","no"},{L"Custom","force"}}},
+        {L"Reset appearance & sync","",{}}
+    };
+    std::array<int,RowCount> value{};
+    std::filesystem::path ini;
+
+    static std::filesystem::path location() {
+        wchar_t folder[32768];
+        DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",folder,std::size(folder));
+        if (!n || n>=std::size(folder)) return {};
+        return std::filesystem::path(folder)/L"Dekoy"/L"subtitles.ini";
+    }
+    int count(int row) const {
+        return row==LanguageRow?int(std::size(languages)):int(settings[row].options.size());
+    }
+    void load(const std::filesystem::path& file) {
+        ini=file;
+        if (ini.empty()) return;
+        for (int i=0;i<Reset;++i) {
+            if (i==Delay) continue;
+            auto n=GetPrivateProfileIntW(L"Subtitles",settings[i].label,0,ini.c_str());
+            value[i]=n<UINT(count(i))?int(n):0;
+        }
+    }
+    bool save(int row) const {
+        if (ini.empty()) return true;
+        std::error_code ec;
+        std::filesystem::create_directories(ini.parent_path(),ec);
+        return !ec && WritePrivateProfileStringW(L"Subtitles",settings[row].label,
+            std::to_wstring(value[row]).c_str(),ini.c_str());
+    }
+    std::wstring label(int row) const {
+        if (row==LanguageRow) return languages[value[row]].name;
+        if (row==Delay) {
+            int ticks=value[row];
+            wchar_t buf[24];
+            swprintf(buf,24,L"%+.1f s",ticks/10.);
+            return buf;
+        }
+        return settings[row].options[value[row]].first;
+    }
+    const char* option(int row,bool raised=false) const {
+        if (row==Position && raised && value[row]<2) return "70";
+        return settings[row].options[value[row]].second;
+    }
+    template<class Set> void configure(Set set) const {
+        set("sub-ass","yes");
+        set("embeddedfonts","yes");
+        set("sub-back-color","#B8000000");
+        for (int row=Size;row<Reset;++row) set(settings[row].property,option(row));
+        if (value[LanguageRow]) set("slang",languages[value[LanguageRow]].codes);
+    }
+};
+
+inline std::filesystem::path pickSubtitle(HWND hwnd) {
+    wchar_t path[32768]{};
+    OPENFILENAMEW picker{};
+    picker.lStructSize=sizeof(picker);
+    picker.hwndOwner=hwnd;
+    picker.lpstrTitle=L"Dekoy · Add subtitles";
+    picker.lpstrFilter=L"Subtitles (*.srt, *.ass, *.ssa, *.vtt)\0*.srt;*.ass;*.ssa;*.vtt\0";
+    picker.lpstrFile=path;
+    picker.nMaxFile=std::size(path);
+    picker.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_DONTADDTORECENT|OFN_EXPLORER;
+    return GetOpenFileNameW(&picker)?std::filesystem::path(path):std::filesystem::path{};
+}
+
+inline bool subtitleFile(const std::filesystem::path& path) {
+    if (!path.is_absolute() || path.native().starts_with(L"\\\\")) return false;
+    auto ext=path.extension().wstring();
+    for (auto suffix:{L".srt",L".ass",L".ssa",L".vtt"}) {
+        if (_wcsicmp(ext.c_str(),suffix)) continue;
+        std::error_code ec;
+        return std::filesystem::is_regular_file(path,ec) && std::filesystem::file_size(path,ec)>0 && !ec;
+    }
+    return false;
+}
+} // namespace ui

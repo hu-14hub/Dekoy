@@ -1,7 +1,10 @@
 // Exercise the real renderer, input handlers and mpv client in a hidden window.
+#define DEKOY_UI_TEST
 #include "main.cpp"
+#include <shlobj.h>
 
 namespace {
+std::filesystem::path folder;
 int step=0;
 ULONGLONG deadline=0;
 bool failed=false;
@@ -17,13 +20,14 @@ void drive(HWND hwnd) {
     if (GetTickCount64()>deadline || !s.error.empty()) {
         std::fprintf(stderr,"Failed UI step %d, time %.2f, volume %.1f, speed %.2f, tracks %zu/%zu\n",
                      step,s.time,s.volume,s.speed,s.audio.size(),s.subs.size());
+        std::fprintf(stderr,"Sub text=%s style=%s size=%.1f delay=%.1f\n",s.text.c_str(),s.style.c_str(),s.size,s.delay);
         failed=true;
         window.done=true;
         return;
     }
     switch (step) {
     case 0:
-        if (s.duration<29 || s.time<.4 || s.audio.size()!=2 || s.subs.size()!=2) return;
+        if (s.duration<29 || s.time<.4 || s.audio.size()!=2 || s.subs.size()!=2 || !s.subs[1].selected) return;
         click(480,492);
         break;
     case 1:
@@ -77,35 +81,102 @@ void drive(HWND hwnd) {
         if (!s.audio[1].selected) return;
         click(803,492);
         break;
-    case 14: click(790,380); break;
+    case 14: click(790,308); break;
     case 15:
         if (!s.subs[1].selected) return;
         key('C'); key(VK_HOME); key(VK_RETURN);
         break;
     case 16:
         if (!s.subs.front().selected) return;
+        {
+            // Simulate an Explorer drop, exercising the real Unicode Win32 file handler.
+            std::wstring path=(folder/L"字幕 en.srt").wstring();
+            auto handle=GlobalAlloc(GHND,sizeof(DROPFILES)+(path.size()+2)*sizeof(wchar_t));
+            auto* drop=static_cast<DROPFILES*>(GlobalLock(handle));
+            drop->pFiles=sizeof(DROPFILES);
+            drop->fWide=TRUE;
+            std::copy(path.begin(),path.end(),reinterpret_cast<wchar_t*>(drop+1));
+            GlobalUnlock(handle);
+            SendMessageW(hwnd,WM_DROPFILES,reinterpret_cast<WPARAM>(handle),0);
+        }
+        break;
+    case 17:
+        if (s.text!="External SRT") return;
+        overlay.loadSub(folder/L"字幕 en.srt");
+        break;
+    case 18:
+        if (s.subs.size()!=3 || !s.subs.back().selected) return;
+        overlay.loadSub(folder/L"caption.vtt");
+        break;
+    case 19:
+        if (s.text!="External VTT") return;
+        overlay.loadSub(folder/L"styled.ssa");
+        break;
+    case 20:
+        if (s.text!="External SSA") return;
+        overlay.loadSub(folder/L"styled.ass");
+        break;
+    case 21:
+        if (s.text!="External ASS" || s.style!="no") return;
+        key(VK_OEM_6); key(VK_OEM_6);
+        break;
+    case 22:
+        if (std::abs(s.delay-.2)>.001) return;
+        key(VK_OEM_4);
+        break;
+    case 23:
+        if (std::abs(s.delay-.1)>.001) return;
+        key(VK_BACK);
+        key('C'); key(VK_END); key(VK_RETURN);
+        break;
+    case 24:
+        if (std::abs(s.delay)>.001) return;
+        key(VK_DOWN); key(VK_LEFT);
+        break;
+    case 25:
+        if (std::abs(s.delay+.1)>.001) return;
+        for (int n=0;n<7;++n) { key(VK_DOWN); key(VK_RIGHT); }
+        break;
+    case 26: {
+        if (s.style!="force" || s.size<45 || s.font!="Arial") return;
+        ui::SubtitlePrefs check;
+        check.load(overlay.prefs.ini);
+        if (check.value[ui::SubtitlePrefs::Delay]!=0 || !check.value[ui::SubtitlePrefs::Size]) return;
+        key(VK_HOME); key(VK_RETURN); key(VK_HOME); key(VK_DOWN); key(VK_RETURN);
+        break;
+    }
+    case 27:
+        if (!s.subs[1].selected || s.text!="English subtitles") return;
+        key(VK_END); key(VK_RETURN);
+        break;
+    case 28:
+        if (s.size!=38 || s.style!="no" || s.delay!=0) return;
+        key(VK_ESCAPE); key(VK_HOME); key(VK_RETURN);
+        break;
+    case 29:
+        if (!s.subs.front().selected) return;
         click(860,492);
         break;
-    case 17: key(VK_DOWN); key(VK_RETURN); break;
-    case 18:
+    case 30: key(VK_DOWN); key(VK_RETURN); break;
+    case 31:
         if (s.speed!=1.25) return;
         click(917,492);
         break;
-    case 19:
+    case 32:
         if (!window.fullscreen) return;
         key(VK_ESCAPE);
         break;
-    case 20:
+    case 33:
         if (window.fullscreen) return;
         SetWindowPos(hwnd,nullptr,0,0,560,350,SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOZORDER);
         key('S');
         break;
-    case 21: key(VK_ESCAPE); key(VK_SPACE); break;
-    case 22:
+    case 34: key(VK_ESCAPE); key(VK_SPACE); break;
+    case 35:
         if (s.paused || !overlay.hidden()) return;
         PostMessageW(hwnd,WM_MOUSEMOVE,0,MAKELPARAM(230,100));
         break;
-    case 23:
+    case 36:
         if (overlay.hidden()) return;
         key(VK_TAB); key(VK_RETURN);
         break;
@@ -149,6 +220,14 @@ int wmain(int argc,wchar_t** argv) {
     auto hwnd=CreateWindowW(windowClass,L"UI test",WS_OVERLAPPEDWINDOW,0,0,r.right-r.left,r.bottom-r.top,
                            nullptr,nullptr,wc.hInstance,&window);
     if (!hwnd) return 4;
+    folder=std::filesystem::absolute(argv[1]).parent_path();
+    if (ui::subtitleFile(folder/L"missing.srt") || ui::subtitleFile(argv[1])) return 9;
+    ui::SubtitlePrefs initial;
+    initial.ini=folder/L"test-subtitles.ini";
+    initial.value[ui::SubtitlePrefs::LanguageRow]=1;
+    for (int i=0;i<ui::SubtitlePrefs::Reset;++i)
+        if (i!=ui::SubtitlePrefs::Delay && !initial.save(i)) return 10;
+    window.overlay.prefs.load(initial.ini);
     window.overlay.window=hwnd;
     window.overlay.title=L"Dekoy Player";
     window.bridge.muted=true;
@@ -168,5 +247,5 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
-    return failed || step!=24;
+    return failed || step!=37;
 }

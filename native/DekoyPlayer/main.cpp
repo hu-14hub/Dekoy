@@ -162,7 +162,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                 SetCursor(nullptr);
                 return TRUE;
             }
-            if ((msg==WM_KEYDOWN && !(l & (1L<<30)) && ui.key(hwnd,w)) || ui.pointer(hwnd,msg,w,l)) {
+            if ((msg==WM_KEYDOWN && (!(l & (1L<<30)) || w==VK_OEM_4 || w==VK_OEM_6) && ui.key(hwnd,w)) || ui.pointer(hwnd,msg,w,l)) {
                 PostMessageW(hwnd,repaint,0,0);
                 return 0;
             }
@@ -171,6 +171,15 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         case WM_GETMINMAXINFO:
             reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={560,350};
             return 0;
+        case WM_DROPFILES: {
+            auto drop=reinterpret_cast<HDROP>(w);
+            wchar_t path[32768]{};
+            DragQueryFileW(drop,0,path,std::size(path));
+            DragFinish(drop);
+            state->overlay.loadSub(path);
+            PostMessageW(hwnd,repaint,0,0);
+            return 0;
+        }
         case WM_APP + 4:
             if (state->fullscreen != (w != 0)) state->toggle(hwnd);
             return 0;
@@ -300,6 +309,9 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("ytdl", "no");
     option("input-default-bindings", "no");
     option("vo", "libmpv");
+    option("sub-auto",window.bridge.stream.empty()?"exact":"no");
+    window.overlay.prefs.configure(option);
+    window.overlay.mailbox.prefer(window.overlay.prefs.value[ui::SubtitlePrefs::LanguageRow]);
     if (!window.bridge.stream.empty()) {
         option("tls-verify", "yes");
         option("network-timeout", "10");
@@ -434,6 +446,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 960, 540,
             nullptr, nullptr, instance, &window);
         if (!hwnd) throw std::runtime_error("Window creation failed");
+        if (!test && !unattended) {
+            window.overlay.prefs.load(ui::SubtitlePrefs::location());
+            DragAcceptFiles(hwnd,TRUE);
+        }
         window.overlay.window=hwnd;
         window.overlay.title=path.stem().wstring();
         if (!test && !unattended) ShowWindow(hwnd, SW_SHOW);

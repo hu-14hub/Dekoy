@@ -1,4 +1,4 @@
-# Dekoy Player · Phase 8
+# Dekoy Player · Phase 9
 
 Standalone Windows x64 C++20 player for trusted local MP4 and MKV files. Supports standalone operation and a private session launched by the local Dekoy server.
 
@@ -24,6 +24,9 @@ Move the pointer to show the controls. They fade out after three seconds during 
 | Left / Right | Skip 10 seconds back or forward |
 | Up / Down or mouse wheel | Change volume |
 | M | Mute or unmute |
+| L | Add a local SRT, WebVTT, ASS or SSA file |
+| [ / ] | Show subtitles 100 ms earlier / later |
+| Backspace | Reset subtitle timing |
 | I | Skip an active opening or ending |
 | X | Cancel this episode’s countdown |
 | P / N | Previous or next episode when available through Dekoy |
@@ -32,6 +35,16 @@ Move the pointer to show the controls. They fade out after three seconds during 
 | Tab / Shift+Tab, Enter | Focus and activate controls |
 | F, F11 or Alt+Enter | Toggle fullscreen |
 | Escape | Dismiss menu or focus, leave fullscreen, then close |
+
+### Subtitle settings
+
+Open **C → Subtitle settings**. Use Up and Down to highlight an option, Left and Right to adjust it, and Enter to open the language list. Escape returns to the previous menu. The mouse wheel scrolls long lists. Reset appearance & sync is at the bottom.
+
+- Drop one subtitle on the native window or use **Add subtitle file**. Open a trusted local file. The picker accepts .srt, .vtt, .ass and .ssa files. Local playback also enables mpv's exact sidecar matching, for example Episode.mkv with Episode.en.srt. Network playback does not scan for sidecars. Manually loaded paths stay inside the current native process.
+- The preferred language uses metadata on the tracks, including two- and three-letter language codes. Automatic leaves selection to mpv. A manual selection or Off takes priority for the current playback. Changing the language applies it to a matching track when available.
+- Adjust font, size, color, outline, background and position. ASS and SSA use mpv's libass renderer and embedded fonts. Original preserves authored styles. Custom forces styling and can disrupt positioned signs or karaoke. Bitmap subtitles cannot be restyled like text.
+- A positive sync offset shows text later. Timing resets for the next playback session. Appearance and language are saved in %LOCALAPPDATA%\Dekoy\subtitles.ini. Reset appearance & sync keeps the language preference.
+- The native UI test uses a separate settings file under build and checks Unicode drag-and-drop, duplicate selection, decoded SRT, VTT, SSA and ASS text, timing in both directions, style changes, language selection and reset.
 
 The menus use the tracks libmpv reports for the current source. Select Off under subtitles to disable them. Text subtitles move up while the controls are visible. Image subtitles and explicitly positioned captions may retain their own placement.
 

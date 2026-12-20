@@ -3,12 +3,48 @@
 #include "controls.h"
 
 namespace ui {
-enum Control { None, Back, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, Full, Previous, Next, Skip, CancelNext, Seek, Item };
+enum Control { None, Back, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, SubSettings, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
 class Overlay {
     std::vector<Hit> hits;
-    std::vector<Choice> rates;
+    std::vector<Choice> rates, captions, settings, languageList;
+    std::wstring message;
+    ULONGLONG messageUntil=0;
+    void feedback(std::wstring text) {
+        message=std::move(text);
+        messageUntil=GetTickCount64()+1800;
+        reveal();
+    }
+    void adjust(int row,int delta) {
+        using P=SubtitlePrefs;
+        if (row==P::Reset) {
+            for (int i=P::Delay;i<P::Reset;++i) adjust(i,0);
+            feedback(L"Appearance and sync reset");
+            return;
+        }
+        int& v=prefs.value[row];
+        if (row==P::Delay) {
+            v=delta?std::clamp(v+delta,-6000,6000):0;
+            change("sub-delay",v/10.);
+            if (menu!=SubSettings) feedback(L"Subtitle sync  "+prefs.label(row));
+            return;
+        }
+        if (row==P::LanguageRow) {
+            mailbox.enqueue("language",std::to_string(v));
+        } else {
+            int count=prefs.count(row);
+            v=delta?(v+delta+count)%count:0;
+            mailbox.enqueue(P::settings[row].property,prefs.option(row,raised));
+        }
+        if (!prefs.save(row)) feedback(L"Setting applies to this session only");
+    }
+    void picker() {
+        menu=None;
+        auto path=pickSubtitle(window);
+        if (!path.empty()) loadSub(path);
+        else if (CommDlgExtendedError()) feedback(L"Could not open file picker");
+    }
     Control menu = None, drag = None, focus = None;
     int cursor = 0, first = 0;
     float mx = -1, my = -1, scale = 1;
@@ -28,7 +64,9 @@ class Overlay {
     }
     const std::vector<Choice>& choices() const {
         if (menu==Audio) return data.audio;
-        if (menu==Captions) return data.subs;
+        if (menu==Captions) return captions;
+        if (menu==SubSettings) return settings;
+        if (menu==Languages) return languageList;
         return rates;
     }
     static float fraction(float x,Rect r) {
@@ -43,16 +81,44 @@ class Overlay {
     void seek(double value) {
         if (data.duration>0) change("time-pos",std::clamp(value,0.,std::max(0.,data.duration-.05)));
     }
+    void updateCaptions() {
+        captions=data.subs;
+        captions.push_back({L"Add subtitle file…","file"});
+        captions.push_back({L"Subtitle settings","settings"});
+    }
     void open(Control id) {
+        if (id==Captions) updateCaptions();
         menu=menu==id?None:id;
+        messageUntil=0;
+        mx=my=-1;
         cursor=first=0;
         if (menu!=None) {
             const auto& list=choices();
             for (size_t n=0;n<list.size();++n) if (list[n].selected) cursor=int(n);
         }
     }
-    void choose(int index) {
+    void parent() {
+        if (menu==Languages) open(SubSettings);
+        else if (menu==SubSettings) open(Captions);
+        else menu=None;
+    }
+    void choose(int index,int direction=1) {
         if (index<0 || index>=int(choices().size())) return;
+        if (menu==Captions) {
+            if (choices()[index].value=="file") return picker();
+            if (choices()[index].value=="settings") return open(SubSettings);
+        }
+        if (menu==SubSettings) {
+            cursor=index;
+            if (index==SubtitlePrefs::LanguageRow) return open(Languages);
+            adjust(index,direction);
+            return;
+        }
+        if (menu==Languages) {
+            prefs.value[SubtitlePrefs::LanguageRow]=index;
+            adjust(SubtitlePrefs::LanguageRow,0);
+            return parent();
+        }
         mailbox.enqueue(menu==Speed?"speed":menu==Audio?"aid":"sid",choices()[index].value);
         menu=None;
     }
@@ -89,6 +155,17 @@ class Overlay {
 
 public:
     Mailbox mailbox;
+    SubtitlePrefs prefs;
+    void loadSub(const std::filesystem::path& path) {
+        if (!subtitleFile(path)) {
+            feedback(L"Choose a local SRT, ASS, SSA or VTT file");
+            return;
+        }
+        auto utf8=path.lexically_normal().make_preferred().u8string();
+        mailbox.enqueue("sub-add",std::string(utf8.begin(),utf8.end()));
+        menu=None;
+        reveal();
+    }
     std::atomic<int>* navigation=nullptr;
     std::atomic<bool>* canceled=nullptr;
     const char* destination=nullptr;
@@ -101,6 +178,8 @@ public:
     std::wstring title;
     bool fullscreen=false;
     Overlay() {
+        for (const auto& row:SubtitlePrefs::settings) settings.push_back({row.label,""});
+        for (const auto& lang:languages) languageList.push_back({lang.name,""});
         for (auto s : {"0.5","0.75","1","1.25","1.5","1.75","2"})
             rates.push_back({wide(s)+L"×",s,false});
     }
@@ -122,9 +201,17 @@ public:
     }
     HWND window=nullptr;
     bool key(HWND hwnd,WPARAM code) {
+        if (code=='L') { picker(); return true; }
+        if (code==VK_OEM_4 || code==VK_OEM_6 || code==VK_BACK) {
+            adjust(SubtitlePrefs::Delay,code==VK_BACK?0:code==VK_OEM_4?-1:1);
+            reveal();
+            return true;
+        }
         if (menu!=None) {
+            mx=my=-1;
             int count=int(choices().size());
-            if (code==VK_ESCAPE) menu=None;
+            if (code==VK_ESCAPE) parent();
+            else if (menu==SubSettings && (code==VK_LEFT||code==VK_RIGHT)) choose(cursor,code==VK_LEFT?-1:1);
             else if (code==VK_RETURN||code==VK_SPACE) choose(cursor);
             else if (code==VK_UP||code==VK_DOWN)
                 cursor=std::clamp(cursor+(code==VK_UP?-1:1),0,std::max(count-1,0));
@@ -188,7 +275,11 @@ public:
         }
         if (msg==WM_LBUTTONDOWN) {
             if (menu!=None) {
-                if (target.id==Item) choose(target.index);
+                if (target.id==ParentMenu) parent();
+                else if (target.id==Item) {
+                    float offset=target.area.right-mx;
+                    choose(target.index,menu==SubSettings && offset>=32 && offset<66?-1:1);
+                }
                 else if (target.id==Audio||target.id==Speed||target.id==Captions) open(target.id);
                 else menu=None;
             } else if (target.id==Seek || target.id==Volume) {
@@ -210,12 +301,15 @@ public:
 
 inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     data=mailbox.snapshot();
+    if (menu==Captions) updateCaptions();
+    for (size_t n=0;n<languageList.size();++n)
+        languageList[n].selected=int(n)==prefs.value[SubtitlePrefs::LanguageRow];
     if (!available(focus)) focus=None;
     tick();
     // Move text subtitles above the transport while controls are showing.
-    bool lift=visible && !data.subs.empty() && !data.subs.front().selected;
+    bool lift=visible && menu!=SubSettings && !data.subs.empty() && !data.subs.front().selected;
     if (lift!=raised) {
-        mailbox.enqueue("sub-pos",lift?"70":"100");
+        mailbox.enqueue("sub-pos",prefs.option(SubtitlePrefs::Position,lift));
         raised=lift;
     }
     const bool skip=available(Skip), countdown=available(CancelNext);
@@ -292,8 +386,9 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     }
     c.text(title,RectF(81,20,edge-9,64),19,true);
     std::wstring notice=data.error.empty() && data.buffering?L"Buffering…":data.error;
+    if (notice.empty() && GetTickCount64()<messageUntil) notice=message;
     if (!notice.empty()) {
-        auto r=center(mid,h*.42f,248,42);
+        auto r=center(mid,h*.42f,350,42);
         c.box(r,21,.82f,0x17171b);
         c.text(notice,r,15);
     }
@@ -361,12 +456,18 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         cursor=std::clamp(cursor,0,std::max(0,count-1));
         int rows=std::clamp(count,1,std::max(1,int((bar-100)/36)));
         first=std::clamp(first,std::max(0,cursor-rows+1),std::min(cursor,std::max(0,count-rows)));
-        float right=w-31,left=right-(menu==Speed?196:290),bottom=bar-22,top=bottom-54-rows*36;
+        float right=w-31,left=right-(menu==Speed?196:menu==SubSettings?354:290),bottom=bar-22,top=bottom-54-rows*36;
         auto panel=RectF(left,top,right,bottom);
-        c.box(panel,19,.96f,0x1b1c21);
+        c.box(panel,19,.99f,0x1b1c21);
         c.border(panel,19,.19f);
-        c.text(menu==Audio?L"Audio":menu==Captions?L"Subtitles":L"Playback speed",
-               RectF(left+19,top,right-10,top+42),15,true,.75f);
+        bool nested=menu==Languages||menu==SubSettings;
+        if (nested) {
+            add(ParentMenu,RectF(left,top,right,top+42),nullptr);
+            c.icon(L'\uE76B',left+23,top+21,13);
+        }
+        c.text(menu==Audio?L"Audio":menu==Captions?L"Subtitles":menu==Languages?L"Preferred language":
+               menu==SubSettings?L"Subtitle settings":L"Playback speed",
+               RectF(left+(nested?40:19),top,right-10,top+42),15,true,.75f);
         for (int j=0;j<rows;++j) {
             int index=first+j;
             float cy=top+61+j*36;
@@ -375,7 +476,13 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             bool over=add(Item,r,nullptr,index);
             if (over||cursor==index) c.box(r,10,over?.23f:.13f);
             c.text(list[index].label,RectF(left+19,r.top,right-46,r.bottom),15,true);
-            if (list[index].selected) c.icon(L'\uE73E',right-28,cy,15);
+            if (menu==SubSettings && index!=SubtitlePrefs::Reset) {
+                c.text(prefs.label(index),RectF(right-190,r.top,right-74,r.bottom),14,false,.85f);
+                if (index!=SubtitlePrefs::LanguageRow) c.icon(L'\uE76B',right-57,cy,12);
+                c.icon(L'\uE76C',right-26,cy,12);
+            } else if (menu==Captions && list[index].value=="settings") c.icon(L'\uE76C',right-27,cy,13);
+            else if (menu==Captions && list[index].value=="file") c.text(L"L",center(right-27,cy,30,24),13,false,.65f);
+            else if (list[index].selected) c.icon(L'\uE73E',right-28,cy,15);
         }
         if (count>rows) c.box(RectF(right-6,top+43+36.f*rows*first/count,
             right-3,top+43+36.f*rows*(first+rows)/count),2,.5f);

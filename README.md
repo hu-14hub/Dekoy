@@ -14,7 +14,11 @@ Build the [native player](native/DekoyPlayer/README.md) with PowerShell, then ru
 
 ## Episode media sources
 
-Start Dekoy through the Windows launcher after building the Phase 8 native player. Choose **Watch Now**, highlight an episode, select a source if several are available, then press **Play Episode**. Moving between cards never starts playback. Pause, resume or stop from the episode browser. The other controls remain in Profile. Use **Previous** or **Next** during playback to switch directly to an adjacent episode with a configured source.
+Start Dekoy through the Windows launcher after building the Phase 9 native player. Choose **Watch Now**, highlight an episode, select a source if several are available, then press **Play Episode**. Moving between cards never starts playback. Pause, resume or stop from the episode browser. The other controls remain in Profile. Use **Previous** or **Next** during playback to switch directly to an adjacent episode with a configured source.
+
+### Subtitles
+
+In the native window, press **L** to add a local SRT, WebVTT, ASS or SSA subtitle, or drag a file onto the video. Press **C** and choose **Subtitle settings** for language, appearance and synchronization. Use **[** and **]** to shift subtitles earlier or later by 100 ms. Backspace resets the offset. See the [player guide](native/DekoyPlayer/README.md#subtitle-settings) for details.
 
 ### Anime playback
 

@@ -1,5 +1,7 @@
 #pragma once
 #include <mutex>
+#include <map>
+#include "subtitles.h"
 #include <deque>
 #include <string_view>
 
@@ -11,6 +13,11 @@ struct Choice {
 };
 struct Snapshot {
     EpisodeCues::Prompt prompt;
+#ifdef DEKOY_UI_TEST
+    std::string text,style,font;
+    double size=0;
+#endif
+    double delay = 0;
     double time = 0, duration = 0, volume = 100, speed = 1;
     bool paused = false, muted = false, buffering = true;
     std::vector<Choice> audio, subs;
@@ -36,11 +43,18 @@ class Mailbox {
     std::deque<Action> pending;
     Snapshot latest, client;
     bool tracksDirty = true;
+    int preferred=0;
+    std::map<std::wstring,std::string> external;
+    void notice(const wchar_t* text) {
+        client.error=text;
+        errorUntil=GetTickCount64()+2400;
+    }
     ULONGLONG errorUntil = 0;
 
     void tracks(mpv_handle* mpv) {
         int64_t count{};
         if (mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count) < 0) return;
+        std::string match;
         client.audio.clear();
         client.subs = {{L"Off", "no", true}};
         for (int64_t n = 0; n < count; ++n) {
@@ -49,18 +63,39 @@ class Mailbox {
             auto kind = read("type");
             if (kind != "audio" && kind != "sub") continue;
             auto id = read("id");
-            auto lang = wide(read("lang"));
-            if (lang == L"eng" || lang == L"en") lang = L"English";
-            if (lang == L"jpn" || lang == L"ja") lang = L"Japanese";
+            auto code=read("lang");
+            int language=languageIndex(code);
+            std::wstring lang=language?languages[language].name:wide(code);
+            if (kind=="sub" && preferred && preferred==language && match.empty()) match=id;
             auto title = wide(read("title"));
             if (title.empty()) title = lang.empty() ?
                 (kind == "audio" ? L"Audio " : L"Subtitles ") + wide(id) : lang;
             else if (!lang.empty() && title.find(lang) == std::wstring::npos) title = lang + L" · " + title;
+            if (kind=="sub") {
+                if (read("external")=="yes") {
+                    auto file=wide(read("external-filename"));
+                    std::replace(file.begin(),file.end(),L'/',L'\\');
+                    if (!file.empty()) {
+                        external[file]=id;
+                        if (lang.empty()) title=std::filesystem::path(file).filename().wstring();
+                    }
+                    title+=L" · External";
+                }
+                auto codec=read("codec");
+                if (codec=="ass" || codec=="ssa") title+=L" · ASS/SSA";
+            }
             bool selected = read("selected") == "yes";
             if (kind == "sub" && selected) client.subs.front().selected = false;
             (kind == "audio" ? client.audio : client.subs).push_back({title,id,selected});
         }
         tracksDirty = false;
+        if (!match.empty()) {
+            preferred=0;
+            if (property(mpv,"sid")!=match) {
+                if (mpv_set_property_string(mpv,"sid",match.c_str())<0) notice(L"Language unavailable");
+                else tracksDirty=true;
+            }
+        }
     }
 
 public:
@@ -74,8 +109,10 @@ public:
         std::lock_guard guard(lock);
         return latest;
     }
+    void prefer(int n) { preferred=n; tracksDirty=true; }
     void watch(mpv_handle* mpv) {
         tracksDirty = true;
+        external.clear();
         check(mpv_observe_property(mpv, 10, "track-list", MPV_FORMAT_NONE), "observe tracks");
     }
     void changed() { tracksDirty = true; }
@@ -88,6 +125,33 @@ public:
         }
         for (auto& a : work) {
             int result;
+            if (a.key=="language") {
+                prefer(std::stoi(a.value));
+                continue;
+            }
+            if (a.key=="sub-add") {
+                // Explicitly reuse already attached sidecars, including UTF-8 Windows paths.
+                auto file=wide(a.value);
+                auto loaded=std::find_if(external.begin(),external.end(),[&](const auto& entry) {
+                    return !_wcsicmp(entry.first.c_str(),file.c_str());
+                });
+                if (loaded!=external.end()) {
+                    preferred=0;
+                    if (mpv_set_property_string(mpv,"sid",loaded->second.c_str())<0)
+                        notice(L"Subtitle track unavailable");
+                    tracksDirty=true;
+                    continue;
+                }
+                const char* cmd[]={"sub-add",a.value.c_str(),"cached",nullptr};
+                if (mpv_command(mpv,cmd)<0) notice(L"Could not load subtitle file");
+                else {
+                    preferred=0;
+                    tracksDirty=true;
+                    client.error.clear();
+                }
+                continue;
+            }
+            if (a.key=="sid") preferred=0;
             if (a.key == "cycle") {
                 const char* cmd[] = {"cycle", a.value.c_str(), nullptr};
                 result = mpv_command(mpv,cmd);
@@ -116,6 +180,13 @@ public:
         client.muted = flag("mute");
         client.buffering = flag("paused-for-cache");
         client.volume = number("volume",100);
+#ifdef DEKOY_UI_TEST
+        client.text=property(mpv,"sub-text");
+        client.style=property(mpv,"sub-ass-override");
+        client.font=property(mpv,"sub-font");
+        client.size=number("sub-font-size",0);
+#endif
+        client.delay=number("sub-delay",0);
         client.speed = number("speed",1);
         client.prompt=cues.at(time,client.duration,client.speed,next);
         if (tracksDirty) tracks(mpv);
