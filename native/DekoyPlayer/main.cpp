@@ -9,12 +9,16 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string>
 
+#include <thread>
+#include "renderer.h"
+
 namespace {
-constexpr UINT mpvReady = WM_APP + 1;
+
 constexpr wchar_t windowClass[] = L"DekoyPlayer";
 using Player = std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)>;
 
@@ -62,16 +66,183 @@ struct Probe {
     }
 };
 
+constexpr UINT clientDone = WM_APP + 2;
+constexpr UINT repaint = WM_APP + 3;
+
+struct Window {
+    video::Renderer* renderer = nullptr;
+    std::exception_ptr failure;
+    bool fullscreen = false;
+    WINDOWPLACEMENT placement{};
+    LONG_PTR style = 0;
+    bool exercise = false;
+    unsigned transitions = 0;
+    unsigned step = 0;
+    RECT saved{};
+    video::Clock::time_point nextStep{};
+    void exerciseWindow(HWND hwnd) {
+        RECT bounds{};
+        switch (++step) {
+        case 1:
+            // Exercise the production error path without resetting the machine's GPU.
+            video::checkDX(DXGI_ERROR_DEVICE_RESET, "Simulated device reset");
+            break;
+        case 2:
+            if (!SetWindowPos(hwnd, nullptr, 0, 0, 700, 444, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE))
+                throw std::runtime_error("Resize test failed");
+            GetWindowRect(hwnd, &saved);
+            break;
+        case 3:
+            PostMessageW(hwnd, WM_KEYDOWN, VK_F11, 0);
+            break;
+        case 4: {
+            MONITORINFO monitor{};
+            monitor.cbSize = sizeof(monitor);
+            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+            GetWindowRect(hwnd, &bounds);
+            if (!fullscreen || !EqualRect(&bounds, &monitor.rcMonitor))
+                throw std::runtime_error("Fullscreen bounds test failed");
+            PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+            break;
+        }
+        case 5:
+            GetWindowRect(hwnd, &bounds);
+            if (fullscreen || !EqualRect(&saved, &bounds))
+                throw std::runtime_error("Window placement test failed");
+            break;
+        }
+    }
+
+    void toggle(HWND hwnd) {
+        if (!fullscreen) {
+            placement.length = sizeof(placement);
+            MONITORINFO info{};
+            info.cbSize = sizeof(info);
+            if (!GetWindowPlacement(hwnd, &placement) ||
+                !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info))
+                throw std::runtime_error("Cannot read monitor bounds");
+            style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            fullscreen = true;
+            SetWindowLongPtrW(hwnd, GWL_STYLE, (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP);
+            const RECT& r = info.rcMonitor;
+            if (!SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right-r.left, r.bottom-r.top,
+                              SWP_NOACTIVATE | SWP_FRAMECHANGED))
+                throw std::runtime_error("Cannot enter fullscreen");
+        } else {
+            fullscreen = false;
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+            if (!SetWindowPlacement(hwnd, &placement) ||
+                !SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE |
+                              SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED))
+                throw std::runtime_error("Cannot restore window");
+        }
+        ++transitions;
+    }
+};
+
 LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
-    // Keep the parent HWND alive until libmpv has released its child window.
-    if (msg == WM_CLOSE || (msg == WM_KEYDOWN && w == VK_ESCAPE)) {
+    if (msg == WM_NCCREATE)
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(
+            reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
+    auto* state = reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!state) return DefWindowProcW(hwnd, msg, w, l);
+    try {
+        switch (msg) {
+        case WM_CLOSE:
+        case clientDone:
+            PostQuitMessage(0);
+            return 0;
+        case WM_SYSKEYDOWN:
+        case WM_KEYDOWN:
+            if (l & (1L << 30)) break;
+            if (w == VK_F11 || (w == VK_RETURN && (l & (1L << 29))) ||
+                (w == VK_ESCAPE && state->fullscreen)) {
+                state->toggle(hwnd);
+                return 0;
+            }
+            if (w == VK_ESCAPE) { PostQuitMessage(0); return 0; }
+            break;
+        case WM_LBUTTONDBLCLK:
+            state->toggle(hwnd);
+            return 0;
+        case WM_DPICHANGED: {
+            const auto& r = *reinterpret_cast<RECT*>(l);
+            if (!state->fullscreen)
+                SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top,
+                             SWP_NOACTIVATE | SWP_NOZORDER);
+            return 0;
+        }
+        case WM_ERASEBKGND:
+            if (state->renderer) return 1;
+            break;
+        case WM_PAINT:
+            ValidateRect(hwnd, nullptr);
+            PostMessageW(hwnd, repaint, 0, 0);
+            return 0;
+        case WM_SIZE:
+            PostMessageW(hwnd, repaint, 0, 0);
+            return 0;
+        case video::updateMessage:
+        case repaint:
+            if (state->renderer && !state->failure) {
+                state->renderer->draw(msg == repaint);
+                if (state->exercise && state->step < 5 && video::Clock::now() >= state->nextStep) {
+                    state->nextStep = video::Clock::now() + std::chrono::milliseconds(850);
+                    state->exerciseWindow(hwnd);
+                }
+            }
+            return 0;
+        }
+    } catch (...) {
+        state->failure = std::current_exception();
         PostQuitMessage(0);
         return 0;
     }
     return DefWindowProcW(hwnd, msg, w, l);
 }
 
-int play(HWND hwnd, const std::filesystem::path& path, bool test, bool software) {
+struct Client {
+    Probe probe;
+    double fps = 0;
+    double position = 0;
+    bool eof = false;
+    std::exception_ptr failure;
+
+    void run(std::stop_token stop, HWND hwnd, mpv_handle* mpv,
+             const std::filesystem::path& path, bool test) {
+        try {
+            const auto file = path.u8string();
+            const char* args[] = {"loadfile", reinterpret_cast<const char*>(file.c_str()), "replace", nullptr};
+            check(mpv_command_async(mpv, 1, args), "loadfile");
+            auto next = video::Clock::now();
+            while (!stop.stop_requested()) {
+                auto* event = mpv_wait_event(mpv, 0.1);
+                if (event->event_id == MPV_EVENT_COMMAND_REPLY) check(event->error, "loadfile");
+                if (event->event_id == MPV_EVENT_SHUTDOWN) break;
+                if (event->event_id == MPV_EVENT_END_FILE) {
+                    auto* end = static_cast<mpv_event_end_file*>(event->data);
+                    if (end->reason == MPV_END_FILE_REASON_REDIRECT) continue;
+                    if (end->reason == MPV_END_FILE_REASON_ERROR) check(end->error, "playback");
+                    eof = end->reason == MPV_END_FILE_REASON_EOF;
+                    break;
+                }
+                if (video::Clock::now() >= next) {
+                    next = video::Clock::now() + std::chrono::milliseconds(test ? 90 : 500);
+                    double t = 0;
+                    if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) >= 0) position = t;
+                    if (test) {
+                        probe.sample(mpv);
+                        if (!fps) mpv_get_property(mpv, "container-fps", MPV_FORMAT_DOUBLE, &fps);
+                    }
+                }
+            }
+        } catch (...) { failure = std::current_exception(); }
+        if (!stop.stop_requested()) PostMessageW(hwnd, clientDone, 0, 0);
+    }
+};
+
+int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test,
+         bool software, double& resume) {
     Player player(mpv_create(), mpv_terminate_destroy);
     auto* mpv = player.get();
     if (!mpv) throw std::runtime_error("Cannot create libmpv");
@@ -82,47 +253,45 @@ int play(HWND hwnd, const std::filesystem::path& path, bool test, bool software)
     option("load-scripts", "no");
     option("ytdl", "no");
     option("input-default-bindings", "no");
-    option("vo", "gpu");
-    option("hwdec", software ? "no" : "auto-safe");
+    option("vo", "libmpv");
+    option("hwdec", software ? "no" : "d3d11va,auto-safe");
+    const auto resumeAtStart = resume;
+    if (resume > 0) option("start", std::to_string(resume).c_str());
     if (test) option("mute", "yes");
-    int64_t parent = HandleToULong(hwnd);
-    check(mpv_set_option(mpv, "wid", MPV_FORMAT_INT64, &parent), "wid");
     check(mpv_initialize(mpv), "initialize");
-    // This callback can run on an arbitrary mpv thread. Only signal the UI thread.
-    mpv_set_wakeup_callback(mpv, [](void* data) {
-        PostMessageW(static_cast<HWND>(data), mpvReady, 0, 0);
-    }, hwnd);
-    const auto file = path.u8string();
-    const char* args[] = {"loadfile", reinterpret_cast<const char*>(file.c_str()), "replace", nullptr};
-    check(mpv_command_async(mpv, 1, args), "loadfile");
-    PostMessageW(hwnd, mpvReady, 0, 0);
-    Probe probe;
-    if (test && !SetTimer(hwnd, 1, 100, nullptr)) throw std::runtime_error("Probe timer failed");
-    MSG msg{};
-    for (;;) {
-        const int status = GetMessageW(&msg, nullptr, 0, 0);
-        if (status == -1) throw std::runtime_error("Message loop failed");
-        if (!status) return test ? 1 : 0;
-        if (msg.message == WM_TIMER && test) {
-            probe.sample(mpv);
-        } else if (msg.message == mpvReady) {
-            for (;;) {
-                auto* event = mpv_wait_event(mpv, 0);
-                if (event->event_id == MPV_EVENT_NONE) break;
-                if (event->event_id == MPV_EVENT_COMMAND_REPLY) check(event->error, "loadfile");
-                if (event->event_id == MPV_EVENT_SHUTDOWN) return test ? 1 : 0;
-                if (event->event_id == MPV_EVENT_END_FILE) {
-                    auto* end = static_cast<mpv_event_end_file*>(event->data);
-                    if (end->reason == MPV_END_FILE_REASON_REDIRECT) continue;
-                    if (end->reason == MPV_END_FILE_REASON_ERROR) check(end->error, "playback");
-                    return test && !probe.report(end->reason == MPV_END_FILE_REASON_EOF) ? 1 : 0;
-                }
-            }
-        } else {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
+
+    video::Metrics metrics;
+    Client client;
+    video::Renderer renderer(hwnd, mpv, test ? &metrics : nullptr);
+    std::jthread events([&](std::stop_token stop) { client.run(stop, hwnd, mpv, path, test); });
+    window.renderer = &renderer;
+    if (window.exercise) {
+        renderer.checkPixels = true;
+        window.nextStep = video::Clock::now() + std::chrono::milliseconds(850);
     }
+    MSG msg{};
+    int status;
+    while ((status = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    window.renderer = nullptr;
+    events.request_stop();
+    mpv_wakeup(mpv);
+    events.join();
+    resume = client.position;
+    if (status < 0) throw std::runtime_error("Message loop failed");
+    if (window.failure) std::rethrow_exception(window.failure);
+    if (client.failure) std::rethrow_exception(client.failure);
+    if (!test) return 0;
+    const bool playbackOK = client.probe.report(client.eof);
+    if (window.exercise) {
+        std::printf("reset_resume=%.2f transitions=%u steps=%u changing_pixels=%d\n",
+                    resumeAtStart, window.transitions, window.step, metrics.changingPixels);
+        if (window.step != 5 || window.transitions != 2 || metrics.resizes < 3 ||
+            !metrics.changingPixels || resumeAtStart <= 0) return 1;
+    }
+    return metrics.report(client.fps) && playbackOK ? 0 : 1;
 }
 } // namespace
 
@@ -130,13 +299,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     int argc = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) return 1;
-    const bool test = argc >= 2 && !wcscmp(argv[1], L"--test");
+    const bool exercise = argc >= 2 && !wcscmp(argv[1], L"--test-window");
+    const bool test = exercise || (argc >= 2 && !wcscmp(argv[1], L"--test"));
     const int index = test ? 2 : 1;
     const bool software = argc > index && !wcscmp(argv[index], L"--software");
     const int fileIndex = index + software;
     std::filesystem::path path = argc == fileIndex+1 ? argv[fileIndex] : L"";
     LocalFree(argv);
+    Window window;
     HWND hwnd = nullptr;
+    window.exercise = exercise;
     int result = 1;
     try {
         if (path.empty() || (path.has_root_name() && path.root_name().native().starts_with(L"\\\\")))
@@ -148,6 +320,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             throw std::runtime_error("Select an existing local .mp4 or .mkv file.");
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         WNDCLASSW wc{};
+        wc.style = CS_DBLCLKS;
         wc.hInstance = instance;
         wc.lpfnWndProc = windowProc;
         wc.lpszClassName = windowClass;
@@ -156,10 +329,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (!RegisterClassW(&wc)) throw std::runtime_error("Window registration failed");
         hwnd = CreateWindowW(windowClass, (L"Dekoy Player - " + path.filename().wstring()).c_str(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 960, 540,
-            nullptr, nullptr, instance, nullptr);
+            nullptr, nullptr, instance, &window);
         if (!hwnd) throw std::runtime_error("Window creation failed");
         if (!test) ShowWindow(hwnd, SW_SHOW);
-        result = play(hwnd, path, test, software);
+        double resume = 0;
+        try {
+            result = play(hwnd, window, path, test, software, resume);
+        } catch (const video::DeviceLost&) {
+            window.failure = nullptr;
+            MSG stale{};
+            while (PeekMessageW(&stale, hwnd, clientDone, clientDone, PM_REMOVE)) {}
+            result = play(hwnd, window, path, test, software, resume);
+        }
     } catch (const std::exception& error) {
         if (test) std::fprintf(stderr, "%s\n", error.what());
         else MessageBoxA(hwnd, error.what(), "Dekoy Player", MB_OK | MB_ICONERROR);
