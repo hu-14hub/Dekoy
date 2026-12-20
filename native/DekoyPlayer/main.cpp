@@ -316,7 +316,10 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     video::Metrics metrics;
     Client client;
     video::Renderer renderer(hwnd, mpv, test ? &metrics : nullptr);
-    if (!test) renderer.overlay=&window.overlay;
+    if (!test) {
+        renderer.overlay=&window.overlay;
+        window.overlay.navigation=&window.bridge.navigation;
+    }
     std::jthread events([&](std::stop_token stop) { client.run(stop, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
     window.renderer = &renderer;
     if (window.exercise) {
@@ -342,7 +345,9 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     if (window.failure) std::rethrow_exception(window.failure);
     if (client.failure) std::rethrow_exception(client.failure);
     if (window.bridge.enabled) {
-        std::puts(client.eof ? "{\"v\":1,\"state\":\"ended\"}" : "{\"v\":1,\"state\":\"stopped\"}");
+        if (window.overlay.destination)
+            std::printf("{\"v\":1,\"state\":\"%s\"}\n",window.overlay.destination);
+        else std::puts(client.eof ? "{\"v\":1,\"state\":\"ended\"}" : "{\"v\":1,\"state\":\"stopped\"}");
         std::fflush(stdout);
     }
     if (!test) return 0;

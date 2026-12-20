@@ -6,6 +6,103 @@ const LocalPlayer=(()=>{
  let renderEpisode,nowPlaying
  let panel,token,timer,queue=Promise.resolve(),current={state:'idle'}
  const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
+ let autoplay=true,follow,transition,lastSettings,selectPlaying
+ try{autoplay=localStorage.getItem('dekoy:autoplay')!=='false'}catch{}
+ const playing=id=>running(current.state)&&nowPlaying?.aniId===id?nowPlaying.episode:undefined
+ function checkpoint(){
+  const ep=nowPlaying
+  if(!ep||!active(current.state)||!ep.ready||ep.seeking)return
+  const {position,duration}=current
+  if(duration>0&&position>=1&&position<duration&&position!==ep.lastSaved){
+   ep.lastSaved=position
+   WatchHistory.save(ep,position,duration)
+   ep.saved=Date.now()
+  }
+ }
+ async function sources(aniId,episode){
+  const response=await request('sources',{aniId,episode},crypto.randomUUID())
+  if(!response.ok)throw Error('Sources unavailable')
+  return (await response.json()).sources
+ }
+ async function navigation(ep){
+  const mask=await Promise.all([-1,1].map(async direction=>{
+   const n=ep.numbers[ep.index+direction]
+   if(n===undefined)return 0
+   try{return (await sources(ep.aniId,n)).length?(direction<0?1:2):0}
+   catch{return 0}
+  }))
+  if(ep!==nowPlaying||!active(current.state))return
+  ep.mask=mask[0]+mask[1]
+  if(ep.mask)send('navigation',ep.mask)
+ }
+ function sync(){
+  const ep=nowPlaying
+  if(!ep)return
+  if(active(current.state)){
+   lastSettings={volume:current.volume,muted:current.muted,fullscreen:current.fullscreen}
+   if(!ep.ready){
+    if(ep.prepared&&current.state!=='paused')return
+    ep.ready=true
+    const saved=WatchHistory.entry(ep.i,ep.episode)
+    if(!ep.restart&&saved?.position&&saved.position<current.duration){
+     ep.seeking=Date.now()
+     ep.start=saved.position
+     send('seek',saved.position)
+    }
+    if(ep.settings){
+     for(const key of ['volume','mute','fullscreen']){
+      const prop=key==='mute'?'muted':key
+      if(ep.settings[prop]!==current[prop])send(key,ep.settings[prop])
+     }
+    }
+    if(ep.prepared)send('pause',false)
+    navigation(ep)
+   }
+   if(ep.seeking&&(Math.abs(current.position-ep.start)<1||Date.now()-ep.seeking>3500))ep.seeking=0
+   if(!ep.saved||Date.now()-ep.saved>=2000||ep.paused!==(current.state==='paused'))checkpoint()
+   ep.paused=current.state==='paused'
+  }else if(!running(current.state)){
+   const ended=current.state==='ended'
+   if(ended&&ep.ready)WatchHistory.save(ep,0,current.duration||0,true)
+   const direction=ep.stopRequested?follow:current.state==='previous'?-1:
+    current.state==='next'||(ended&&autoplay)?1:0
+   follow=0
+   if(direction&&ep.numbers[ep.index+direction]!==undefined)advance(ep,direction)
+  }
+ }
+ async function advance(ep,direction){
+  const index=ep.index+direction,episode=ep.numbers[index]
+  const next={aniId:ep.aniId,i:ep.i,numbers:ep.numbers,arc:ep.arc,index,episode,
+   label:'Episode '+episode,title:catalog[ep.i].name+' · Episode '+episode,settings:lastSettings}
+  transition=next
+  selectPlaying?.(next)
+  try{
+   const list=await sources(next.aniId,episode)
+   if(transition!==next)return
+   if(!list.length)throw Error()
+   const match=list.find(item=>item.label===ep.sourceLabel)||list[0]
+   next.sourceLabel=match.label
+   transition=null
+   send('play',{aniId:next.aniId,episode,source:match.id},next)
+  }catch{
+   if(transition!==next)return
+   transition=null
+   nowPlaying=next
+   current={state:'idle',message:'No source available for '+next.label+'. Choose a file or refresh sources.'}
+   paint()
+  }
+ }
+ function stop(direction=0){
+  if(transition){
+   transition=null
+   paint()
+   return
+  }
+  if(nowPlaying)nowPlaying.stopRequested=true
+  follow=direction
+  checkpoint()
+  return send('stop')
+ }
  function paint(){
   renderEpisode?.()
   if(!panel?.isConnected)return
@@ -39,9 +136,15 @@ const LocalPlayer=(()=>{
  function send(action,value,episode){
   if(action==='open'||action==='play'){
    if(running(current.state))return
+   transition=null
+   follow=0
+   if(action==='play'&&(episode.settings||(!episode.restart&&WatchHistory.entry(episode.i,episode.episode)?.position))){
+    episode.prepared=true
+    action='prepare'
+   }
    nowPlaying=episode
    token=crypto.randomUUID()
-   current={state:action==='play'?'loading':'opening'}
+   current={state:action==='open'?'opening':'loading'}
    paint()
   }
   const session=token
@@ -54,7 +157,9 @@ const LocalPlayer=(()=>{
     const data=await response.json()
     if(session!==token)return
     if(!response.ok)throw new Error(data.message||'Playback request failed.')
+    if(active(current.state)&&!active(data.state)&&data.state!=='ended')checkpoint()
     current=data
+    sync()
    }catch(error){
     if(session!==token)return
     request('stop',undefined,session,true).catch(()=>{})
@@ -83,6 +188,7 @@ const LocalPlayer=(()=>{
   profile.append(panel)
   panel.onclick=e=>{
    const action=e.target.closest('button')?.dataset.player
+   if(action==='stop')return stop()
    if(action)send(action,action==='pause'?current.state==='playing':
     action==='fullscreen'?!current.fullscreen:action==='mute'?!current.muted:undefined)
   }
@@ -94,43 +200,71 @@ const LocalPlayer=(()=>{
   paint()
  }
  window.addEventListener('pagehide',()=>{
+  checkpoint()
+  transition=null
+  follow=0
   clearTimeout(timer)
   if(token)request('stop',undefined,token,true).catch(()=>{})
   token=null
   current={state:'idle'}
   paint()
  })
- function episodes(root,aniId){
+ function episodes(root,aniId,context){
   if(!supported)return ()=>{}
   const row=document.createElement('div')
   row.className='episode-playback'
   row.innerHTML=`<button class="ts-button" data-play></button>
    <select aria-label="Playback source" hidden></select>
+   <button class="episode-control restart" hidden>Start over</button>
+   <button class="episode-control previous" hidden>Previous</button>
+   <button class="episode-control next" hidden>Next</button>
+   <label class="auto-next"><input type="checkbox"> Autoplay next</label>
    <button class="source-stop" hidden>Stop</button>
    <button class="source-refresh" hidden>Refresh sources</button>
    <span role="status"></span>`
   root.querySelector('.ep-copy').append(row)
-  const play=row.querySelector('[data-play]'),stop=row.querySelector('.source-stop')
+  const play=row.querySelector('[data-play]'),stopButton=row.querySelector('.source-stop')
   const select=row.querySelector('select'),status=row.querySelector('[role=status]')
   const refresh=row.querySelector('.source-refresh')
+  const restart=row.querySelector('.restart'),previous=row.querySelector('.previous'),next=row.querySelector('.next')
+  const toggle=row.querySelector('input')
+  toggle.closest('label').hidden=context.numbers.length<2
+  toggle.checked=autoplay
+  toggle.onchange=()=>{
+   autoplay=toggle.checked
+   persist('dekoy:autoplay',autoplay)
+  }
+  previous.onclick=()=>stop(-1)
+  next.onclick=()=>stop(1)
+  selectPlaying=ep=>{
+   if(ep.aniId!==aniId||!root.isConnected)return
+   const n=context.numbers.indexOf(ep.episode)
+   if(n>=0)context.choose(n)
+  }
   let target,delay,loading,warning,lookup
   root.closest('dialog').addEventListener('close',()=>{
    clearTimeout(delay)
    lookup?.abort()
-   if(renderEpisode===draw)renderEpisode=null
+   if(renderEpisode===draw){renderEpisode=null;selectPlaying=null}
   },{once:true})
   function draw(){
    if(!root.isConnected)return
    const s=current.state,busy=running(s),same=nowPlaying?.aniId===aniId&&nowPlaying?.episode===target.episode
    const controlling=same&&active(s)
+   previous.hidden=!controlling||!(nowPlaying.mask&1)
+   next.hidden=!controlling||!(nowPlaying.mask&2)
+   const at=WatchHistory.entry(context.i,target.episode)?.position
+   restart.hidden=busy||loading||!at||Boolean(transition)
    refresh.hidden=busy||loading||!(warning||(same&&current.message))
-   stop.hidden=!busy
-   stop.disabled=s==='stopping'
+   stopButton.hidden=!busy&&!transition
+   stopButton.disabled=s==='stopping'
    select.hidden=busy||loading||select.length<2
    play.hidden=busy&&!controlling
-   play.disabled=loading&&!controlling
+   play.disabled=Boolean(transition)||loading&&!controlling
    play.textContent=controlling?(s==='playing'?'Pause':'Resume'):
-    loading?'Finding sources…':select.value==='picker'?'Choose local file':'Play '+target.label
+    transition?'Opening '+transition.label+'…':loading?'Finding sources…':
+    select.value==='picker'?'Choose local file'+(at?' · '+clock(at):''):
+    at?'Resume '+target.label+' · '+clock(at):'Play '+target.label
    if(busy){
     const title=nowPlaying?.title||'Local video'
     status.setAttribute('aria-live','off')
@@ -146,10 +280,15 @@ const LocalPlayer=(()=>{
    if(current.state==='error')current={state:'idle'}
    find(target.episode,target.label)
   }
-  stop.onclick=()=>send('stop')
-  play.onclick=()=>{
+  stopButton.onclick=()=>stop()
+  restart.onclick=()=>begin(true)
+  play.onclick=()=>begin(false)
+  function begin(restart){
+   if(transition)return
    if(active(current.state))return send('pause',current.state==='playing')
-   const episode={...target,title:root.querySelector('h2').getAttribute('aria-label')+' · '+target.label}
+   const {i,arc,numbers}=context
+   const episode={...target,i,arc,numbers,restart,index:numbers.indexOf(target.episode),
+    sourceLabel:select.selectedOptions[0]?.text,title:root.querySelector('h2').getAttribute('aria-label')+' · '+target.label}
    if(select.value==='picker')send('open',undefined,episode)
    else send('play',{aniId,episode:target.episode,source:select.value},episode)
   }
@@ -182,5 +321,5 @@ const LocalPlayer=(()=>{
    },120)
   }
  }
- return {mount,episodes}
+ return {mount,episodes,playing}
 })()

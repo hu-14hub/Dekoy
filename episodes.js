@@ -32,12 +32,12 @@ async function showEpisodes(i,arc=false){
  const options=Array.from({length:Math.ceil(count/25)},(_,n)=>
   `<option value="${25*n}">${episodeNumber(n*25)}–${episodeNumber(Math.min(count-1,n*25+24))}</option>`).join('')
  const list=episodes.map((ep,n)=>`<li>
-  <button type="button" aria-pressed="false" tabindex="-1">
+  <button type="button" data-watch="${i}-${episodeNumber(n)}" aria-pressed="false" tabindex="-1">
    <img loading="lazy" alt="">
    <span class="ep-num">${number(n)}</span>${ep.rating?`<span class="ep-rating">★ ${ep.rating}</span>`:''}
    ${ep.name&&ep.name!==number(n)?`<strong>${esc(ep.name)}</strong>`:''}
    ${ep.minutes?`<small>${ep.minutes} min</small>`:''}
-  </button></li>`).join('')
+     <span class="watch-state"></span><span class="watch-line"></span></button></li>`).join('')
  show(`<article class="episode-list">
   <div class="ep-art" ></div>
   <div class="ep-copy">
@@ -59,7 +59,8 @@ async function showEpisodes(i,arc=false){
  if(arc)label.innerHTML='ONE PIECE <span>Land of Wano</span>'
  if(!arc&&i===0)label.textContent='One Piece'
  applyLogo(i,label)
- const playback=LocalPlayer.episodes(root,c.aniId)
+ const numbers=episodes.map((_,n)=>episodeNumber(n))
+ const playback=LocalPlayer.episodes(root,c.aniId,{i,arc,numbers,choose:n=>chooseEpisode(n,true)})
  let selected=0
  function chooseEpisode(n,focus=false){
   if(n<0||n>=buttons.length)return
@@ -102,6 +103,7 @@ async function showEpisodes(i,arc=false){
  }
  if(select)select.onchange=()=>chooseEpisode(Number(select.value),true)
  buttons.forEach((btn,n)=>{
+  if(WatchHistory.entry(i,episodeNumber(n)))WatchHistory.paint(i,episodeNumber(n))
   btn.onclick=()=>chooseEpisode(n,true)
   const img=btn.querySelector('img')
   const ep=episodes[n]
@@ -120,8 +122,8 @@ async function showEpisodes(i,arc=false){
   const next={ArrowLeft:selected-1,ArrowRight:selected+1,Home:0,End:count-1}[e.key]
   if(next!==undefined){e.preventDefault();chooseEpisode(next,true)}
  }
- chooseEpisode(0)
+ const initial=Math.max(0,numbers.indexOf(LocalPlayer.playing(c.aniId)??WatchHistory.latest(i)?.episode))
+ chooseEpisode(initial,true)
  modal.scrollTop=0
- buttons[0].focus({preventScroll:true})
  if(rail.getBoundingClientRect().bottom>innerHeight)rail.scrollIntoView({block:'end'})
 }

@@ -1,4 +1,4 @@
-# Dekoy Player · Phase 6
+# Dekoy Player · Phase 7
 
 Standalone Windows x64 C++20 player for trusted local MP4 and MKV files. Supports standalone operation and a private session launched by the local Dekoy server.
 
@@ -24,6 +24,7 @@ Move the pointer to show the controls. They fade out after three seconds during 
 | Left / Right | Skip 10 seconds back or forward |
 | Up / Down or mouse wheel | Change volume |
 | M | Mute or unmute |
+| P / N | Previous or next episode when available through Dekoy |
 | A / C / S | Open audio tracks, subtitles or speed (0.5× to 2×) |
 | Up / Down, Home / End, Enter | Navigate and select a menu item |
 | Tab / Shift+Tab, Enter | Focus and activate controls |
@@ -32,7 +33,7 @@ Move the pointer to show the controls. They fade out after three seconds during 
 
 The menus use the tracks libmpv reports for the current source. Select Off under subtitles to disable them. Text subtitles move up while the controls are visible. Image subtitles and explicitly positioned captions may retain their own placement.
 
-Direct2D and DirectWrite are Windows components. canvas.h binds a Direct2D target to the existing DXGI back buffer and releases it before resize. overlay.h handles layout and Win32 input. controls.h exchanges queued commands and playback snapshots with the mpv client thread. The overlay draws after video rendering and before Present. The bridge and media source protocol are unchanged.
+Direct2D and DirectWrite are Windows components. canvas.h binds a Direct2D target to the existing DXGI back buffer and releases it before resize. overlay.h handles layout and Win32 input. controls.h exchanges queued commands and playback snapshots with the mpv client thread. The overlay draws after video rendering and before Present. Episode navigation uses the private bridge.
 
 ## Rendering
 
@@ -47,7 +48,7 @@ Direct2D and DirectWrite are Windows components. canvas.h binds a Direct2D targe
 From the repository root, start `node serve.cjs --open`, open Profile and choose **Open local video**. Windows handles file selection. The browser receives no file paths. The default standalone command line still works.
 
 - The server spawns the fixed local executable with `--bridge` and inherited stdin/stdout pipes. The executable opens a Windows file picker. No public mpv socket or general command interface is enabled.
-- Each input line contains stop or one of pause, seek, volume, mute and fullscreen followed by a numeric value. Flags use 0 or 1. Seek uses absolute seconds and volume ranges from 0 to 100. The native client samples mpv about every 180 ms. Output is one versioned JSON snapshot per line, with diagnostics on stderr.
+- Each input line contains stop or one of pause, seek, volume, mute, navigation and fullscreen followed by a numeric value. Flags use 0 or 1. Seek uses absolute seconds and volume ranges from 0 to 100. The native client samples mpv about every 110 ms. Output is one versioned JSON snapshot per line, with diagnostics on stderr.
 - The browser uses a per-launch random session identifier and same-origin JSON POST requests to /player. The server checks the host, origin, session owner, command and bounds. One local player may be active. These checks protect against cross-site browser requests. Local processes running under the same account are trusted.
 - Closing Profile keeps playback active. Closing or reloading the owner tab requests stop. The server expires abandoned sessions after two minutes without requests, detects missing state after 15 seconds of loading or playback and allows three seconds for graceful shutdown. Losing the stdin pipe also stops the player.
 - Run `node tests/bridge.cjs` from the repository root after the default native tests, with Playwright Core and Edge available. The harness starts an ephemeral loopback server and launches the real player hidden and muted with `--bridge-test` and a local fixture instead of the interactive picker. This mode cannot be chosen over HTTP.
@@ -56,11 +57,14 @@ From the repository root, start `node serve.cjs --open`, open Profile and choose
 
 The Node resolver in media-sources.cjs loads the private [episode library configuration](../../README.md#episode-media-sources). The sources and play requests use a numeric AniList ID and episode number. Play also requires a per-server source ID bound to that episode. Only the server launches --bridge-source. Before the Phase 4 control lines, it writes a four-byte little-endian length and the exact UTF-8 media location. The native player reads that frame separately, so paths and signed URLs never appear in command-line arguments. Stream windows use a generic title. TLS verification is enabled for network playback. Non-seekable media reports zero duration to disable seeking.
 
+The prepare action uses the same validated source as play and queues a pause with the media frame so the app can restore playback settings and seek before resuming. The navigation mask enables previous (1), next (2) or both (3). Selecting a native episode control closes the current session with a previous or next result. The browser resolves the adjacent episode through the server. Closing the window normally never requests autoplay.
+
 After building and installing the test dependencies, run the following from the repository root.
 
 ~~~powershell
 .\native\DekoyPlayer\dependencies.ps1 -Tests
 node tests/sources.cjs
+node tests/progress.cjs
 ~~~
 
 The suite uses an isolated test configuration, FFmpeg fixtures, Edge, an ephemeral loopback media server, and --bridge-source-test for hidden muted playback. It exercises real MP4, MKV, direct HTTP, HLS and DASH playback. No production library entries are written.

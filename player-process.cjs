@@ -6,11 +6,12 @@ const {createResolver,episodeKey}=require('./media-sources.cjs')
 const binary=path.join(__dirname,'native','DekoyPlayer','build','bin','DekoyPlayer.exe')
 const active=new Set(['playing','paused'])
 function validState(s){
- return s?.v===1&&(s.state==='loading'||s.state==='ended'||s.state==='stopped'||(
+ return s?.v===1&&(s.state==='loading'||s.state==='next'||s.state==='previous'||s.state==='ended'||s.state==='stopped'||(
   active.has(s.state)&&[s.position,s.duration,s.volume].every(Number.isFinite)&&
   s.duration>=0&&typeof s.muted==='boolean'&&typeof s.fullscreen==='boolean'))
 }
 function control(action,value,state){
+ if(action==='navigation'&&Number.isInteger(value)&&value>=0&&value<=3)return 'navigation '+value
  if(['pause','mute','fullscreen'].includes(action)&&typeof value==='boolean')
   return action+' '+Number(value)
  if(Number.isFinite(value)&&value>=0&&(
@@ -40,7 +41,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver()){
   expiry=setTimeout(stop,120000)
   expiry.unref()
  }
- function start(token,source){
+ function start(token,source,prepare=false){
   owner=token
   state={state:source?'loading':'opening'}
   let child
@@ -54,7 +55,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver()){
    const bytes=Buffer.from(source,'utf8')
    const length=Buffer.alloc(4)
    length.writeUInt32LE(bytes.length)
-   child.stdin.write(Buffer.concat([length,bytes]))
+   // Queue pause with the private source frame before loading a resumed episode.
+   child.stdin.write(Buffer.concat([length,bytes,Buffer.from(prepare?'pause 1\n':'')]))
    watchdog=setTimeout(()=>failure('Player did not start. Check the media source.'),20000)
   }
   child.stderr.setEncoding('utf8')
@@ -102,8 +104,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver()){
    return reply(400,{message:'Unsupported player request.'})
   const {action,value}=request
   if(['open','stop','state'].includes(action)&&value!==undefined)return reply(400,{message:'Unexpected argument.'})
-  if(action==='sources'||action==='play'){
-   if(!episodeKey(value,action==='play'))return reply(400,{message:'Invalid episode request.'})
+  if(action==='sources'||action==='play'||action==='prepare'){
+   if(!episodeKey(value,action!=='sources'))return reply(400,{message:'Invalid episode request.'})
    let result
    try{result=await resolve(value)}catch{return reply(503,{message:'Source lookup failed.'})}
    if(action==='sources')return reply(200,{
@@ -113,7 +115,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver()){
    const match=result.sources.find(s=>s.id===value.source)
    if(!match)return reply(410,{message:result.warning||'Source changed or unavailable. Refresh sources.'})
    if(res.destroyed)return
-   start(token,match.location)
+   start(token,match.location,action==='prepare')
   }else if(action==='open'){
    if(processHandle)return reply(409,{message:'Dekoy Player is already open.'})
    start(token)

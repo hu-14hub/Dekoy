@@ -7,6 +7,7 @@
 // The only input is the inherited pipe. No listener, shell, or mpv command passthrough.
 struct Bridge {
     bool enabled = false;
+    std::atomic<int> navigation{0};
     bool paused = false, muted = false;
     double volume = 100;
     std::atomic<bool> fullscreen{false};
@@ -83,6 +84,8 @@ struct Bridge {
             check(mpv_set_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &value), "seek");
         } else if (key == "volume" && value <= 100) {
             check(mpv_set_property(mpv, "volume", MPV_FORMAT_DOUBLE, &value), "volume");
+        } else if (key == "navigation" && value <= 3 && value == int(value)) {
+            navigation = int(value);
         } else if (key == "pause" && value <= 1) flag(mpv, "pause", value != 0);
         else if (key == "mute" && value <= 1) flag(mpv, "mute", value != 0);
         else if (key == "fullscreen" && value <= 1)

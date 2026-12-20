@@ -100,6 +100,19 @@ void drive(HWND hwnd) {
 int wmain(int argc,wchar_t** argv) {
     if (argc!=2) return 2;
     Window window;
+    // Check both native episode commands and the disabled state without ending playback.
+    for (auto [mask,key,name] : {std::tuple{1,'P',"previous"},std::tuple{2,'N',"next"}}) {
+        ui::Overlay controls;
+        std::atomic<int> available{0};
+        controls.navigation=&available;
+        controls.key(nullptr,key);
+        if (controls.destination) return 7;
+        available=mask;
+        controls.key(nullptr,key);
+        if (!controls.destination || std::string_view(controls.destination)!=name) return 8;
+        MSG close{};
+        PeekMessageW(&close,nullptr,WM_CLOSE,WM_CLOSE,PM_REMOVE);
+    }
     WNDCLASSW wc{};
     wc.lpfnWndProc=[](HWND hwnd,UINT msg,WPARAM w,LPARAM l)->LRESULT {
         if (msg==WM_APP+20) {

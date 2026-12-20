@@ -97,7 +97,8 @@ async function test(){
   assert.equal(await select.locator('option').count(),6)
   const start=async label=>{
    if(label)await select.selectOption({label})
-   await button.click()
+   if(await panel.locator('.restart').isVisible())await panel.locator('.restart').click()
+   else await button.click()
    await wait('Pause')
    await panel.locator('[role=status]').filter({hasText:/0:0[1-5]/}).waitFor()
    console.log('Native playback clock advanced:',label||'Local file')
@@ -108,11 +109,11 @@ async function test(){
   await button.click()
   await wait('Pause')
   await stop()
-  await wait('Play Episode 892')
+  await wait('Resume Episode 892')
   for(const label of ['Direct 360p','HLS','DASH']){
    await start(label)
    await stop()
-   await wait('Play Episode 892')
+   await wait(/(Play|Resume) Episode 892/)
   }
   assert(requests.some(r=>r.endsWith('.ts'))&&requests.some(r=>r.endsWith('.m4s')))
   await select.selectOption({label:'Unavailable'})
@@ -123,7 +124,7 @@ async function test(){
   await wait('Play Episode 893')
   await start('Local MKV')
   await stop()
-  await wait('Play Episode 893')
+  await wait('Resume Episode 893')
   await page.locator('.episode-list li button').nth(2).click()
   await wait('Choose local file')
   await panel.getByText(/expired/).waitFor()

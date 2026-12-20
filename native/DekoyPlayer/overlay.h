@@ -3,7 +3,7 @@
 #include "controls.h"
 
 namespace ui {
-enum Control { None, Back, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, Full, Seek, Item };
+enum Control { None, Back, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, Full, Previous, Next, Seek, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
 class Overlay {
@@ -58,6 +58,12 @@ class Overlay {
     }
     void activate(HWND hwnd,Control id) {
         switch(id) {
+        case Previous: case Next:
+            if (available(id)) {
+                destination=id==Next?"next":"previous";
+                PostMessageW(hwnd,WM_CLOSE,0,0);
+            }
+            break;
         case Back: PostMessageW(hwnd,WM_CLOSE,0,0); break;
         case Play: mailbox.enqueue("cycle","pause"); break;
         case Mute: mailbox.enqueue("cycle","mute"); break;
@@ -75,6 +81,12 @@ class Overlay {
 
 public:
     Mailbox mailbox;
+    std::atomic<int>* navigation=nullptr;
+    const char* destination=nullptr;
+    bool available(Control id) const {
+        if (id!=Previous && id!=Next) return true;
+        return navigation && (navigation->load() & (id==Previous?1:2));
+    }
     std::wstring title;
     bool fullscreen=false;
     Overlay() {
@@ -108,11 +120,14 @@ public:
             else if (code==VK_HOME||code==VK_END) cursor=code==VK_HOME?0:std::max(0,count-1);
             else return false;
         } else if (code==VK_TAB) {
-            constexpr Control order[]={Back,Seek,Mute,Volume,Rewind,Play,Forward,Audio,Captions,Speed,Full};
+            constexpr Control order[]={Back,Previous,Next,Seek,Mute,Volume,Rewind,Play,Forward,Audio,Captions,Speed,Full};
             constexpr int n=int(std::size(order));
             int index=int(std::find(order,order+n,focus)-order);
             bool reverse=GetKeyState(VK_SHIFT)<0;
-            focus=order[index==n?(reverse?n-1:0):(index+n+(reverse?-1:1))%n];
+            do {
+                index=index==n?(reverse?n-1:0):(index+n+(reverse?-1:1))%n;
+                focus=order[index];
+            } while (!available(focus));
         } else if (code==VK_ESCAPE && focus!=None) focus=None;
         else if (code==VK_RETURN && focus!=None) activate(hwnd,focus);
         else if (code==VK_SPACE||code=='K') activate(hwnd,Play);
@@ -120,6 +135,8 @@ public:
         else if (code=='A') open(Audio);
         else if (code=='C') open(Captions);
         else if (code=='S') open(Speed);
+        else if (code=='N') activate(hwnd,Next);
+        else if (code=='P') activate(hwnd,Previous);
         else if (code=='F') activate(hwnd,Full);
         else if (code==VK_UP||code==VK_DOWN) adjustVolume(data.volume+(code==VK_UP?5:-5));
         else if (code==VK_LEFT||code==VK_RIGHT) {
@@ -215,7 +232,17 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     Rect close=center(48,42,38,38);
     c.box(close,19,add(Back,close,nullptr)?.36f:.16f);
     c.icon(L'\uE8BB',48,42,15);
-    c.text(title,RectF(81,20,w-38,64),19,true);
+    float edge=w-29;
+    for (Control id : {Next,Previous}) {
+        if (!available(id)) continue;
+        bool next=id==Next;
+        Rect r=RectF(edge-148,23,edge,61);
+        c.box(r,19,add(id,r,nullptr)?.36f:.16f);
+        c.icon(next?L'\uE893':L'\uE892',edge-128,42,14);
+        c.text(next?L"Next episode":L"Previous episode",RectF(edge-114,23,edge-5,61),13);
+        edge-=158;
+    }
+    c.text(title,RectF(81,20,edge-9,64),19,true);
     std::wstring notice=data.error.empty() && data.buffering?L"Buffering…":data.error;
     if (!notice.empty()) {
         auto r=center(mid,h*.42f,248,42);

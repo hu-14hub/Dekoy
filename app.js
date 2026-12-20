@@ -71,7 +71,7 @@ function externalAction(i){
 }
 function actions(i,detail=false){
  const has=saved.includes(i)
- const resume=!detail&&recent.includes(i)&&catalog[i].url
+ const resume=!detail&&recent.includes(i)&&catalog[i].url&&!WatchHistory.latest(i)
  return `<div class="actions"><button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
  ${detail?`<button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>`:''}
  ${detail?externalAction(i):''}
@@ -141,9 +141,14 @@ function home(){
  }
 }
 function cards(list,continuing=false){
- return list.map(i=>`<button class="card" data-id="${i}" onclick="details(${i})">
+ return list.map(i=>{
+  const progress=continuing&&WatchHistory.latest(i)
+  if(progress)return `<button class="card" data-id="${i}" data-continue="${i}" style="--played:${WatchHistory.bar(progress)}%" onclick="showEpisodes(${i},${progress.arc})">
+   <div class="pic">${media(i)}<span class="preview">${icon('play')}</span><span class="watch-line"></span></div>
+   <strong>${esc(catalog[i].name)}</strong><div class="sub">${WatchHistory.description(i)}</div></button>`
+  return `<button class="card" data-id="${i}" onclick="details(${i})">
  <div class="pic">${media(i)}<span class="preview"><span>${catalog[i].type} · ${catalog[i].provider||'AniList'}</span>${icon('info')}</span></div>
- <strong>${esc(catalog[i].name)}</strong><div class="sub">${continuing&&catalog[i].provider?'Continue on '+catalog[i].provider:cardInfo(i)}</div></button>`).join('')
+ <strong>${esc(catalog[i].name)}</strong><div class="sub">${continuing&&catalog[i].provider?'Continue on '+catalog[i].provider:cardInfo(i)}</div></button>`}).join('')
 }
 function row(label,list,continuing=false){
  if(!list.length)return ''
@@ -292,7 +297,7 @@ function record(i){
 }
 function profile(){
  show(`<article class="profile"><div class="avatar"></div><h2 id="dialog-title">Wano Guest</h2><p>${saved.length} saved · ${recent.length} recently opened</p>
- <p>${limited?'Storage is limited. Changes may be lost on reload.':'Your list and recent titles stay on this device.'} Continue Watching keeps your previous titles. Playback progress stays with the streaming service.</p>
+ <p>${limited?'Storage is limited. Changes may be lost on reload.':'Your list and recent titles stay on this device.'} Dekoy saves episode progress on this device. External services manage their own playback history.</p>
  <button class="ts-button" onclick="modal.close();go(3)">${icon('list')} My List</button></article>`)
  LocalPlayer.mount(modal.querySelector(".profile"))
 }

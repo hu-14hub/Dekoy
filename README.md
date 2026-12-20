@@ -14,7 +14,15 @@ Build the [native player](native/DekoyPlayer/README.md) with PowerShell, then ru
 
 ## Episode media sources
 
-Start Dekoy through the Windows launcher after building the Phase 5 native player. Choose **Watch Now**, highlight an episode, select a source if several are available, then press **Play Episode**. Moving between cards never starts playback. Pause, resume or stop from the episode browser. The other controls remain in Profile. Stop the current video before switching episodes.
+Start Dekoy through the Windows launcher after building the Phase 7 native player. Choose **Watch Now**, highlight an episode, select a source if several are available, then press **Play Episode**. Moving between cards never starts playback. Pause, resume or stop from the episode browser. The other controls remain in Profile. Use **Previous** or **Next** during playback to switch directly to an adjacent episode with a configured source.
+
+### Resume and autoplay
+
+Open a card in **Continue Watching** to select its episode, then press **Resume** or **Start over**. If you originally chose a file manually, select the corresponding file again. Profile's standalone file picker has no episode identity and does not update this history.
+
+The browser saves seekable playback progress after the first second, then about every two seconds and on pause, stop or page exit. MPV supplies the clock. History is grouped by AniList ID and episode number under dekoy:progress: in browser storage. Tabs in the same browser profile and origin share it. No file paths, media URLs or source tokens are saved in history. There is no account or cloud sync.
+
+**Autoplay next** defaults to on for series. The checkbox saves your preference. Only a natural end marks an episode watched, queues the next listed episode or removes the finished title. Stop and manual skips retain your place. Autoplay resolves the next source again, preferring a matching source label and otherwise the first configured source. If none is available, playback stops and the episode browser offers manual selection. Each transition opens a new native session and restores fullscreen, mute and volume.
 
 - Place local media under %USERPROFILE%\Videos\Dekoy\<AniList ID>\<episode number>.mp4 or .mkv, using the numeric ID and unpadded number. Example: `%USERPROFILE%\Videos\Dekoy\154587\1.mkv`. Override the library root with DEKOY_LIBRARY before starting the server.
 - Use the displayed episode number, including episode 0 and absolute One Piece arc numbers. Movies use 1. Each separately listed season uses its own AniList ID.
