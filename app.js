@@ -294,6 +294,7 @@ function profile(){
  show(`<article class="profile"><div class="avatar"></div><h2 id="dialog-title">Wano Guest</h2><p>${saved.length} saved · ${recent.length} recently opened</p>
  <p>${limited?'Storage is limited. Changes may be lost on reload.':'Your list and recent titles stay on this device.'} Continue Watching keeps your previous titles. Playback progress stays with the streaming service.</p>
  <button class="ts-button" onclick="modal.close();go(3)">${icon('list')} My List</button></article>`)
+ LocalPlayer.mount(modal.querySelector(".profile"))
 }
 modal.onclose=()=>{
  if(opener&&!opener.isConnected){

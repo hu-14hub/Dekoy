@@ -8,6 +8,10 @@ The details query requests AniList’s trailer site and ID. `trailer.js` shows P
 
 Search with `/`, move between cards or featured titles with the arrow keys, and close dialogs with Escape. Series and Movies support genre filters. Search also supports format, release season, year, status and sort order. Use Load more to fetch another 20 results.
 
+## Windows local playback
+
+Build the [native player](native/DekoyPlayer/README.md) with PowerShell, then run Start Dekoy.cmd. In Profile select **Open local video** and choose a trusted MP4 or MKV. The player opens in a separate window. Return to Profile to pause, resume, seek, change volume, mute, toggle fullscreen or stop. Navigation inside Dekoy keeps playback active. Reloading or closing the owning tab ends its session. Local playback requires the Node launcher. Episode selection and trailers are independent.
+
 ## Data flow and configuration
 
 Classic scripts are loaded in dependency order in `index.html` to support file URLs.

@@ -6,39 +6,51 @@ const host='127.0.0.1'
 const port=4178
 const origin=`http://${host}:${port}`
 const types={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg',png:'image/png',svg:'image/svg+xml',webp:'image/webp'}
-const server=http.createServer((req,res)=>{
- const name=req.url.split('?')[0].slice(1)||'index.html'
- const fail=()=>res.writeHead(404).end()
- if(req.headers.host!==host+':'+port||!/^(?:index\.html|(?:anilist\/)?[\w-]+\.(?:js|css)|(?:art|logos)\/[\w.-]+\.(?:jpg|png|svg|webp))$/.test(name))return fail()
- fs.readFile(path.join(__dirname,name),(error,data)=>{
-  if(error)return fail()
-  res.writeHead(200,{'X-Dekoy':'local','Content-Type':types[path.extname(name).slice(1)],'Cache-Control':'no-cache'})
-  res.end(data)
+function createDekoyServer(player=require('./player-process.cjs').createPlayer()){
+ const server=http.createServer((req,res)=>{
+  if(req.headers.host!==host+':'+req.socket.localPort)return res.writeHead(403).end()
+  if(req.url==='/player')return player.handle(req,res)
+  const name=req.url.split('?')[0].slice(1)||'index.html'
+  const fail=()=>res.writeHead(404).end()
+  if(!/^(?:index\.html|(?:anilist\/)?[\w-]+\.(?:js|css)|(?:art|logos)\/[\w.-]+\.(?:jpg|png|svg|webp))$/.test(name))return fail()
+  fs.readFile(path.join(__dirname,name),(error,data)=>{
+   if(error)return fail()
+   res.writeHead(200,{'X-Dekoy':'local','Content-Security-Policy':"frame-ancestors 'none'",'Content-Type':types[path.extname(name).slice(1)],'Cache-Control':'no-cache'})
+   res.end(data)
+  })
  })
-})
-function openApp(){
- console.log('Dekoy is running at '+origin)
- if(process.argv.includes('--open')&&process.platform==='win32')spawn('explorer.exe',[origin])
+ server.on('close',player.stop)
+ return server
 }
-server.on('error',error=>{
- if(error.code!=='EADDRINUSE'){
-  console.error(error.message)
-  process.exitCode=1
-  return
- }
- const busy=()=>{
-  console.error('Port 4178 is busy. Close the previous server before restarting.')
-  process.exitCode=1
- }
- const check=http.get(origin+'/',res=>{
-  res.resume()
-  if(res.statusCode===200&&res.headers['x-dekoy']==='local')openApp()
-  else busy()
+module.exports={createDekoyServer}
+function run(){
+ const server=createDekoyServer()
+ for(const signal of ['SIGINT','SIGTERM','SIGBREAK'])process.on(signal,()=>{
+  server.close()
+  server.closeAllConnections()
  })
- check.on('error',busy)
- check.setTimeout(2000,()=>check.destroy())
-})
-server.listen(port,host,()=>{
- openApp()
- console.log('Press Ctrl+C to stop.')
-})
+ function openApp(){
+  console.log('Dekoy is running at '+origin)
+  if(process.argv.includes('--open')&&process.platform==='win32')spawn('explorer.exe',[origin])
+ }
+ server.on('error',error=>{
+  if(error.code!=='EADDRINUSE'){
+   console.error(error.message)
+   process.exitCode=1
+   return
+  }
+  const busy=()=>{
+   console.error('Port 4178 is busy. Close the previous server before restarting.')
+   process.exitCode=1
+  }
+  const check=http.get(origin+'/',res=>{
+   res.resume()
+   if(res.statusCode===200&&res.headers['x-dekoy']==='local')openApp()
+   else busy()
+  })
+  check.on('error',busy)
+  check.setTimeout(2000,()=>check.destroy())
+ })
+ server.listen(port,host,openApp)
+}
+if(require.main===module)run()

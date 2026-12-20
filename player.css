@@ -1,0 +1,8 @@
+.local-player{border-top:1px solid #ffffff26;margin-top:24px;padding-top:18px;font-size:16px}
+.local-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.local-player button{background:#ffffff1a;box-shadow:var(--rim);border-radius:var(--pill);padding:10px 15px;font-size:14px}
+.local-player button:hover{background:#ffffff30}
+.local-player input{accent-color:white;flex:1;min-width:74px;cursor:pointer;height:32px}
+.local-player [data-player=status]:not(:empty){margin-top:12px;color:#d7d7dd}
+.local-player [data-player=time]{font-variant-numeric:tabular-nums;font-size:14px}
+.local-player [data-player=controls] .local-row{margin-top:10px}

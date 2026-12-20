@@ -32,6 +32,9 @@ std::string property(mpv_handle* mpv, const char* key) {
     return value ? value.get() : "unavailable";
 }
 
+} // namespace
+#include "bridge.h"
+namespace {
 // Sample playback clocks only in the automated, muted smoke test.
 struct Probe {
     double first = -1, last = -1, peakSync = 0;
@@ -70,6 +73,8 @@ constexpr UINT clientDone = WM_APP + 2;
 constexpr UINT repaint = WM_APP + 3;
 
 struct Window {
+    Bridge bridge;
+    bool done = false;
     video::Renderer* renderer = nullptr;
     std::exception_ptr failure;
     bool fullscreen = false;
@@ -136,6 +141,7 @@ struct Window {
                               SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED))
                 throw std::runtime_error("Cannot restore window");
         }
+        bridge.fullscreen = fullscreen;
         ++transitions;
     }
 };
@@ -148,9 +154,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     if (!state) return DefWindowProcW(hwnd, msg, w, l);
     try {
         switch (msg) {
+        case WM_APP + 4:
+            if (state->fullscreen != (w != 0)) state->toggle(hwnd);
+            return 0;
         case WM_CLOSE:
         case clientDone:
-            PostQuitMessage(0);
+            state->done = true;
             return 0;
         case WM_SYSKEYDOWN:
         case WM_KEYDOWN:
@@ -160,7 +169,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                 state->toggle(hwnd);
                 return 0;
             }
-            if (w == VK_ESCAPE) { PostQuitMessage(0); return 0; }
+            if (w == VK_ESCAPE) { state->done = true; return 0; }
             break;
         case WM_LBUTTONDBLCLK:
             state->toggle(hwnd);
@@ -195,7 +204,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         }
     } catch (...) {
         state->failure = std::current_exception();
-        PostQuitMessage(0);
+        state->done = true;
         return 0;
     }
     return DefWindowProcW(hwnd, msg, w, l);
@@ -208,7 +217,7 @@ struct Client {
     bool eof = false;
     std::exception_ptr failure;
 
-    void run(std::stop_token stop, HWND hwnd, mpv_handle* mpv,
+    void run(std::stop_token stop, Bridge& bridge, HWND hwnd, mpv_handle* mpv,
              const std::filesystem::path& path, bool test) {
         try {
             const auto file = path.u8string();
@@ -216,7 +225,8 @@ struct Client {
             check(mpv_command_async(mpv, 1, args), "loadfile");
             auto next = video::Clock::now();
             while (!stop.stop_requested()) {
-                auto* event = mpv_wait_event(mpv, 0.1);
+                if (bridge.enabled && !bridge.poll(mpv, hwnd)) break;
+                auto* event = mpv_wait_event(mpv, bridge.enabled ? 0.04 : 0.1);
                 if (event->event_id == MPV_EVENT_COMMAND_REPLY) check(event->error, "loadfile");
                 if (event->event_id == MPV_EVENT_SHUTDOWN) break;
                 if (event->event_id == MPV_EVENT_END_FILE) {
@@ -227,9 +237,12 @@ struct Client {
                     break;
                 }
                 if (video::Clock::now() >= next) {
-                    next = video::Clock::now() + std::chrono::milliseconds(test ? 90 : 500);
+                    next = video::Clock::now() + std::chrono::milliseconds(test ? 90 : bridge.enabled ? 180 : 500);
                     double t = 0;
-                    if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) >= 0) position = t;
+                    if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) >= 0) {
+                        position = t;
+                        if (bridge.enabled) bridge.publish(mpv, position);
+                    }
                     if (test) {
                         probe.sample(mpv);
                         if (!fps) mpv_get_property(mpv, "container-fps", MPV_FORMAT_DOUBLE, &fps);
@@ -257,21 +270,26 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("hwdec", software ? "no" : "d3d11va,auto-safe");
     const auto resumeAtStart = resume;
     if (resume > 0) option("start", std::to_string(resume).c_str());
-    if (test) option("mute", "yes");
+    if (window.bridge.enabled) {
+        option("pause", window.bridge.paused ? "yes" : "no");
+        option("volume", std::to_string(window.bridge.volume).c_str());
+    }
+    if (test || window.bridge.muted) option("mute", "yes");
     check(mpv_initialize(mpv), "initialize");
 
     video::Metrics metrics;
     Client client;
     video::Renderer renderer(hwnd, mpv, test ? &metrics : nullptr);
-    std::jthread events([&](std::stop_token stop) { client.run(stop, hwnd, mpv, path, test); });
+    std::jthread events([&](std::stop_token stop) { client.run(stop, window.bridge, hwnd, mpv, path, test); });
     window.renderer = &renderer;
     if (window.exercise) {
         renderer.checkPixels = true;
         window.nextStep = video::Clock::now() + std::chrono::milliseconds(850);
     }
     MSG msg{};
-    int status;
-    while ((status = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+    window.done = false;
+    int status = 0;
+    while (!window.done && (status = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -283,6 +301,10 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     if (status < 0) throw std::runtime_error("Message loop failed");
     if (window.failure) std::rethrow_exception(window.failure);
     if (client.failure) std::rethrow_exception(client.failure);
+    if (window.bridge.enabled) {
+        std::puts(client.eof ? "{\"v\":1,\"state\":\"ended\"}" : "{\"v\":1,\"state\":\"stopped\"}");
+        std::fflush(stdout);
+    }
     if (!test) return 0;
     const bool playbackOK = client.probe.report(client.eof);
     if (window.exercise) {
@@ -301,7 +323,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!argv) return 1;
     const bool exercise = argc >= 2 && !wcscmp(argv[1], L"--test-window");
     const bool test = exercise || (argc >= 2 && !wcscmp(argv[1], L"--test"));
-    const int index = test ? 2 : 1;
+    const bool picker = argc == 2 && !wcscmp(argv[1], L"--bridge");
+    const bool unattended = argc == 3 && !wcscmp(argv[1], L"--bridge-test");
+    const int index = (test || unattended) ? 2 : 1;
     const bool software = argc > index && !wcscmp(argv[index], L"--software");
     const int fileIndex = index + software;
     std::filesystem::path path = argc == fileIndex+1 ? argv[fileIndex] : L"";
@@ -309,8 +333,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     Window window;
     HWND hwnd = nullptr;
     window.exercise = exercise;
+    window.bridge.enabled = picker || unattended;
+    window.bridge.muted = unattended;
     int result = 1;
     try {
+        if (picker) {
+            path = Bridge::choose();
+            if (path.empty()) {
+                std::puts("{\"v\":1,\"state\":\"stopped\"}");
+                return 0;
+            }
+        }
         if (path.empty() || (path.has_root_name() && path.root_name().native().starts_with(L"\\\\")))
             throw std::runtime_error("Usage: DekoyPlayer.exe [--software] <local MP4 or MKV file>");
         path = std::filesystem::absolute(path);
@@ -318,6 +351,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if ((_wcsicmp(ext.c_str(), L".mp4") && _wcsicmp(ext.c_str(), L".mkv")) ||
             !std::filesystem::is_regular_file(path))
             throw std::runtime_error("Select an existing local .mp4 or .mkv file.");
+        if (window.bridge.enabled) {
+            std::puts("{\"v\":1,\"state\":\"loading\"}");
+            std::fflush(stdout);
+        }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         WNDCLASSW wc{};
         wc.style = CS_DBLCLKS;
@@ -331,7 +368,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 960, 540,
             nullptr, nullptr, instance, &window);
         if (!hwnd) throw std::runtime_error("Window creation failed");
-        if (!test) ShowWindow(hwnd, SW_SHOW);
+        if (!test && !unattended) ShowWindow(hwnd, SW_SHOW);
         double resume = 0;
         try {
             result = play(hwnd, window, path, test, software, resume);
@@ -342,7 +379,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             result = play(hwnd, window, path, test, software, resume);
         }
     } catch (const std::exception& error) {
-        if (test) std::fprintf(stderr, "%s\n", error.what());
+        if (test || window.bridge.enabled) std::fprintf(stderr, "%s\n", error.what());
         else MessageBoxA(hwnd, error.what(), "Dekoy Player", MB_OK | MB_ICONERROR);
     }
     if (hwnd) DestroyWindow(hwnd);

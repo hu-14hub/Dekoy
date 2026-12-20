@@ -1,0 +1,113 @@
+const {spawn}=require('node:child_process')
+const {createInterface}=require('node:readline')
+const path=require('node:path')
+
+const binary=path.join(__dirname,'native','DekoyPlayer','build','bin','DekoyPlayer.exe')
+const active=new Set(['playing','paused'])
+function validState(s){
+ return s?.v===1&&(s.state==='loading'||s.state==='ended'||s.state==='stopped'||(
+  active.has(s.state)&&[s.position,s.duration,s.volume].every(Number.isFinite)&&
+  s.duration>0&&typeof s.muted==='boolean'&&typeof s.fullscreen==='boolean'))
+}
+function control(action,value,state){
+ if(['pause','mute','fullscreen'].includes(action)&&typeof value==='boolean')
+  return action+' '+Number(value)
+ if(Number.isFinite(value)&&value>=0&&(
+   (action==='volume'&&value<=100)||(action==='seek'&&value<=Math.min(state.duration,604800))))
+  return action+' '+value
+}
+
+// Only the test harness can inject a launch function. The HTTP interface accepts no file paths.
+function createPlayer(launch=()=>spawn(binary,['--bridge'],{windowsHide:false,stdio:['pipe','pipe','pipe']})){
+ let processHandle=null,owner=null,state={state:'idle'},expiry,deadline,watchdog
+ function failure(message){
+  state={state:'error',message}
+  processHandle?.kill()
+ }
+ function stop(){
+  if(!processHandle||state.state==='stopping')return
+  clearTimeout(watchdog)
+  state={state:'stopping'}
+  processHandle.stdin.end('stop\n')
+  deadline=setTimeout(()=>processHandle?.kill(),3000)
+ }
+ function heartbeat(){
+  clearTimeout(expiry)
+  expiry=setTimeout(stop,120000)
+  expiry.unref()
+ }
+ function start(token){
+  owner=token
+  state={state:'opening'}
+  let child
+  try{child=launch()}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
+  processHandle=child
+  heartbeat()
+  let errorText='',terminal=null
+  child.on('error',err=>failure(err.code==='ENOENT'?'Build Dekoy Player before opening a local video.':'Unable to start the native player.'))
+  child.stdin.on('error',()=>{}) // close reports the final exit status, including broken pipes
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data',data=>{errorText=(errorText+data).slice(-512)})
+  const lines=createInterface({input:child.stdout,crlfDelay:Infinity})
+  lines.on('line',line=>{
+   if(state.state==='error'||state.state==='stopping')return
+   let update
+   try{update=JSON.parse(line)}catch{}
+   if(!validState(update))return failure('Unexpected player response. Rebuild Dekoy Player.')
+   if(update.state!=='loading'&&!active.has(update.state)){terminal=update.state;return}
+   state=update
+   clearTimeout(watchdog)
+   watchdog=setTimeout(()=>failure('Player stopped responding.'),15000)
+  })
+  child.once('close',code=>{
+   clearTimeout(watchdog)
+   clearTimeout(deadline)
+   clearTimeout(expiry)
+   processHandle=null
+   if(state.state==='error')return
+   if(state.state==='stopping')state={state:'stopped'}
+   else if(code===0&&terminal)state={state:terminal}
+   else state={state:'error',message:errorText.trim()||'Player exited unexpectedly. Check the native build and media file.'}
+  })
+ }
+ async function handle(req,res){
+  const reply=(code,data)=>{
+   res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'})
+   res.end(JSON.stringify(data))
+  }
+  const token=req.headers['x-dekoy-session']
+  if(req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host||
+     req.headers['content-type']!=='application/json'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(token||''))
+   return reply(403,{message:'Local session required.'})
+  let body='',request
+  try{
+   for await(const chunk of req){
+    if(body.length+chunk.length>512)return reply(413,{message:'Request too large.'})
+    body+=chunk
+   }
+   request=JSON.parse(body)
+  }catch{return reply(400,{message:'Invalid player request.'})}
+  if(request?.v!==1||Object.keys(request).some(k=>!['v','action','value'].includes(k)))
+   return reply(400,{message:'Unsupported player request.'})
+  const {action,value}=request
+  if(['open','stop','state'].includes(action)&&value!==undefined)return reply(400,{message:'Unexpected argument.'})
+  if(action==='open'){
+   if(processHandle)return reply(409,{message:'Dekoy Player is already open.'})
+   start(token)
+  }else{
+   if(owner!==token)return reply(403,{message:'This playback session has ended.'})
+   if(processHandle)heartbeat()
+   if(action==='stop')stop()
+   else if(action!=='state'){
+    const command=control(action,value,state)
+    if(!command)return reply(400,{message:'Invalid playback control.'})
+    if(!processHandle||!active.has(state.state))return reply(409,{message:'Player is not ready.'})
+    if(processHandle.stdin.writableLength>4096)return reply(429,{message:'Player is busy.'})
+    processHandle.stdin.write(command+'\n')
+   }
+  }
+  reply(200,state)
+ }
+ return {handle,stop}
+}
+module.exports={createPlayer}

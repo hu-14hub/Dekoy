@@ -1,6 +1,6 @@
-# Dekoy Player · Phase 3
+# Dekoy Player · Phase 4
 
-Standalone Windows x64 C++20 player for trusted local MP4 and MKV files. No changes to the Node server, launcher, catalog, or application UI are required.
+Standalone Windows x64 C++20 player for trusted local MP4 and MKV files. Supports standalone operation and a private session launched by the local Dekoy server.
 
 ## Build and run
 
@@ -17,10 +17,20 @@ Keep libmpv-2.dll beside the executable. You can also drop one file on the execu
 ## Rendering
 
 - The Win32 thread owns a D3D11 device, the immediate context and a two-buffer DXGI flip-discard swap chain. The libmpv D3D11 Render API writes to the BGRA8 SDR back buffer. There is no per-frame CPU copy during normal playback.
-- The update callback only posts a message. The window thread consumes updates, lets libmpv schedule the frame, calls `Present(1, 0)` and reports the swap. A separate C++ thread handles client events and samples the current position. These threads share neither a command queue with Node nor a browser surface.
+- The update callback only posts a message. The window thread consumes updates, lets libmpv schedule the frame, calls `Present(1, 0)` and reports the swap. A separate C++ thread handles client events and samples the current position. Only the client thread reads playback commands. It posts fullscreen changes to the window thread.
 - Resizing releases the old render target before `ResizeBuffers`. Minimized windows consume pending frames without presenting. Restoring or repainting requests a redraw.
 - D3D11VA is preferred. `--software` disables hardware decoding while preserving GPU rendering. A D3D11 GPU remains required.
 - On a recognized DXGI device loss, the player tears down the session and tries once to rebuild it from the latest sampled playback position. A second failure is reported. The render context is released before the mpv handle.
+
+## Integration bridge
+
+From the repository root, start `node serve.cjs --open`, open Profile and choose **Open local video**. Windows handles file selection. The browser receives no file paths. The default standalone command line still works.
+
+- The server spawns the fixed local executable with `--bridge` and inherited stdin/stdout pipes. The executable opens a Windows file picker. No public mpv socket or general command interface is enabled.
+- Each input line contains stop or one of pause, seek, volume, mute and fullscreen followed by a numeric value. Flags use 0 or 1. Seek uses absolute seconds and volume ranges from 0 to 100. The native client samples mpv about every 180 ms. Output is one versioned JSON snapshot per line, with diagnostics on stderr.
+- The browser uses a per-launch random session identifier and same-origin JSON POST requests to /player. The server checks the host, origin, session owner, command and bounds. One local player may be active. These checks protect against cross-site browser requests. Local processes running under the same account are trusted.
+- Closing Profile keeps playback active. Closing or reloading the owner tab requests stop. The server expires abandoned sessions after two minutes without requests, detects missing state after 15 seconds of loading or playback and allows three seconds for graceful shutdown. Losing the stdin pipe also stops the player.
+- Run `node tests/bridge.cjs` from the repository root after the default native tests, with Playwright Core and Edge available. The harness starts an ephemeral loopback server and launches the real player hidden and muted with `--bridge-test` and a local fixture instead of the interactive picker. This mode cannot be chosen over HTTP.
 
 ## Verification
 
