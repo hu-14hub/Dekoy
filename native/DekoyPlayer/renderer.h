@@ -164,7 +164,7 @@ public:
         if (!frame && !redraw) return;
         RECT area{};
         GetClientRect(window, &area);
-        int skip = IsIconic(window) || area.right <= 0 || area.bottom <= 0;
+        int skip = IsIconic(GetAncestor(window,GA_ROOT)) || area.right <= 0 || area.bottom <= 0;
         if (skip && !frame) return;
         if (!skip) resize(area.right, area.bottom);
         mpv_d3d11_fbo target{backBuffer.Get()};

@@ -24,7 +24,7 @@ namespace {
 using Microsoft::WRL::ComPtr;
 constexpr wchar_t home[]=L"http://127.0.0.1:4180/";
 constexpr wchar_t windowClass[]=L"DekoyDesktop";
-constexpr UINT failure=WM_APP+1;
+constexpr UINT failure=WM_APP+1, recover=WM_APP+3;
 
 // MinGW's WRL provides ComPtr but not Callback.
 template<class I,class F,class Signature=decltype(&I::Invoke)> struct Handler;
@@ -58,10 +58,53 @@ template<class I,class F> ComPtr<I> callback(F fn) {
 struct DesktopShell {
     HWND hwnd=nullptr;
     Server server;
+    fs::path root;
+    ULONGLONG lastServiceRestart=0,lastViewRestart=0;
+    bool restartView=false,restartService=false,navigated=false,lowMemory=false;
+
+    void navigateWhenReady(){
+        // Never open the loopback origin before our own child confirms the bind.
+        if (!web || !server.ready || navigated || closing || error) return;
+        navigated=true;
+        SetTimer(hwnd,2,50,nullptr);
+        if (FAILED(web->Navigate(home))) fail(L"Cannot open the DEKOY library.");
+        controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    }
+
+    void recoverComponents(){
+        if (closing || error || (!restartView && !restartService)) return;
+        if (playing) {
+            if (surface) PostMessageW(surface,WM_CLOSE,0,0);
+            else if (auto picker=GetLastActivePopup(hwnd);picker!=hwnd) PostMessageW(picker,WM_CLOSE,0,0);
+            return;
+        }
+        KillTimer(hwnd,2);
+        navigated=false;
+        auto now=GetTickCount64();
+        if (restartService) {
+            restartService=false;
+            if (lastServiceRestart && now-lastServiceRestart<60000)
+                return fail(L"The local service repeatedly stopped. Please reopen DEKOY.");
+            lastServiceRestart=now;
+            if (!server.launch(root)) return fail(L"Cannot restart the local service.");
+            SetTimer(hwnd,1,50,nullptr);
+        }
+        if (restartView) {
+            if (lastViewRestart && now-lastViewRestart<60000)
+                return fail(L"WebView2 repeatedly stopped. Please reopen DEKOY.");
+            lastViewRestart=now;
+            if (controller) controller->Close();
+            web.Reset();
+            controller.Reset();
+            lowMemory=false;
+            restartView=false;
+            initialize();
+        }
+    }
     HWND surface=nullptr;
     bool playing=false,quitAfterPlayback=false;
     void pollPlayback(){
-        if (playing || closing || !controller || !server.ready) return;
+        if (playing || closing || !controller || !server.ready || restartService || restartView || error) return;
         BYTE marker{};
         DWORD count{};
         // Discard any late commands from the previous session before its successor.
@@ -81,13 +124,14 @@ struct DesktopShell {
             const std::string_view end=status ? "FAILED\n" : "DONE\n";
             WriteFile(server.input.h,end.data(),DWORD(end.size()),&count,nullptr);
             if (quitAfterPlayback) PostMessageW(hwnd,WM_CLOSE,0,0);
+            else if (restartView || restartService) PostMessageW(hwnd,recover,0,0);
             else SetTimer(hwnd,2,50,nullptr);
             return;
         }
     }
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> web;
-    bool initializing=false,fullscreen=false,closing=false;
+    bool fullscreen=false,closing=false;
     WINDOWPLACEMENT saved{};
     LONG_PTR style=0;
     const wchar_t* error=nullptr;
@@ -100,7 +144,15 @@ struct DesktopShell {
         if (!controller) return;
         RECT bounds{};
         GetClientRect(hwnd,&bounds);
-        controller->put_IsVisible(!surface && !IsIconic(hwnd));
+        const bool hidden=surface || IsIconic(hwnd);
+        controller->put_IsVisible(!hidden);
+        if (hidden!=lowMemory && web) {
+            lowMemory=hidden;
+            ComPtr<ICoreWebView2_19> memory;
+            if (SUCCEEDED(web->QueryInterface(__uuidof(ICoreWebView2_19),reinterpret_cast<void**>(memory.GetAddressOf()))))
+                memory->put_MemoryUsageTargetLevel(hidden ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW :
+                                                           COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+        }
         if (surface) {
             if (bounds.right && bounds.bottom)
                 SetWindowPos(surface,HWND_TOP,0,0,bounds.right,bounds.bottom,SWP_NOACTIVATE|SWP_SHOWWINDOW);
@@ -169,7 +221,7 @@ struct DesktopShell {
                 COREWEBVIEW2_WEB_ERROR_STATUS reason{};
                 args->get_IsSuccess(&ok);
                 args->get_WebErrorStatus(&reason);
-                if (!ok && reason!=COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
+                if (!ok && !restartView && !restartService && reason!=COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)
                     fail(L"Could not load the DEKOY interface. Check the application files.");
             }).Get(),&token);
         web->add_ProcessFailed(callback<ICoreWebView2ProcessFailedEventHandler>(
@@ -177,8 +229,11 @@ struct DesktopShell {
                 COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
                 args->get_ProcessFailedKind(&kind);
                 if (kind==COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ||
-                    kind==COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
-                    fail(L"The WebView2 process exited. Please reopen DEKOY.");
+                    kind==COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
+                    // Tear down outside the WebView2 callback and native playback loop.
+                    restartView=true;
+                    PostMessageW(hwnd,recover,0,0);
+                }
             }).Get(),&token);
         controller->add_AcceleratorKeyPressed(callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
             [this](auto*,auto* args){
@@ -193,13 +248,10 @@ struct DesktopShell {
                     PostMessageW(hwnd,WM_APP+2,0,0);
                 }
             }).Get(),&token);
-        SetTimer(hwnd,2,50,nullptr);
         resize();
-        if (FAILED(web->Navigate(home))) fail(L"Cannot open the DEKOY library.");
-        controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        navigateWhenReady();
     }
     void initialize(){
-        initializing=true;
         PWSTR folder=nullptr;
         if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder)))
             return fail(L"Cannot locate the Windows user profile.");
@@ -248,12 +300,19 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         EndPaint(h,&ps);
         return 0;
     }
+    case recover: app->recoverComponents();return 0;
     case WM_TIMER:
         if (w==2) {app->pollPlayback();return 0;}
-        if (!app->server.running()) app->fail(L"Local service unavailable. Check Node.js and port 4180.");
-        else if (app->server.ready && !app->initializing) {
+        if (w!=1 || app->restartService || app->closing || app->error) return 0;
+        if (bool wasReady=app->server.ready; !app->server.running()) {
+            if (!wasReady) app->fail(L"Local service unavailable. Check Node.js and port 4180.");
+            else {
+                app->restartService=true;
+                PostMessageW(h,recover,0,0);
+            }
+        } else if (!wasReady && app->server.ready) {
             SetTimer(h,1,1000,nullptr);
-            app->initialize();
+            app->navigateWhenReady();
         }
         return 0;
     case WM_APP+2: app->toggle(!app->fullscreen);return 0;
@@ -324,9 +383,13 @@ int run(HINSTANCE instance){
     BOOL dark=TRUE;
     DwmSetWindowAttribute(h,20,&dark,sizeof(dark));
     ShowWindow(h,SW_SHOWMAXIMIZED);
-    if(!app.server.launch(fs::path(exe).parent_path()))
+    app.root=fs::path(exe).parent_path();
+    if(!app.server.launch(app.root))
         app.fail(L"Cannot launch the local service. Repair the DEKOY installation or check Node.js in development builds.");
-    else SetTimer(h,1,50,nullptr);
+    else {
+        SetTimer(h,1,50,nullptr);
+        app.initialize();
+    }
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0){
         TranslateMessage(&msg);
@@ -334,6 +397,15 @@ int run(HINSTANCE instance){
     }
     return app.error?1:0;
 }
+}
+bool desktopLoadPlayer(HWND host){
+    static HMODULE runtime=nullptr;
+    if (!runtime) {
+        auto app=reinterpret_cast<DesktopShell*>(GetWindowLongPtrW(host,GWLP_USERDATA));
+        runtime=LoadLibraryExW((app->root/L"libmpv-2.dll").c_str(),nullptr,
+                               LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+    return runtime!=nullptr;
 }
 void desktopSurface(HWND host,HWND child){
     auto app=reinterpret_cast<DesktopShell*>(GetWindowLongPtrW(host,GWLP_USERDATA));

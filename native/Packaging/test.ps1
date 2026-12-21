@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.12.0',[switch]$Live)
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.14.0',[switch]$Live)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $setup="$root/dist/DEKOY-$Version-windows-x64-setup.exe"

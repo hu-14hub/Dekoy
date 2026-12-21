@@ -2,13 +2,13 @@ async function showEpisodes(i,arc=false){
  let c=catalog[i]
  const title=arc?names[0]:i===0?'One Piece':c.name
  let failed=false
- const instant=arc||episodeData[c.aniId]&&!episodeRanges[c.aniId]||c.type==='Movie'&&c.description
+ const instant=arc||EpisodeSource.hasLocal(c.aniId)&&!episodeRanges[c.aniId]||c.type==='Movie'&&c.description
  let loading
- if(!instant){
+ if(!instant||(EpisodeSource.hasLocal(c.aniId)&&typeof episodeData==='undefined')){
   show(`<article class="ep-message"><h2 id="dialog-title">${esc(title)}</h2><p role="status">Loading episodes…</p></article>`)
   loading=modal.querySelector('.ep-message')
   applyLogo(i,loading.querySelector('h2'))
-  if(!c.streams){
+  if(!instant&&!c.streams){
    try{c=(await Anime.details(i)).item}catch{failed=true}
    if(!modal.open||!loading.isConnected)return
   }

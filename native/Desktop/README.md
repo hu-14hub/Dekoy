@@ -1,4 +1,4 @@
-# DEKOY desktop shell · Phase 11
+# DEKOY desktop shell · Phase 14
 
 ## Windows x64
 
@@ -27,6 +27,14 @@ The desktop shell owns a hidden instance of serve.cjs on 127.0.0.1:4180. The reg
 
 WebView2 stores the desktop profile under %LOCALAPPDATA%\Dekoy\WebView2. To copy library data, open the old browser version in the same browser profile and origin you originally used. Select **Profile → Transfer library → Export library**. In the desktop app select **Profile → Transfer library → Import library** and choose the file. Lists merge, existing desktop episode progress and autoplay preferences take priority, and the app reloads. The file contains viewing history and title metadata. Keep it private. It does not transfer media paths, stream URLs, subtitles, credentials or cookies.
 
+## Startup and recovery
+
+WebView2 initialization runs alongside Node startup. Navigation waits for both the WebView and the inherited READY signal. The shell loads libmpv from its own directory after choosing or resolving a video. The desktop linker generates delay imports from the verified DLL exports. The standalone player still links normally.
+
+The shell requests the lower WebView2 memory target while minimized or showing native video, leaving progress and controls active. The renderer checks the top-level window before presenting and combines queued frame updates. Each AniList memory cache retains up to 40 entries and an estimated 4 MiB of serialized UTF-16 keys and data. This budget excludes object overhead. The local TVmaze episode data loads on first use. Keep the bundled ID set in episode-source.js synchronized with episodes-data.js.
+
+After a local service exit or WebView2 browser or renderer failure, the shell returns to the library. An interrupted session ends before its handles are released. Users can resume from their last saved checkpoint. The shell allows one recovery per component per minute. A second failure during the cooldown or an initial service bind failure shows an error. A fatal crash of DEKOY.exe itself still requires relaunching the app.
+
 ## Tests
 
 With Playwright Core available to Node, close the desktop shell and run these commands from the root.
@@ -35,6 +43,10 @@ With Playwright Core available to Node, close the desktop shell and run these co
 .\native\DekoyPlayer\dependencies.ps1 -Tests
 node tests/desktop.cjs
 node tests/desktop.cjs --live
+node tests/desktop.cjs --benchmark
+node tests/desktop.cjs --recovery
 ~~~
+
+The benchmark reports three launches using a temporary profile and disabled remote name resolution. The first launch uses a fresh profile. Timings include process startup. Heap measurements cover JavaScript after garbage collection and exclude native and GPU allocations. Run on an idle system to compare builds. The recovery test intentionally terminates the test shell’s own Node process and crashes the disposable WebView renderer, then checks library persistence and playback.
 
 The test launches the actual executable with a temporary WebView2 test profile, an ephemeral debugging port and generated silent MP4 and MKV clips. It checks the child window’s process ID, visibility, style and bounds, native input, fullscreen, episode navigation, persistence and shutdown. Normal launches do not enable debugging. The live option also checks AniList and trailer playback and depends on service availability. Run tests/bridge.cjs, tests/progress.cjs and tests/sources.cjs for the browser and native playback regressions. The player guide covers the prerequisites for those tests.

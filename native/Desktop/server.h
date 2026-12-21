@@ -2,7 +2,11 @@
 // Keep the local Node service and its descendants in a job, even on abnormal shell exit.
 struct Handle {
     HANDLE h=nullptr;
-    ~Handle(){ if (h && h!=INVALID_HANDLE_VALUE) CloseHandle(h); }
+    void reset(){
+        if (h && h!=INVALID_HANDLE_VALUE) CloseHandle(h);
+        h=nullptr;
+    }
+    ~Handle(){ reset(); }
 };
 struct Server {
     Handle job,process,output,input;
@@ -17,6 +21,12 @@ struct Server {
         DWORD n=SearchPathW(_wgetenv(L"PATH"),L"node.exe",nullptr,std::size(node),node,nullptr);
         if (!n || n>=std::size(node)) return false;
 #endif
+        // Relaunch only after playback has released both pipe handles.
+        job.reset();
+        process.reset();
+        input.reset();
+        output.reset();
+        ready=false;
         job.h=CreateJobObjectW(nullptr,nullptr);
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

@@ -235,6 +235,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                 MSG extra{};
                 bool redraw=msg==repaint;
                 while (PeekMessageW(&extra,hwnd,repaint,repaint,PM_REMOVE)) redraw=true;
+                // A single update consumes all pending mpv frame notifications.
+                while (PeekMessageW(&extra,hwnd,video::updateMessage,video::updateMessage,PM_REMOVE)) {}
                 state->renderer->draw(redraw);
                 if (state->exercise && state->step < 5 && video::Clock::now() >= state->nextStep) {
                     state->nextStep = video::Clock::now() + std::chrono::milliseconds(850);
@@ -455,6 +457,12 @@ int playEmbedded(HWND host,HANDLE input,HANDLE output,bool source,bool fullscree
         if (window.bridge.enabled) {
             window.bridge.emit("{\"v\":1,\"state\":\"loading\"}\n");
         }
+#ifdef DEKOY_EMBEDDED
+        if (!desktopLoadPlayer(host)) {
+            MessageBoxW(host,L"Repair the DEKOY installation to restore libmpv-2.dll.",L"DEKOY",MB_ICONERROR);
+            return 1;
+        }
+#endif
         if (!window.host) SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         WNDCLASSW wc{};
         wc.style = CS_DBLCLKS;

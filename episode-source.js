@@ -1,6 +1,24 @@
 // Use AniList's media ID and the season-local AniDB key. TVDB's absolute
 // episode number and season number often differ from the anime release.
 const EpisodeSource=(()=>{
+ // Load the local TVmaze fallback only when an episode list needs it.
+ const bundled=new Set([21,101922,151807,154587,205909])
+ let loading
+ function ensureEpisodes(id){
+  if(!bundled.has(id)||typeof episodeData!=='undefined')return
+  if(!loading)loading=new Promise(resolve=>{
+   const script=document.createElement('script')
+   script.src='episodes-data.js'
+   script.onload=script.onerror=()=>{
+    loading=null
+    script.remove()
+    resolve()
+   }
+   document.head.append(script)
+  })
+  return loading
+ }
+ const localRows=id=>typeof episodeData==='undefined'?undefined:episodeData[id]
  const cache=new AniCache()
  const until=new Map()
  const day=86400000
@@ -87,7 +105,7 @@ const EpisodeSource=(()=>{
   }
  }
  function merge(c,mapping,arc){
-  const known=episodeData[c.aniId]||[]
+  const known=localRows(c.aniId)||[]
   const first=episodeRanges[c.aniId]?.first||1
   if(arc)return known
   if(c.status==='NOT_YET_RELEASED')return []
@@ -124,12 +142,13 @@ const EpisodeSource=(()=>{
   })
  }
  async function load(c,arc){
-  const known=episodeData[c.aniId]
+  await ensureEpisodes(c.aniId)
+  const known=localRows(c.aniId)
   if(arc||c.type==='Movie'||c.status==='NOT_YET_RELEASED'||
    (known&&!episodeRanges[c.aniId]&&known.length>=(c.nextEpisode?c.nextEpisode-1:c.episodes||known.length)))
    return merge(c,null,arc)
   const data=await lookup(c.aniId).catch(()=>null)
-  if(!data&&episodeRanges[c.aniId]&&!c.nextEpisode)return known.map((ep,n)=>({...ep,num:episodeRanges[c.aniId].first+n,maze:true}))
+  if(!data&&known&&episodeRanges[c.aniId]&&!c.nextEpisode)return known.map((ep,n)=>({...ep,num:episodeRanges[c.aniId].first+n,maze:true}))
   const rows=merge(c,data,false)
   if(data?.tvdb&&rows.some(e=>!e.name||!e.summary||!e.still||e.conflict)){
    const extra=await maze(data.tvdb).catch(()=>[])
@@ -156,5 +175,5 @@ const EpisodeSource=(()=>{
   }
   return cues
  }
- return {load,normalize,merge,fillGaps,timings,logos:async id=>(await lookup(id)).logoUrls||[]}
+ return {hasLocal:id=>bundled.has(id),load,normalize,merge,fillGaps,timings,logos:async id=>(await lookup(id)).logoUrls||[]}
 })()

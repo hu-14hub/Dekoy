@@ -23,8 +23,12 @@ const live=process.argv.includes('--live')
 let app,p
 async function start(){
  app=spawn(exe,[],{cwd:profile,env:{...environment,WEBVIEW2_USER_DATA_FOLDER:profile,
-  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=0',
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=0'+
+   (process.argv.includes('--benchmark')?' --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"':''),
   DEKOY_LIBRARY:library,DEKOY_SOURCES:path.join(profile,'empty.json')}})
+ await connect()
+}
+async function connect(){
  for(let i=0;i<120;i++){
   await delay(200)
   assert.equal(app.exitCode,null,'Close the running DEKOY desktop window before testing')
@@ -35,7 +39,7 @@ async function start(){
   const browser=await chromium.connectOverCDP('http://127.0.0.1:'+port).catch(()=>null)
   if(!browser)continue
   p=browser.contexts()[0].pages()[0]
-  if(!p)continue
+  if(!p||p.isClosed())continue
   p.on('pageerror',e=>errors.push(e.message))
   p.setDefaultTimeout(16000)
   await p.waitForURL(origin+'*',{waitUntil:'domcontentloaded'})
@@ -57,7 +61,26 @@ async function close(){
  }
  throw Error('Desktop server did not exit')
 }
+// Compare the same local shell on this machine. Include process creation and WebView startup.
+async function benchmark(){
+ for(let run=1;run<=3;run++){
+  const launch=Date.now()
+  await start()
+  await p.waitForFunction(()=>document.querySelector('#hero .ts-button')&&performance.getEntriesByName('first-contentful-paint').length)
+  const metrics=await p.evaluate(()=>({
+   paint:performance.timeOrigin+performance.getEntriesByName('first-contentful-paint')[0].startTime,
+   dom:performance.timeOrigin+performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd
+  }))
+  await p.waitForTimeout(300)
+  const cdp=await p.context().newCDPSession(p)
+  await cdp.send('HeapProfiler.collectGarbage')
+  const heap=await cdp.send('Runtime.getHeapUsage')
+  console.log({run,firstPaintMs:Math.round(metrics.paint-launch),domMs:Math.round(metrics.dom-launch),jsHeapKiB:Math.round(heap.usedSize/1024)})
+  await close()
+ }
+}
 async function test(){
+ if(process.argv.includes('--benchmark'))return benchmark()
  fs.mkdirSync(path.join(library,'21'),{recursive:true})
  execFileSync(path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'),
  ['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24','-t','30','-c:v','libx264',
@@ -123,6 +146,9 @@ public class Bounds {
   ${action}
  `],{windowsHide:true})
  const key=(code,action='')=>resize((action?action+'; ':'')+'[Bounds]::Check($window,'+app.pid+','+code+')')
+ const mpvLoaded=()=>resize('((Get-Process -Id '+app.pid+').Modules.ModuleName -contains "libmpv-2.dll")').toString().trim()==='True'
+ assert(!mpvLoaded(),'libmpv should remain unloaded while browsing')
+ assert(await p.evaluate(()=>typeof episodeData==='undefined'))
  const before=await p.evaluate(()=>innerWidth)
  resize('[Bounds]::ShowWindow($window,9); [Bounds]::MoveWindow($window,20,20,720,620,$true)')
  await p.waitForFunction(()=>innerWidth<=720)
@@ -154,12 +180,39 @@ public class Bounds {
  await p.waitForFunction(()=>saved.includes(8)&&saved.includes(0))
  assert.deepEqual(await p.evaluate(()=>LibraryTransfer.snapshot().list),[21,199])
  await p.click('#brand')
+ if(process.argv.includes('--recovery')){
+  // Exercise only the disposable test profile and the service owned by this shell.
+  const service=()=>Number(execFileSync('powershell.exe',['-NoProfile','-Command',
+   'Get-CimInstance Win32_Process -Filter "ParentProcessId='+app.pid+' AND Name=\'node.exe\'" | Select-Object -ExpandProperty ProcessId'],{windowsHide:true}).toString().trim())
+  const pid=service()
+  assert(pid>0)
+  const loaded=p.waitForEvent('domcontentloaded')
+  process.kill(pid)
+  await loaded
+  assert(service()>0&&service()!==pid)
+  await p.waitForSelector('[data-continue="0"]')
+  console.log('Private service recovery passed')
+  const cdp=await p.context().newCDPSession(p)
+  const crashed=p.waitForEvent('crash')
+  cdp.send('Page.crash').catch(()=>{})
+  await crashed
+  await delay(1300)
+  await connect()
+  await p.waitForSelector('[data-continue="0"]')
+  assert.deepEqual(await p.evaluate(()=>LibraryTransfer.snapshot().list),[21,199])
+  console.log('Renderer recovery and saved library passed')
+ }
  await p.click('[data-continue="0"]')
  const play=p.locator('[data-play]')
  await play.filter({hasText:'Resume Episode 892'}).click()
  await p.locator('.episode-playback [role=status]').filter({hasText:/892 · 0:0[5-9]/}).waitFor()
+ assert(mpvLoaded(),'Playback should load the private media runtime')
+ assert(await p.evaluate(()=>typeof episodeData==='object'))
  key(32,'[Bounds]::ShowWindow($window,9); [Bounds]::MoveWindow($window,20,20,790,540,$true)')
  await play.filter({hasText:/^Resume$/}).waitFor()
+ resize('[Bounds]::ShowWindow($window,6)')
+ await delay(500)
+ resize('[Bounds]::ShowWindow($window,9)')
  key(122)
  await delay(400)
  key(27,'if([Bounds]::GetWindowLong($window,-16) -band 0xc00000){throw "Expected borderless fullscreen"}')

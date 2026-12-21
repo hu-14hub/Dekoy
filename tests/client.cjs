@@ -2,6 +2,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs')
 const Client=Function(['queries','cache','errors','client'].map(n=>fs.readFileSync('anilist/'+n+'.js','utf8')).join('\n')+'\nreturn AniClient')()
 ;(async()=>{
  let calls=0
+ const cache=new Client().cache
+ for(let i=0;i<6;i++)cache.set(String(i),'x'.repeat(500000))
+ assert(cache.bytes<=4*1024*1024&&cache.memory.size===4)
+ cache.set('5','short')
+ assert(cache.bytes<3100000)
  const client=new Client()
  global.fetch=async()=>{calls++;return Response.json({data:{Media:{id:21}}})}
  const get=()=>client.request('detail',{id:21})

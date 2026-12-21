@@ -21,12 +21,20 @@ $native="$sdk/build/native"
 '101 ICON "dekoy.ico"' | Set-Content -Encoding ascii "$sdk/desktop.rc"
 & "$tools/windres.exe" -I $sdk "$sdk/desktop.rc" -O coff -o "$sdk/desktop.res"
 if ($LASTEXITCODE) { throw 'Desktop icon build failed' }
+# The upstream GNU import archive contains full objects. LLD needs short COFF
+# imports for delay loading, generated from the verified runtime's API exports.
+$exports=& "$tools/llvm-readobj.exe" --coff-exports "$player/build/mpv/libmpv-2.dll" |
+    ForEach-Object { if ($_ -match '^  Name: (mpv_[a-z0-9_]+)$') { $Matches[1] } }
+if ($LASTEXITCODE -or !$exports) { throw 'Cannot read libmpv exports' }
+@('LIBRARY libmpv-2.dll','EXPORTS') + $exports | Set-Content -Encoding ascii "$sdk/mpv.def"
+& "$tools/dlltool.exe" -m i386:x86-64 -d "$sdk/mpv.def" -l "$sdk/mpv.lib"
+if ($LASTEXITCODE) { throw 'Cannot build delay imports' }
 $flags=@()
 if ($DistributionDir) {
     $flags=@('-DDEKOY_PACKAGED')
     $root=(Resolve-Path $DistributionDir).Path
 }
-& "$tools/clang++.exe" @flags -std=c++20 -O2 -Wall -Wextra -Werror -municode -mwindows -static -DUNICODE -D_UNICODE -fms-extensions -DDEKOY_EMBEDDED "-I$player/build/mpv/include" "$player/main.cpp" "$player/build/mpv/libmpv.dll.a" -ld2d1 -ldwrite -ld3d11 -ldxgi -lcomdlg32 -lgdi32 -isystem "$native/include" "$PSScriptRoot/main.cpp" "$native/x64/WebView2Loader.dll.lib" "$sdk/desktop.res" -ldwmapi -lole32 -lshell32 -luuid -o "$root/DEKOY.exe"
+& "$tools/clang++.exe" @flags -std=c++20 -O2 -Wall -Wextra -Werror -municode -mwindows -static -DUNICODE -D_UNICODE -fms-extensions -DDEKOY_EMBEDDED "-I$player/build/mpv/include" "$player/main.cpp" "$sdk/mpv.lib" "-Wl,--delayload=libmpv-2.dll" -ldelayimp -ld2d1 -ldwrite -ld3d11 -ldxgi -lcomdlg32 -lgdi32 -isystem "$native/include" "$PSScriptRoot/main.cpp" "$native/x64/WebView2Loader.dll.lib" "$sdk/desktop.res" -ldwmapi -lole32 -lshell32 -luuid -o "$root/DEKOY.exe"
 if ($LASTEXITCODE) { throw 'Desktop build failed' }
 Copy-Item "$native/x64/WebView2Loader.dll" "$root/WebView2Loader.dll" -Force
 Copy-Item "$sdk/LICENSE.txt" "$root/WebView2Loader.LICENSE.txt" -Force
