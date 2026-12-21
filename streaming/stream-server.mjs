@@ -28,7 +28,7 @@ export function bufferTarget({size,duration,speed,remaining,seek}){
  return Math.min(remaining,Math.ceil(size/8),cap,Math.max(64*KiB,Math.ceil(rate*seconds*(seek?0.25:1))))
 }
 
-export async function openStream(choice,{signal,durationSeconds,startupMs=20000}={}){
+export async function openStream(choice,{signal,durationSeconds,startupMs=20000,onBuffer}={}){
  const {session,file}=choice
  const size=file.length,type=types[extname(file.name).toLowerCase()]
  const path='/stream/'+randomBytes(32).toString('hex')
@@ -121,7 +121,13 @@ export async function openStream(choice,{signal,durationSeconds,startupMs=20000}
   // The selector already started the background file selection.
   const initial=goal(0,size,false)
   session.prioritize(0,initial)
-  while(session.stats().buffered<initial)await wait(75,undefined,{signal:startup})
+  for(;;){
+   startup.throwIfAborted()
+   const stats=session.stats()
+   onBuffer?.(stats,initial)
+   if(stats.buffered>=initial)break
+   await wait(75,undefined,{signal:startup})
+  }
   startup.throwIfAborted()
   server.listen(0,'127.0.0.1')
   await once(server,'listening')

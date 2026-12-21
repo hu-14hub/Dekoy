@@ -3,7 +3,7 @@
 #include "controls.h"
 
 namespace ui {
-enum Control { None, Back, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, SubSettings, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
+enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, SubSettings, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
 class Overlay {
@@ -124,6 +124,7 @@ class Overlay {
     }
     void activate(HWND hwnd,Control id) {
         switch(id) {
+        case Stats: statistics=!statistics; break;
         case Skip:
             if (available(Skip)) change("time-pos",data.prompt.target);
             focus=None;
@@ -169,7 +170,9 @@ public:
     std::atomic<int>* navigation=nullptr;
     std::atomic<bool>* canceled=nullptr;
     const char* destination=nullptr;
+    bool statistics=false;
     bool available(Control id) const {
+        if (id==Stats) return data.transfer.peers>=0;
         if (id==Skip) return data.prompt.target>data.time;
         if (id==CancelNext) return canceled && !*canceled && data.prompt.countdown>0;
         if (id!=Previous && id!=Next) return true;
@@ -217,8 +220,10 @@ public:
                 cursor=std::clamp(cursor+(code==VK_UP?-1:1),0,std::max(count-1,0));
             else if (code==VK_HOME||code==VK_END) cursor=code==VK_HOME?0:std::max(0,count-1);
             else return false;
-        } else if (code==VK_TAB) {
-            constexpr Control order[]={Back,Skip,CancelNext,Previous,Next,Seek,Mute,Volume,Rewind,Play,Forward,Audio,Captions,Speed,Full};
+        } else if (code=='D' && available(Stats)) activate(hwnd,Stats);
+        else if (code==VK_ESCAPE && statistics) statistics=false;
+        else if (code==VK_TAB) {
+            constexpr Control order[]={Back,Stats,Skip,CancelNext,Previous,Next,Seek,Mute,Volume,Rewind,Play,Forward,Audio,Captions,Speed,Full};
             constexpr int n=int(std::size(order));
             int index=int(std::find(order,order+n,focus)-order);
             bool reverse=GetKeyState(VK_SHIFT)<0;
@@ -314,11 +319,33 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     }
     const bool skip=available(Skip), countdown=available(CancelNext);
     hits.clear();
-    if (!visible && !skip && !countdown) return;
+    const bool showStats=statistics && available(Stats) && menu==None;
+    if (!visible && !skip && !countdown && !showStats) return;
     scale=std::min({pixelsX/720.f,pixelsY/350.f,
         std::clamp(std::min(pixelsX/960.f,pixelsY/520.f),.85f,1.85f)});
     float w=pixelsX/scale,h=pixelsY/scale;
     float y=h-48,bar=h-109,mid=w/2;
+    auto drawStats=[&]{
+        if (!showStats) return;
+        const auto& t=data.transfer;
+        const auto speed=std::to_wstring(t.kib)+L" KiB/s";
+        const auto peers=std::to_wstring(t.peers)+(t.peers==1?L" peer":L" peers");
+        const auto cache=data.cache>=0?std::to_wstring(int(data.cache))+L"s buffered":L"";
+        const auto quality=data.height>0?std::to_wstring(data.height)+L"p":L"";
+        const auto group=wide(t.group);
+        c.begin(scale,1,w,h,false);
+        const auto panel=RectF(29,74,315,174);
+        c.box(panel,17,.86f,0x101116);
+        c.border(panel,17,.18f);
+        c.text(group.empty()?L"Smart stream":group,RectF(46,83,234,108),16,true);
+        c.text(quality,RectF(237,83,303,108),14,false,.85f);
+        c.text(peers+L"   ·   "+speed,RectF(46,108,300,132),14,true,.9f);
+        c.text(std::to_wstring(t.percent)+L"% downloaded"+(cache.empty()?L"":L"   ·   "+cache),
+               RectF(46,132,300,155),13,true,.78f);
+        c.box(RectF(46,159,298,162),1.5f,.25f);
+        if (t.percent) c.box(RectF(46,159,46+2.52f*t.percent,162),1.5f);
+        c.end();
+    };
     // Keep prompts anchored as the transport fades or the pointer moves over them.
     auto prompts=[&] {
         if ((!skip && !countdown) || menu!=None || drag!=None) return;
@@ -349,6 +376,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         c.end();
     };
     if (!visible) {
+        drawStats();
         prompts();
         return;
     }
@@ -375,6 +403,13 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     c.box(close,19,add(Back,close,nullptr)?.36f:.16f);
     c.icon(L'\uE8BB',48,42,15);
     float edge=w-29;
+    if (available(Stats)) {
+        Rect r=RectF(edge-104,23,edge,61);
+        c.box(r,19,add(Stats,r,nullptr)||statistics?.39f:.16f);
+        c.icon(L'\uE9D9',edge-82,42,15);
+        c.text(L"Stats  D",RectF(edge-67,23,edge-9,61),13);
+        edge-=114;
+    }
     for (Control id : {Next,Previous}) {
         if (!available(id)) continue;
         bool next=id==Next;
@@ -384,8 +419,10 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         c.text(next?L"Next episode":L"Previous episode",RectF(edge-114,23,edge-5,61),13);
         edge-=158;
     }
-    c.text(title,RectF(81,20,edge-9,64),19,true);
+    c.text(available(Stats)?L"Smart stream":title,RectF(81,20,edge-9,64),19,true);
     std::wstring notice=data.error.empty() && data.buffering?L"Buffering…":data.error;
+    if (data.error.empty() && data.buffering && available(Stats))
+        notice=data.transfer.peers?L"Buffering   ·   "+std::to_wstring(data.transfer.kib)+L" KiB/s":L"Reconnecting to peers…";
     if (notice.empty() && GetTickCount64()<messageUntil) notice=message;
     if (!notice.empty()) {
         auto r=center(mid,h*.42f,350,42);
@@ -488,6 +525,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             right-3,top+43+36.f*rows*(first+rows)/count),2,.5f);
     }
     c.end();
+    drawStats();
     prompts();
 }
 } // namespace ui

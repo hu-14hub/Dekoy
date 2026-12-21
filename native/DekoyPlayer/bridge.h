@@ -8,6 +8,10 @@
 
 // The only input is the inherited pipe. No listener, shell, or mpv command passthrough.
 struct Bridge {
+    struct Transfer {
+        int peers=-1, kib=0, percent=0;
+        std::string group;
+    } transfer;
     EpisodeCues cues;
     bool enabled = false;
     std::atomic<int> navigation{0};
@@ -103,6 +107,23 @@ struct Bridge {
         if (split == line.npos) throw std::runtime_error("Invalid control");
         auto key = line.substr(0, split);
         auto arg = line.substr(split + 1);
+        if (key=="transfer") {
+            Transfer sample;
+            auto number=[&](int& value,int max){
+                auto end=arg.data()+arg.size();
+                auto field=std::from_chars(arg.data(),end,value);
+                if (field.ec!=std::errc{} || field.ptr==end || *field.ptr!=' ' || value<0 || value>max)
+                    throw std::runtime_error("Invalid transfer data");
+                arg.remove_prefix(field.ptr-arg.data()+1);
+            };
+            number(sample.peers,100000);
+            number(sample.kib,100000000);
+            number(sample.percent,100);
+            if (arg.size()>72) throw std::runtime_error("Invalid group");
+            sample.group=arg;
+            transfer=sample;
+            return;
+        }
         if (key=="intro" || key=="outro") {
             EpisodeCues::Range range;
             auto begin=arg.data(), end=begin+arg.size();
@@ -167,7 +188,7 @@ struct Bridge {
             mpv_get_property(mpv, "volume", MPV_FORMAT_DOUBLE, &volume) < 0) return;
         paused = pause;
         muted = mute;
-        emit("{\"v\":1,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
+        emit("{\"v\":1,\"transferUI\":1,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,volume,

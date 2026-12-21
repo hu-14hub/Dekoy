@@ -8,6 +8,14 @@ Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build 
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
 
+## Cinematic loading and playback statistics
+
+Smart stream keeps the episode artwork visible while finding releases and connecting. Once a file is selected, the meter reports contiguous verified bytes against the adaptive startup target. The percentage describes startup readiness, not the entire download. Cancel stops the request. Retry attempts are identified in the status.
+
+During native torrent playback, click **Stats** or press **D** to toggle the overlay. Escape dismisses it. It shows the release group when supplied, decoded video height, connected peers, download speed, file download percentage and seconds of cached media when MPV reports them. Peer counts include partial peers. No seed count is inferred. The overlay stays visible when transport controls fade. Local files and direct URLs retain their standard controls.
+
+Rebuild with `native/Desktop/build.ps1` to enable native statistics. The Node bridge sends bounded transfer records at most twice per second only after the player advertises support. Run `native/DekoyPlayer/test-ui.ps1` to exercise keyboard and mouse controls.
+
 ## Playback validation and tuning (Phase 15.6)
 
 Run `node tests/tsukihime.cjs --live` to check discovery and episode matching against current One Piece, Frieren and Cowboy Bebop file manifests. This only requests metadata. For isolated playback, run `node --test --test-timeout=90000 tests/one-click.mjs tests/progressive.mjs tests/release-selector.mjs tests/torrent-engine.mjs` with the prerequisites below. No public peers are contacted by these tests.

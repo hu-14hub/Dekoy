@@ -44,8 +44,13 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
   const choice=await selectRelease(engine,{...result,releases},{...selectionOptions,signal})
   excluded.add(choice.release.infoHash)
   stage('Buffering')
-  const stream=await openStream(choice,{signal,durationSeconds})
-  return {...stream,group:choice.release.group,resolution:choice.media.resolution}
+  const group=choice.release.group?.replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim().slice(0,48)
+  const resolution=choice.media.resolution
+  const stream=await openStream(choice,{signal,durationSeconds,onBuffer(stats,target){
+   const {peers,bytesPerSecond,buffered,downloaded,length}=stats
+   stage('Buffering',{group,resolution,peers,bytesPerSecond,buffered,target,downloaded,length})
+  }})
+  return {...stream,group,resolution}
  }catch(error){
   await engine.close()
   throw error
@@ -68,8 +73,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
  async function attemptTorrent(job){
   const {signal}=job.controller
   const before=job.excluded.size
-  const stage=phase=>{
-   if(!signal.aborted)state={state:'loading',phase,attempt:job.attempt}
+  const stage=(phase,transfer)=>{
+   if(!signal.aborted)state={state:'loading',phase,attempt:job.attempt,transfer}
   }
   job.attempt++
   stage('Finding best release')
@@ -132,7 +137,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
   const job=torrent
   processHandle=child
   heartbeat()
-  let errorText='',terminal=null
+  let errorText='',terminal=null,nextStats=0
   child.on('error',err=>failure(err.code==='ENOENT'?'Build Dekoy Player before opening a local video.':'Unable to start the native player.'))
   child.stdin.on('error',()=>{}) // close reports the final exit status, including broken pipes
   if(source){
@@ -155,6 +160,15 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
    job?.stream.heartbeat(update.duration)
    if(job){
     if(job.failed)return
+    // Older native builds reject unknown commands. Only send to opt-in players.
+    if(update.transferUI===1&&performance.now()>=nextStats&&job.stream.session.state==='downloading'&&
+       child.stdin.writable&&child.stdin.writableLength<1024){
+     nextStats=performance.now()+500
+     const {peers,bytesPerSecond,downloaded,length}=job.stream.stats()
+     const group=Array.from(job.stream.group||'').slice(0,18).join('')
+     const percent=Math.min(100,Math.floor(100*downloaded/Math.max(1,length)))
+     child.stdin.write('transfer '+peers+' '+Math.round(bytesPerSecond/1024)+' '+percent+' '+group+'\n')
+    }
     if(update.state==='loading'&&!job.started)return // keep the startup deadline
     if(active.has(update.state))job.started=true
     update.attempt=job.attempt
@@ -262,7 +276,12 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
   }
   // Keep the bearer URL and peer addresses inside Node.
   if(action==='state'&&torrent?.stream?.session.state==='downloading'){
-   const {downloaded,length,peers,bytesPerSecond,requests,buffered,target}=torrent.stream.stats()
+   const stats=torrent.stream.stats()
+   const {downloaded,length,peers,bytesPerSecond,requests}=stats
+   // Once the listener is open, the verified startup target has been met.
+   // HTTP range probes can reset the read cursor while MPV opens the file.
+   const {buffered,target}=torrent.started?stats:
+    {buffered:torrent.stream.initialTarget,target:torrent.stream.initialTarget}
    return reply(200,{...state,transfer:{group:torrent.stream.group,resolution:torrent.stream.resolution,downloaded,length,peers,bytesPerSecond,requests,buffered,target}})
   }
   reply(200,state)

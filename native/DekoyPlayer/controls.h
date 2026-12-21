@@ -13,6 +13,9 @@ struct Choice {
 };
 struct Snapshot {
     EpisodeCues::Prompt prompt;
+    Bridge::Transfer transfer;
+    int height=0;
+    double cache=-1;
 #ifdef DEKOY_UI_TEST
     std::string text,style,font;
     double size=0;
@@ -165,7 +168,7 @@ public:
         return !work.empty();
     }
 
-    void publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next) {
+    void publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next,const Bridge::Transfer& transfer) {
         auto number = [&](const char* key, double fallback) {
             double v{};
             return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v) >= 0 && std::isfinite(v) ? v : fallback;
@@ -174,6 +177,11 @@ public:
             int v{};
             return mpv_get_property(mpv,key,MPV_FORMAT_FLAG,&v) >= 0 && v != 0;
         };
+        client.transfer=transfer;
+        if (transfer.peers>=0) {
+            client.cache=number("demuxer-cache-duration",-1);
+            client.height=int(std::clamp(number("height",0),0.,65536.));
+        }
         client.time = time;
         client.duration = flag("seekable") ? number("duration",0) : 0;
         client.paused = flag("pause");

@@ -28,14 +28,18 @@ void drive(HWND hwnd) {
     switch (step) {
     case 0:
         if (s.duration<29 || s.time<.4 || s.audio.size()!=2 || s.subs.size()!=2 || !s.subs[1].selected) return;
+        if (s.transfer.peers!=3 || s.transfer.kib!=768 || s.transfer.percent!=42 ||
+            s.transfer.group!="Test group" || s.height<=0) return;
+        key('D');
         click(480,492);
         break;
     case 1:
-        if (!s.paused || std::string_view(s.prompt.kind)!="intro") return;
+        if (!overlay.statistics || !s.paused || std::string_view(s.prompt.kind)!="intro") return;
+        click(880,42);
         click(852,359);
         break;
     case 2:
-        if (std::abs(s.time-5)>.2 || s.prompt.target) return;
+        if (overlay.statistics || std::abs(s.time-5)>.2 || s.prompt.target) return;
         overlay.mailbox.enqueue("time-pos","25.5");
         break;
     case 3:
@@ -231,6 +235,7 @@ int wmain(int argc,wchar_t** argv) {
     window.overlay.window=hwnd;
     window.overlay.title=L"Dekoy Player";
     window.bridge.muted=true;
+    window.bridge.control(nullptr,hwnd,"transfer 3 768 42 Test group");
     window.bridge.navigation=2;
     window.bridge.cues.countdownEnabled=true;
     double resume=0;

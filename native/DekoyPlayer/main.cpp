@@ -292,7 +292,7 @@ struct Client {
                     if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) >= 0) {
                         position = t;
                         if (!test) {
-                            mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2);
+                            mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer);
                             auto current=mailbox.snapshot();
                             if (bridge.enabled) bridge.publish(mpv,position,current.prompt);
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);

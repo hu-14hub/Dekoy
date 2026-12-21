@@ -115,6 +115,7 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  assert.equal((await post('torrent',value)).state,'loading')
  await post('torrent',value,409)
  const first=await until(s=>s.state==='playing'&&s.position>=0.6)
+ assert.equal(first.transferUI,1)
  const initial=first.transfer
  assert(!JSON.stringify(first).includes('127.0.0.1'))
  if(desktop){

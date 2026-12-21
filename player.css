@@ -28,3 +28,21 @@
 [data-watch]:not([style*="--played"]) .watch-line,.watch-state:empty{display:none}
 .watch-state{position:absolute;top:calc(var(--inset) + 34px);font-size:12px;color:white;background:#111b;padding:4px 9px;border-radius:7px}
 .episode-list li [data-watch] .watch-line{bottom:3%}
+
+/* Keep the current episode artwork and title in view during smart startup. */
+.stream-starting .ep-art:after{background:linear-gradient(90deg,#030407ec,transparent 95%),linear-gradient(0deg,#08090c 2%,#08090c88 55%,#08090c22)}
+.stream-starting .ep-heading,.stream-starting ol,.stream-starting footer{opacity:.32;transition:opacity .32s ease}
+.stream-starting .ep-copy p,.stream-starting .auto-next{display:none}
+.stream-starting .episode-playback{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:15px 22px;width:min(100%,540px);margin-top:28px;animation:fade .32s ease}
+.stream-starting .episode-playback [role=status]{grid-column:1;grid-row:1;color:#fff;font-size:clamp(17px,1.25vw,22px);font-weight:600;letter-spacing:-.02em}
+.stream-starting .source-stop{grid-column:2;grid-row:1;background:#ffffff21;backdrop-filter:blur(24px);font-weight:600}
+.stream-starting .source-stop:hover{background:#ffffff36}
+.stream-meter{grid-column:1/-1;color:#e1e2e7;font-size:14px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;min-height:42px}
+.stream-track{height:5px;border-radius:8px;background:#ffffff30;overflow:hidden;margin-bottom:12px}
+.stream-track div{height:100%;background:white;border-radius:inherit;transition:width .15s linear}
+.stream-track:not([aria-valuenow]) div{width:34%;background:linear-gradient(90deg,transparent,#fff,transparent);animation:stream-wait 1.5s ease-in-out infinite}
+@keyframes stream-wait{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+@media(prefers-reduced-motion:reduce){
+ .stream-starting .episode-playback,.stream-track:not([aria-valuenow]) div{animation:none}
+ .stream-track div{transition:none}
+}

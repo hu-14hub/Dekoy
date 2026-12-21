@@ -252,10 +252,15 @@ const LocalPlayer=(()=>{
    <label class="auto-next"><input type="checkbox"> Autoplay next</label>
    <button class="source-stop" hidden>Stop</button>
    <button class="source-refresh" hidden>Refresh sources</button>
-   <span role="status"></span>`
+   <span role="status"></span>
+   <div class="stream-meter" hidden>
+    <div class="stream-track" role="progressbar" aria-label="Startup buffer"><div></div></div>
+    <span></span>
+   </div>`
   root.querySelector('.ep-copy').append(row)
   const play=row.querySelector('[data-play]'),stopButton=row.querySelector('.source-stop')
   const select=row.querySelector('select'),status=row.querySelector('[role=status]')
+  const meter=row.querySelector('.stream-meter'),track=meter.firstElementChild
   const refresh=row.querySelector('.source-refresh')
   const restart=row.querySelector('.restart'),previous=row.querySelector('.previous'),next=row.querySelector('.next')
   const skip=row.querySelector('.skip'),countdown=row.querySelector('.countdown')
@@ -298,6 +303,22 @@ const LocalPlayer=(()=>{
    if(!root.isConnected)return
    const s=current.state,busy=running(s),same=nowPlaying?.aniId===aniId&&nowPlaying?.episode===target.episode
    const controlling=same&&active(s)
+   const preparing=same&&nowPlaying?.torrent&&(s==='loading'||s==='stopping')
+   root.classList.toggle('stream-starting',Boolean(preparing))
+   meter.hidden=!preparing
+   stopButton.textContent=preparing?'Cancel':'Stop'
+   if(preparing){
+    const t=current.transfer
+    const percent=t?.target>0?Math.min(100,Math.floor(t.buffered/t.target*100)):null
+    if(percent===null)track.removeAttribute('aria-valuenow')
+    else track.setAttribute('aria-valuenow',percent)
+    track.firstElementChild.style.width=percent===null?'':percent+'%'
+    meter.lastElementChild.textContent=t?[
+     t.group,t.resolution&&t.resolution+'p',t.peers+(t.peers===1?' peer':' peers'),
+     t.bytesPerSecond>=1048576?(t.bytesPerSecond/1048576).toFixed(1)+' MiB/s':Math.round(t.bytesPerSecond/1024)+' KiB/s',
+     percent!==null?percent+'% buffered':''
+    ].filter(Boolean).join('  ·  '):''
+   }
    skip.hidden=!controlling||!current.skip
    skip.textContent=current.skip==='intro'?'Skip Intro':'Skip Outro'
    countdown.hidden=!controlling||!current.countdown||!autoplay||nowPlaying.cancelNext
@@ -323,7 +344,8 @@ const LocalPlayer=(()=>{
     const t=current.transfer
     status.title=t?[t.group,t.resolution&&t.resolution+'p',t.peers+' peers',Math.round(t.bytesPerSecond/1024)+' KiB/s',
      t.target&&Math.min(100,Math.floor(t.buffered/t.target*100))+'% buffered'].filter(Boolean).join(' · '):''
-    status.textContent=title+' · '+(active(s)?(nowPlaying?.torrent?(s==='playing'?'Playing · ':'Paused · '):'')+clock(current.position):s==='opening'?'Choose a file':s==='stopping'?'Stopping…':phase)
+    const message=preparing?(s==='stopping'?'Stopping…':phase):title+' · '+(active(s)?(nowPlaying?.torrent?(s==='playing'?'Playing · ':'Paused · '):'')+clock(current.position):s==='opening'?'Choose a file':s==='stopping'?'Stopping…':phase)
+    if(status.textContent!==message)status.textContent=message
    }else{
     status.title=''
     status.setAttribute('aria-live','polite')
