@@ -116,6 +116,7 @@ Section "Uninstall"
   RMDir "$INSTDIR\runtime"
   RMDir "$INSTDIR\art"
   RMDir "$INSTDIR\logos"
+  RMDir "$INSTDIR\streaming"
   RMDir "$INSTDIR\anilist"
   RMDir "$INSTDIR"
 SectionEnd

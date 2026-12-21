@@ -8,6 +8,18 @@ Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build 
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
 
+## TsukiHime release discovery (Phase 15.1)
+
+The Node service provides an explicit metadata lookup through the existing session-checked POST /player interface. Send JSON {"v":1,"action":"releases","value":{"aniId":21,"episode":892}} with the same origin and X-Dekoy-Session UUID as other player actions. The UI does not request releases automatically. No API key or additional dependency is required.
+
+The [TsukiHime API](https://tsukihime.org/api-docs) maps the AniList ID to an internal anime ID. The provider queries the exact displayed episode number, including zero and absolute arc numbers. It validates the anime and episode identity on each page. The default limit is five pages of 100 rows. The response reports the provider total, scanned rows, truncation flag and deduplicated release metadata. A missing mapping returns 404. An empty episode returns 200 with an empty list.
+
+Discovery excludes failed records, adult entries, clear mini-anime mismatches and rows without valid 40-character info hashes. A processing state such as skipped describes indexing, not file availability. Neither a completed status nor a name proves the episode is playable. The Node-only files method returns file metadata by release ID after matching the hash. No links, attachments or NZBs are followed. Hashes stay on the service side. This stage does not contact torrent peers or change existing source selection.
+
+The client spaces request starts by 450 ms, shares concurrent lookups and caches validated responses in memory using HTTP freshness, capped at five minutes, 128 entries and 8 MiB of response payloads. It retries transient failures once, limits each attempt to eight seconds and applies a 25-second discovery deadline. HTTP 429 triggers a shared Retry-After cooldown (60 seconds by default). Disconnecting cancels unshared work.
+
+Run node tests/tsukihime.cjs for offline checks or add --live for public API and loopback integration tests. Live counts vary with provider indexing.
+
 ## Browser mode
 
 Open `index.html` directly in a current browser or serve this directory as a static site. No build, account, API key, OAuth token or client secret is needed. Public metadata comes from the [AniList GraphQL API](https://docs.anilist.co/). Allow HTTPS connections to graphql.anilist.co and images from AniList CDNs.

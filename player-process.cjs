@@ -2,6 +2,7 @@ const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 const path=require('node:path')
 
+const {createDiscovery}=require('./streaming/release-discovery.cjs')
 const {createResolver,episodeKey}=require('./media-sources.cjs')
 const binary=path.join(__dirname,'native','DekoyPlayer','build','bin','DekoyPlayer.exe')
 const active=new Set(['playing','paused'])
@@ -29,7 +30,7 @@ function control(action,value,state){
 function launchPlayer(resolved){
  return spawn(binary,[resolved?'--bridge-source':'--bridge'],{windowsHide:false,stdio:['pipe','pipe','pipe']})
 }
-function createPlayer(launch=launchPlayer,resolve=createResolver()){
+function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=createDiscovery()){
  let processHandle=null,owner=null,state={state:'idle'},expiry,deadline,watchdog
  function failure(message){
   state={state:'error',message}
@@ -110,6 +111,21 @@ function createPlayer(launch=launchPlayer,resolve=createResolver()){
    return reply(400,{message:'Unsupported player request.'})
   const {action,value}=request
   if(['open','stop','state'].includes(action)&&value!==undefined)return reply(400,{message:'Unexpected argument.'})
+  if(action==='releases'){
+   if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
+   const controller=new AbortController()
+   res.once('close',()=>controller.abort())
+   try{
+    const result=await discovery.discover(value,{signal:controller.signal})
+    // Release metadata is not a playback source. Keep hashes on the Node side.
+    return reply(200,{...result,releases:result.releases.map(({infoHash,...metadata})=>metadata)})
+   }catch(error){
+    if(res.destroyed)return
+    if(error.retryAt)res.setHeader('Retry-After',Math.max(1,Math.ceil((error.retryAt-Date.now())/1000)))
+    const code=error.name==='TimeoutError'?504:[404,429,503,504].includes(error.status)?error.status:502
+    return reply(code,{message:code===404?'No TsukiHime mapping.':'Release discovery unavailable.'})
+   }
+  }
   if(action==='sources'||action==='play'||action==='prepare'){
    if(!episodeKey(value,action!=='sources'))return reply(400,{message:'Invalid episode request.'})
    let result
