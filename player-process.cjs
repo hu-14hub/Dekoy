@@ -31,15 +31,21 @@ function launchPlayer(resolved){
  return spawn(binary,[resolved?'--bridge-source':'--bridge'],{windowsHide:false,stdio:['pipe','pipe','pipe']})
 }
 // Load the P2P dependencies only on an explicit torrent request.
-async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOptions,durationSeconds}={}){
+async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOptions,durationSeconds,excluded=new Set(),stage=()=>{}}={}){
  const [{createTorrentEngine},{selectRelease},{openStream}]=await Promise.all([
   import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
  ])
- const releases=await discovery.discover(value,{signal})
+ const result=await discovery.discover(value,{signal})
+ const releases=result.releases.filter(r=>!excluded.has(r.infoHash))
+ if(!releases.length)throw Error('No remaining releases')
+ stage('Connecting to peers')
  const engine=createTorrentEngine(engineOptions)
  try{
-  const choice=await selectRelease(engine,releases,{...selectionOptions,signal})
-  return await openStream(choice,{signal,durationSeconds})
+  const choice=await selectRelease(engine,{...result,releases},{...selectionOptions,signal})
+  excluded.add(choice.release.infoHash)
+  stage('Buffering')
+  const stream=await openStream(choice,{signal,durationSeconds})
+  return {...stream,group:choice.release.group,resolution:choice.media.resolution}
  }catch(error){
   await engine.close()
   throw error
@@ -53,30 +59,50 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
   if(job.stream)await job.stream.close()
   if(torrent===job)torrent=null
  }
- async function startTorrent(token,value){
-  const job=torrent={controller:new AbortController()}
+ function startTorrent(token,value,prepare){
+  const job=torrent={controller:new AbortController(),excluded:new Set(),attempt:0,token,value,prepare}
   owner=token
-  state={state:'loading'}
   heartbeat()
+  attemptTorrent(job)
+ }
+ async function attemptTorrent(job){
+  const {signal}=job.controller
+  const before=job.excluded.size
+  const stage=phase=>{
+   if(!signal.aborted)state={state:'loading',phase,attempt:job.attempt}
+  }
+  job.attempt++
+  stage('Finding best release')
   try{
-   const stream=job.stream=await prepareStream(discovery,value,job.controller.signal)
-   job.controller.signal.throwIfAborted()
+   const stream=job.stream=await prepareStream(discovery,job.value,signal,{excluded:job.excluded,stage})
+   signal.throwIfAborted()
    stream.session.done.then(()=>{
-    if(torrent===job&&!job.controller.signal.aborted&&processHandle&&state.state!=='stopping')
-     failure('Torrent transfer stopped.')
+    if(torrent===job&&job.stream===stream&&!signal.aborted&&processHandle&&state.state!=='stopping'){
+     job.failed=true
+     processHandle.kill()
+    }
    })
-   start(token,stream.url)
+   start(job.token,stream.url,job.prepare)
    if(processHandle)return
-  }catch{
-   state=job.controller.signal.aborted?{state:'stopped'}:
-    {state:'error',message:'Cannot prepare this torrent. Check release availability and the streaming installation.'}
+   job.message=state.message
+  }catch(error){
+   if(!signal.aborted&&job.excluded.size>before&&job.attempt<3)return attemptTorrent(job)
+   if(!signal.aborted)job.message=error.status===429?'Release discovery is rate limited. Try again later.':
+    error.status===404?'No TsukiHime mapping for this title.':
+    error.code==='ERR_MODULE_NOT_FOUND'?'Streaming dependencies are missing.':
+    error.status?'Release discovery unavailable. Try again later.':
+    'No playable release found. Retry or choose another source.'
   }
   clearTimeout(expiry)
   await releaseTorrent(job)
+  state=job.message?{state:'error',message:job.message}:{state:'stopped'}
  }
  let processHandle=null,owner=null,state={state:'idle'},expiry,deadline,watchdog
  function failure(message){
-  state={state:'error',message}
+  if(torrent&&processHandle){
+   torrent.failed=true
+   state={state:'loading',phase:'Buffering',attempt:torrent.attempt}
+  }else state={state:'error',message}
   processHandle?.kill()
  }
  function stop(){
@@ -100,7 +126,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
  }
  function start(token,source,prepare=false){
   owner=token
-  state={state:source?'loading':'opening'}
+  state=torrent?{state:'loading',phase:'Buffering',attempt:torrent.attempt}:{state:source?'loading':'opening'}
   let child
   try{child=launch(Boolean(source))}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
   const job=torrent
@@ -127,6 +153,13 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
    if(!validState(update))return failure('Unexpected player response. Rebuild Dekoy Player.')
    if(update.state!=='loading'&&!active.has(update.state)){terminal=update.state;return}
    job?.stream.heartbeat(update.duration)
+   if(job){
+    if(job.failed)return
+    if(update.state==='loading'&&!job.started)return // keep the startup deadline
+    if(active.has(update.state))job.started=true
+    update.attempt=job.attempt
+    if(update.state==='loading')update.phase='Buffering'
+   }
    state=update
    clearTimeout(watchdog)
    watchdog=setTimeout(()=>failure('Player stopped responding.'),15000)
@@ -135,7 +168,22 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
    clearTimeout(watchdog)
    clearTimeout(deadline)
    clearTimeout(expiry)
-   if(job)await releaseTorrent(job)
+   if(job){
+    processHandle=null
+    const stream=job.stream
+    job.stream=null
+    // A dropped HTTP connection can look like EOF to MPV before session.done resolves.
+    const interrupted=stream.session.state!=='downloading'&&terminal==='ended'
+    await stream.close()
+    const failed=job.failed||interrupted||code!==0||!terminal
+    if(failed&&state.state!=='stopping'&&job.attempt<3&&job.excluded.size){
+     job.started=job.failed=false
+     heartbeat()
+     return attemptTorrent(job)
+    }
+    await releaseTorrent(job)
+    if(failed&&state.state!=='stopping')state={state:'error',message:'Playback failed. Retry or choose another source.'}
+   }
    processHandle=null
    if(state.state==='error')return
    if(state.state==='stopping')state={state:'stopped'}
@@ -179,10 +227,10 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
     return reply(code,{message:code===404?'No TsukiHime mapping.':'Release discovery unavailable.'})
    }
   }
-  if(action==='torrent'){
+  if(action==='torrent'||action==='torrent-prepare'){
    if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
    if(processHandle||torrent)return reply(409,{message:'Player is busy.'})
-   startTorrent(token,value)
+   startTorrent(token,value,action==='torrent-prepare')
    return reply(200,state)
   }
   if(action==='sources'||action==='play'||action==='prepare'){
@@ -213,9 +261,9 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
    }
   }
   // Keep the bearer URL and peer addresses inside Node.
-  if(action==='state'&&torrent?.stream){
+  if(action==='state'&&torrent?.stream?.session.state==='downloading'){
    const {downloaded,length,peers,bytesPerSecond,requests,buffered,target}=torrent.stream.stats()
-   return reply(200,{...state,transfer:{downloaded,length,peers,bytesPerSecond,requests,buffered,target}})
+   return reply(200,{...state,transfer:{group:torrent.stream.group,resolution:torrent.stream.resolution,downloaded,length,peers,bytesPerSecond,requests,buffered,target}})
   }
   reply(200,state)
  }

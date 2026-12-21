@@ -1,9 +1,11 @@
+param([switch]$Production)
 # Restore the isolated WebTorrent dependency tree without running npm lifecycle scripts.
 $ErrorActionPreference='Stop'
 if ((node -p "process.platform+'-'+process.arch") -ne 'win32-x64') { throw 'Requires Windows x64 Node.js' }
 $archive=Join-Path $PSScriptRoot 'node_modules/node-datachannel/native.tar.gz'
 $binary=Join-Path $PSScriptRoot 'node_modules/node-datachannel/build/Release/node_datachannel.node'
-npm.cmd ci --prefix "$PSScriptRoot" --ignore-scripts --include=optional --no-fund
+$options=if ($Production) { @('--omit=dev','--no-bin-links') } else { @() }
+npm.cmd ci @options --prefix "$PSScriptRoot" --ignore-scripts --include=optional --no-fund
 if ($LASTEXITCODE) { throw 'Cannot restore pinned WebTorrent dependencies' }
 $url='https://github.com/murat-dogan/node-datachannel/releases/download/v0.32.3/node-datachannel-v0.32.3-napi-v8-win32-x64.tar.gz'
 curl.exe -fsSL --retry 3 -o $archive $url

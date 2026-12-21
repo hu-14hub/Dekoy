@@ -34,19 +34,37 @@ Copy-Item "$cache/$node/node.exe","$cache/$node/LICENSE" "$app/runtime" -Force
 $files=git -C $root ls-files
 if ($LASTEXITCODE) { throw 'Build from a Git checkout' }
 $files=@($files | Where-Object { $_ -cmatch '^(index\.html|OFL\.txt|[\w-]+\.(c?js|css)|anilist/[\w-]+\.js|(art|logos)/[\w.-]+\.(jpg|svg|png|webp|md))$' })
-$files+='streaming/tsukihime-client.cjs','streaming/release-discovery.cjs'
+$files+=@(git -C $root ls-files 'streaming/*.cjs' 'streaming/*.mjs' 'streaming/package*.json')
 foreach ($file in $files) {
     New-Item -Type Directory -Force (Split-Path "$app/$file") | Out-Null
     Copy-Item -LiteralPath "$root/$file" -Destination "$app/$file" -Force
 }
+# Restore only the locked runtime tree in the staging area, never the developer's node_modules.
+Copy-Item "$root/streaming/dependencies.ps1" "$app/streaming" -Force
+& "$app/streaming/dependencies.ps1" -Production
+$modules=(Resolve-Path "$app/streaming/node_modules").Path
+$dependencies=Get-ChildItem -LiteralPath $modules -Recurse -Force -File |
+    Where-Object { $_.Name -ne 'native.tar.gz' } |
+    ForEach-Object { 'streaming\node_modules'+$_.FullName.Substring($modules.Length) }
+$files+=$dependencies
 $files+='DEKOY.exe','WebView2Loader.dll','WebView2Loader.LICENSE.txt','libmpv-2.dll','LICENSE.LGPL','runtime/node.exe','runtime/LICENSE'
 $files=$files | ForEach-Object { $_.Replace('/','\') }
 $files | ForEach-Object {
+    if ($_ -match '["$]' -or $_ -match '[^\x20-\x7e]') { throw "Unsupported installer path $_" }
     $dir=Split-Path $_
     'SetOutPath "$INSTDIR\'+$dir+'"'
     'File "${CACHE}\app\'+$_+'"'
 } | Set-Content -Encoding ascii "$cache/install.nsh"
 $files | ForEach-Object { 'Delete "$INSTDIR\'+$_+'"' } | Set-Content -Encoding ascii "$cache/remove.nsh"
+$dependencies | ForEach-Object {
+    $dir=Split-Path $_
+    while ($dir -and $dir -ne 'streaming') {
+        $dir
+        $dir=Split-Path $dir
+    }
+} | Sort-Object -Descending -Unique | ForEach-Object {
+    'RMDir "$INSTDIR\'+$_+'"'
+} | Add-Content -Encoding ascii "$cache/remove.nsh"
 $target="$dist/DEKOY-$Version-windows-x64-setup.exe"
 & "$cache/nsis-3.11/makensis.exe" /V2 "/DCACHE=$cache" "/DVERSION=$Version" "/DTARGET=$target" "$PSScriptRoot/setup.nsi"
 if ($LASTEXITCODE) { throw 'Installer build failed' }

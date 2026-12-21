@@ -8,6 +8,14 @@ Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build 
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
 
+## One-click episode playback (Phase 15.5)
+
+In the desktop app, activate an episode card with a click, Enter or Space to start Smart stream. Opening the episode list and using arrow keys or range controls only previews the episode. Use the source menu and Play button for local files and configured streams. P2P exposes your IP to peers and can upload pieces. Only stream content you have permission to share.
+
+The player bridge accepts an episode identity via torrent or torrent-prepare (paused for resume). It reports Finding best release, Connecting to peers, Buffering and Playing. Hover over the playback status for available release and transfer statistics. Stop cancels discovery or playback. Closing the dialog during initial loading cancels preparation. A rejected file, failed buffer or interrupted session can trigger up to two replacements. Each attempt excludes previously selected hashes and uses the same session owner. Discovery errors and exhausted candidates return control to the source menu. Navigation and autoplay keep the current playback mode.
+
+For a source checkout, restore streaming dependencies as described below. Installer builds also require npm, Windows x64 Node.js, curl and tar. Run node --test tests/one-click.mjs with playwright-core, Edge, the native test player and FFmpeg installed. It uses controlled TsukiHime replies, a deliberately broken MP4 and a generated video on a private TCP swarm. Run node tests/tsukihime.cjs --live separately for production API validation.
+
 ## TsukiHime release discovery (Phase 15.1)
 
 The Node service provides an explicit metadata lookup through the existing session-checked POST /player interface. Send JSON {"v":1,"action":"releases","value":{"aniId":21,"episode":892}} with the same origin and X-Dekoy-Session UUID as other player actions. The UI does not request releases automatically. No API key or additional dependency is required.
@@ -22,7 +30,7 @@ Run node tests/tsukihime.cjs for offline checks or add --live for public API and
 
 ## WebTorrent engine (Phase 15.2)
 
-The Node-only engine in streaming/torrent-engine.mjs is independent of browsing and playback. Only an explicit torrent action starts peer discovery. The current Windows installer does not ship the engine. Run these commands from the checkout with Windows x64 Node.js 22 or newer, npm, curl and tar.
+The Node-only engine in streaming/torrent-engine.mjs is independent of browsing and playback. Only an explicit torrent action starts peer discovery. Installer builds from Phase 15.5 include the streaming runtime. Run these commands from the checkout with Windows x64 Node.js 22 or newer, npm, curl and tar.
 
 ~~~powershell
 .\streaming\dependencies.ps1
@@ -76,13 +84,13 @@ Run node --test --test-timeout=60000 tests/release-selector.mjs after the engine
 
 ## Progressive MPV playback (Phase 15.4)
 
-With streaming dependencies installed in the source checkout, send the existing authenticated local player request with action "torrent" and value {"aniId":21,"episode":892}. This is an explicit P2P operation for releases you are authorized to share. It can disclose your IP and upload pieces. The action accepts only the episode identity. The episode UI does not call it yet. The existing installer does not include WebTorrent.
+With streaming dependencies installed in the source checkout, send the existing authenticated local player request with action "torrent" and value {"aniId":21,"episode":892}. This is an explicit P2P operation for releases you are authorized to share. It can disclose your IP and upload pieces. The action accepts only the episode identity.
 
 Node starts discovery and live selection asynchronously. Poll state with the owning session token. During transfer the response includes a transfer object reporting bytes downloaded, file length, connected peers, bytes per second, HTTP request count, contiguous bytes available at the HTTP cursor and the current buffering target. These are transport metrics, not MPV's decoded frame cache. The standard pause, seek and stop commands remain available. Stop can also cancel preparation.
 
 The selected file has a temporary 127.0.0.1 listener on a random port and a private 256-bit token path. Only the native player receives the URL. GET and HEAD support one inclusive byte range, including suffix and open-ended requests. Invalid and multipart ranges return 416. A seek replaces the previous reader and marks the requested pieces critical. Downloading the selected file continues in the background.
 
-Startup waits up to 20 seconds for contiguous verified data. The target uses 1–4 seconds based on observed throughput and average bitrate, initially assuming 512 KiB/s when duration is unknown. It is capped at 4 MiB or one eighth of the file. Seeks and recovery after a data gap use a smaller target capped at 256 KiB. MPV supplies the duration after opening. End of playback closes the listener, sockets and torrent session. A failed transfer ends this session without switching releases.
+Startup waits up to 20 seconds for contiguous verified data. The target uses 1–4 seconds based on observed throughput and average bitrate, initially assuming 512 KiB/s when duration is unknown. It is capped at 4 MiB or one eighth of the file. Seeks and recovery after a data gap use a smaller target capped at 256 KiB. MPV supplies the duration after opening. End of playback closes the listener, sockets and torrent session.
 
 Run from the project root after building the native player and shell and restoring the dependencies above. Close any running desktop instance before the embedded test.
 

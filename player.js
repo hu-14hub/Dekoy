@@ -36,6 +36,7 @@ const LocalPlayer=(()=>{
   const mask=await Promise.all([-1,1].map(async direction=>{
    const n=ep.numbers[ep.index+direction]
    if(n===undefined)return 0
+   if(ep.torrent)return direction<0?1:2
    try{return (await sources(ep.aniId,n)).length?(direction<0?1:2):0}
    catch{return 0}
   }))
@@ -89,6 +90,7 @@ const LocalPlayer=(()=>{
    label:'Episode '+episode,title:catalog[ep.i].name+' · Episode '+episode,settings:lastSettings}
   transition=next
   selectPlaying?.(next)
+  if(ep.torrent)return send('torrent',{aniId:next.aniId,episode},next)
   try{
    const list=await sources(next.aniId,episode)
    if(transition!==next)return
@@ -147,17 +149,18 @@ const LocalPlayer=(()=>{
    body:JSON.stringify({v:1,action,value}),keepalive,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(4500)]):AbortSignal.timeout(4500)})
  }
  function send(action,value,episode){
-  if(action==='open'||action==='play'){
+  if(action==='open'||action==='play'||action==='torrent'){
    if(running(current.state))return
    transition=null
    follow=0
-   if(action==='play'&&(episode.settings||(!episode.restart&&WatchHistory.entry(episode.i,episode.episode)?.position))){
+   if(episode)episode.torrent=action==='torrent'
+   if(action!=='open'&&(episode.settings||(!episode.restart&&WatchHistory.entry(episode.i,episode.episode)?.position))){
     episode.prepared=true
-    action='prepare'
+    action=episode.torrent?'torrent-prepare':'prepare'
    }
    nowPlaying=episode
    token=crypto.randomUUID()
-   current={state:action==='open'?'opening':'loading'}
+   current={state:action==='open'?'opening':'loading',phase:episode?.torrent?'Finding best release':undefined}
    paint()
   }
   const session=token
@@ -170,12 +173,20 @@ const LocalPlayer=(()=>{
     const data=await response.json()
     if(session!==token)return
     // Optional timing updates can race EOF or a duration change. Keep polling the owner.
-    if(!response.ok&&['timing','cancel-next','countdown'].includes(action)){
+    if(!response.ok&&(['timing','cancel-next','countdown'].includes(action)||(nowPlaying?.torrent&&response.status===409&&!['torrent','torrent-prepare'].includes(action)))){
      timer=setTimeout(()=>send('state'),250)
      return
     }
     if(!response.ok)throw new Error(data.message||'Playback request failed.')
     if(active(current.state)&&!active(data.state)&&data.state!=='ended')checkpoint()
+    if(nowPlaying?.torrent&&data.attempt&&data.attempt!==nowPlaying.attempt){
+     if(nowPlaying.ready){
+      nowPlaying.ready=nowPlaying.detecting=nowPlaying.restart=false
+      nowPlaying.settings=lastSettings
+      nowPlaying.seeking=0
+     }
+     nowPlaying.attempt=data.attempt
+    }
     current=data
     sync()
    }catch(error){
@@ -277,6 +288,7 @@ const LocalPlayer=(()=>{
   dialog.addEventListener('close',function cleanup(){
    // A queued close from the previous title can arrive after this dialog reopens.
    if(dialog.open&&root.isConnected)return
+   if(renderEpisode===draw&&nowPlaying?.torrent&&current.state==='loading')stop()
    dialog.removeEventListener('close',cleanup)
    clearTimeout(delay)
    lookup?.abort()
@@ -306,9 +318,14 @@ const LocalPlayer=(()=>{
     at?'Resume '+target.label+' · '+clock(at):'Play '+target.label
    if(busy){
     const title=nowPlaying?.title||'Local video'
-    status.setAttribute('aria-live','off')
-    status.textContent=title+' · '+(active(s)?clock(current.position):s==='opening'?'Choose a file':s==='stopping'?'Stopping…':'Loading…')
+    status.setAttribute('aria-live',active(s)?'off':'polite')
+    const phase=(current.attempt>1?'Trying another release · ':'')+(current.phase||'Loading')+'…'
+    const t=current.transfer
+    status.title=t?[t.group,t.resolution&&t.resolution+'p',t.peers+' peers',Math.round(t.bytesPerSecond/1024)+' KiB/s',
+     t.target&&Math.min(100,Math.floor(t.buffered/t.target*100))+'% buffered'].filter(Boolean).join(' · '):''
+    status.textContent=title+' · '+(active(s)?(nowPlaying?.torrent?(s==='playing'?'Playing · ':'Paused · '):'')+clock(current.position):s==='opening'?'Choose a file':s==='stopping'?'Stopping…':phase)
    }else{
+    status.title=''
     status.setAttribute('aria-live','polite')
     status.textContent=loading?'':(same&&current.message)||warning||''
    }
@@ -322,13 +339,15 @@ const LocalPlayer=(()=>{
   stopButton.onclick=()=>stop()
   restart.onclick=()=>begin(true)
   play.onclick=()=>begin(false)
-  function begin(restart){
+  find.stream=()=>begin(false,true)
+  function begin(restart,stream=false){
    if(transition)return
    if(active(current.state))return send('pause',current.state==='playing')
    const {i,arc,numbers}=context
    const episode={...target,i,arc,numbers,restart,index:numbers.indexOf(target.episode),
     sourceLabel:select.selectedOptions[0]?.text,title:root.querySelector('h2').getAttribute('aria-label')+' · '+target.label}
-   if(select.value==='picker')send('open',undefined,episode)
+   if(stream||select.value==='torrent')send('torrent',{aniId,episode:target.episode},episode)
+   else if(select.value==='picker')send('open',undefined,episode)
    else send('play',{aniId,episode:target.episode,source:select.value},episode)
   }
   return find
@@ -354,6 +373,7 @@ const LocalPlayer=(()=>{
      if(controller.signal.aborted)return
      warning='Source lookup unavailable. Check the Dekoy server.'
     }
+    select.add(new Option('Smart stream (P2P)','torrent'))
     select.add(new Option('Choose local file','picker'))
     loading=false
     draw()

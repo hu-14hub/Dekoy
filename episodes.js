@@ -104,7 +104,12 @@ async function showEpisodes(i,arc=false){
  if(select)select.onchange=()=>chooseEpisode(Number(select.value),true)
  buttons.forEach((btn,n)=>{
   if(WatchHistory.entry(i,episodeNumber(n)))WatchHistory.paint(i,episodeNumber(n))
-  btn.onclick=()=>chooseEpisode(n,true)
+  if(playback.stream)btn.title='Play with Smart stream (P2P). Peers can see your IP and receive pieces.'
+  btn.onclick=()=>{
+   if(LocalPlayer.busy())return
+   chooseEpisode(n,true)
+   playback.stream?.()
+  }
   const img=btn.querySelector('img')
   const ep=episodes[n]
   const candidates=[...new Set([ep.still?.replace('/original_untouched/','/medium_landscape/'),ep.still,ep.alternate].filter(Boolean))]
