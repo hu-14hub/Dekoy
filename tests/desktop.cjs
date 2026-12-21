@@ -56,6 +56,8 @@ async function test(){
  execFileSync(path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'),
  ['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24','-t','30','-c:v','libx264',
  '-preset','ultrafast',path.join(library,'21/892.mp4')],{windowsHide:true})
+ execFileSync(path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'),
+ ['-nostdin','-v','error','-i',path.join(library,'21/892.mp4'),'-c','copy',path.join(library,'21/893.mkv')],{windowsHide:true})
  await start()
  if(live){
   await p.waitForSelector('#discover .collection:nth-child(7),#discover .statusline')
@@ -84,10 +86,29 @@ async function test(){
  }
  // Exercise the native window while the WebView is active.
  const resize=action=>execFileSync('powershell.exe',['-NoProfile','-Command',`
+  $ErrorActionPreference="Stop"
   Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class Bounds {
+ [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr h,IntPtr after,string cls,string name);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int msg,int key,int flags);
+ [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect r);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int index);
+ [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
+ public struct Rect { public int x,y,w,height; }
+ public static void Check(IntPtr host,uint pid,int key) {
+  var video=FindWindowEx(host,IntPtr.Zero,"DekoyPlayer",null);
+  uint owner;
+  GetWindowThreadProcessId(video,out owner);
+  Rect a,b;
+  if(owner!=pid || !IsWindowVisible(video) || (GetWindowLong(video,-16)&0x40000000)==0 ||
+     !GetClientRect(host,out a) || !GetClientRect(video,out b) || a.w!=b.w || a.height!=b.height)
+   throw new Exception("Expected one embedded video surface covering the desktop client area");
+  if(!PostMessage(video,256,key,0)) throw new Exception("Key dispatch failed");
+ }
  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int how);
  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int ht,bool paint);
 }
@@ -95,6 +116,7 @@ public class Bounds {
   $window=(Get-Process -Id ${app.pid}).MainWindowHandle
   ${action}
  `],{windowsHide:true})
+ const key=(code,action='')=>resize((action?action+'; ':'')+'[Bounds]::Check($window,'+app.pid+','+code+')')
  const before=await p.evaluate(()=>innerWidth)
  resize('[Bounds]::ShowWindow($window,9); [Bounds]::MoveWindow($window,20,20,720,620,$true)')
  await p.waitForFunction(()=>innerWidth<=720)
@@ -130,12 +152,29 @@ public class Bounds {
  const play=p.locator('[data-play]')
  await play.filter({hasText:'Resume Episode 892'}).click()
  await p.locator('.episode-playback [role=status]').filter({hasText:/892 · 0:0[5-9]/}).waitFor()
- await play.click()
+ key(32,'[Bounds]::ShowWindow($window,9); [Bounds]::MoveWindow($window,20,20,790,540,$true)')
  await play.filter({hasText:/^Resume$/}).waitFor()
- await p.click('.source-stop')
+ key(122)
+ await delay(400)
+ key(27,'if([Bounds]::GetWindowLong($window,-16) -band 0xc00000){throw "Expected borderless fullscreen"}')
+ await delay(400)
+ key(78,'if(!([Bounds]::GetWindowLong($window,-16) -band 0xc00000)){throw "Expected restored frame"}')
+ const status=p.locator('.episode-playback [role=status]')
+ await status.filter({hasText:/893 · 0:0[1-9]/}).waitFor()
+ key(80)
+ await status.filter({hasText:/892 · 0:/}).waitFor()
+ key(27)
+ console.log('MP4 to MKV next episode and previous episode passed')
  await play.filter({hasText:'Resume Episode 892'}).waitFor()
+ await p.waitForFunction(()=>!document.hidden)
+ console.log('In-process MPV surface, native pause, resize, fullscreen and return passed')
  await p.evaluate(()=>{modal.close();return showEpisodes(8)})
+ await play.filter({hasText:'Choose local file'}).click()
+ await p.waitForFunction(()=>LocalPlayer.busy())
+ resize('$picker=[Bounds]::GetLastActivePopup($window); if(!$picker -or $picker -eq $window){throw "Missing owned picker"}; [Bounds]::PostMessage($picker,16,0,0)')
+ await p.waitForFunction(()=>!LocalPlayer.busy())
  await play.filter({hasText:'Choose local file'}).waitFor()
+ console.log('Owned local picker and cancellation passed')
  console.log('Desktop navigation, saved titles, library merge and native MPV resume/pause/stop passed')
  await close()
  await start()

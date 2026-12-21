@@ -1,6 +1,7 @@
 #pragma once
 #include <commdlg.h>
 #include <atomic>
+#include <cstdarg>
 #include "cues.h"
 #include <charconv>
 #include <string_view>
@@ -17,12 +18,30 @@ struct Bridge {
 
     // A source session begins with a length-prefixed UTF-8 record on the
     // inherited input pipe. Read exactly that record, leaving controls queued.
-    static std::string readSource() {
-        auto readAll = [](void* dst, DWORD size) {
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE output = nullptr;
+    void emit(const char* format, ...) {
+        char line[1024];
+        va_list args;
+        va_start(args,format);
+        int length=std::vsnprintf(line,sizeof(line),format,args);
+        va_end(args);
+        if (length<0 || length>=int(sizeof(line))) return;
+        if (output) {
+            DWORD written{};
+            WriteFile(output,line,length,&written,nullptr);
+        } else {
+            std::fputs(line,stdout);
+            std::fflush(stdout);
+        }
+    }
+
+    std::string readSource() {
+        auto readAll = [this](void* dst, DWORD size) {
             auto* p = static_cast<char*>(dst);
             while (size) {
                 DWORD n{};
-                if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), p, size, &n, nullptr) || !n)
+                if (!ReadFile(input, p, size, &n, nullptr) || !n)
                     throw std::runtime_error("Source connection closed");
                 p += n;
                 size -= n;
@@ -38,21 +57,25 @@ struct Bridge {
         return text;
     }
 
-    static bool available(DWORD& bytes) {
-        return PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), nullptr, 0, nullptr, &bytes, nullptr);
+    bool available(DWORD& bytes) {
+        return PeekNamedPipe(input, nullptr, 0, nullptr, &bytes, nullptr);
     }
 
     // Cancel the modal picker too if the parent closes its end of the pipe.
-    static UINT_PTR CALLBACK pickerHook(HWND dlg, UINT msg, WPARAM w, LPARAM) {
-        if (msg == WM_INITDIALOG) SetTimer(dlg, 1, 250, nullptr);
+    static UINT_PTR CALLBACK pickerHook(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
+        if (msg == WM_INITDIALOG) {
+            SetWindowLongPtrW(dlg,GWLP_USERDATA,reinterpret_cast<OPENFILENAMEW*>(l)->lCustData);
+            SetTimer(dlg, 1, 250, nullptr);
+        }
         if (msg == WM_TIMER && w == 1) {
             DWORD bytes{};
-            if (!available(bytes) || bytes) PostMessageW(GetParent(dlg), WM_CLOSE, 0, 0);
+            auto self=reinterpret_cast<Bridge*>(GetWindowLongPtrW(dlg,GWLP_USERDATA));
+            if (!self || !self->available(bytes) || bytes) PostMessageW(GetParent(dlg), WM_CLOSE, 0, 0);
         }
         return 0;
     }
 
-    static std::filesystem::path choose() {
+    std::filesystem::path choose(HWND owner) {
         wchar_t name[32768]{};
         OPENFILENAMEW picker{};
         picker.lStructSize = sizeof(picker);
@@ -62,6 +85,8 @@ struct Bridge {
         picker.nMaxFile = std::size(name);
         picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
                        OFN_EXPLORER | OFN_ENABLEHOOK | OFN_DONTADDTORECENT;
+        picker.hwndOwner = owner;
+        picker.lCustData = reinterpret_cast<LPARAM>(this);
         picker.lpfnHook = pickerHook;
         if (GetOpenFileNameW(&picker)) return name;
         if (CommDlgExtendedError()) throw std::runtime_error("Cannot open the Windows file picker");
@@ -114,7 +139,7 @@ struct Bridge {
         if (!available(count)) return false;
         if (!count) return true;
         char buffer[1024];
-        if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), buffer,
+        if (!ReadFile(input, buffer,
                       std::min<DWORD>(count, sizeof(buffer)), &count, nullptr) || !count) return false;
         pending.append(buffer, count);
         for (;;) {
@@ -142,11 +167,10 @@ struct Bridge {
             mpv_get_property(mpv, "volume", MPV_FORMAT_DOUBLE, &volume) < 0) return;
         paused = pause;
         muted = mute;
-        std::printf("{\"v\":1,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
+        emit("{\"v\":1,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
-        std::fflush(stdout);
     }
 };

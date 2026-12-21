@@ -2,7 +2,7 @@
 
 ## Windows desktop
 
-Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build from source, run `.\native\Desktop\build.ps1` in PowerShell. The C++20 Win32 shell hosts the existing interface in WebView2 and starts its own local Node service. Episode playback still opens the separate native MPV window.
+Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build from source, run `.\native\Desktop\build.ps1` in PowerShell. The C++20 Win32 shell hosts the existing interface in WebView2 and starts its own local Node service. DEKOY.exe renders MPV video and controls directly in its window. Press F11 for fullscreen or use the player’s back button to return to the library.
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
 
@@ -18,7 +18,7 @@ Search with `/`, move between cards or featured titles with the arrow keys, and 
 
 ## Windows local playback
 
-Build the [native player](native/DekoyPlayer/README.md) with PowerShell, then run Start Dekoy.cmd. In Profile select **Open local video** and choose a trusted MP4 or MKV. The player opens in a separate window. Return to Profile to pause, resume, seek, change volume, mute, toggle fullscreen or stop. Navigation inside Dekoy keeps playback active. Reloading or closing the owning tab ends its session. Local playback requires the Node launcher. Trailers remain independent of episode playback.
+In desktop mode, use the build above. For browser mode, build the [native player](native/DekoyPlayer/README.md) with PowerShell and run "Start Dekoy.cmd" --browser. In Profile select **Open local video** and choose a trusted MP4 or MKV. Desktop mode shows native controls over the video. In browser mode the player opens in a separate window. Return to Profile to pause, resume, seek, change volume, mute, toggle fullscreen or stop. Navigation inside Dekoy keeps playback active. Reloading or closing the owning tab ends its session. Local playback requires the Node launcher. Trailers remain independent of episode playback.
 
 ## Episode media sources
 

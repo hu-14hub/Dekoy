@@ -25,7 +25,10 @@ function createDekoyServer(player=require('./player-process.cjs').createPlayer()
 }
 module.exports={createDekoyServer}
 function run(){
- const server=createDekoyServer()
+ const embedded=desktop&&process.argv.includes('--embedded')
+ const server=createDekoyServer(embedded
+  ?require('./player-process.cjs').createPlayer(require('./desktop-player.cjs')())
+  :undefined)
  for(const signal of ['SIGINT','SIGTERM','SIGBREAK'])process.on(signal,()=>{
   server.close()
   server.closeAllConnections()

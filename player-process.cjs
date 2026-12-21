@@ -65,8 +65,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver()){
    child.stdin.write(Buffer.concat([length,bytes,Buffer.from(prepare?'pause 1\n':'')]))
    watchdog=setTimeout(()=>failure('Player did not start. Check the media source.'),20000)
   }
-  child.stderr.setEncoding('utf8')
-  child.stderr.on('data',data=>{errorText=(errorText+data).slice(-512)})
+  child.stderr?.setEncoding('utf8')
+  child.stderr?.on('data',data=>{errorText=(errorText+data).slice(-512)})
   const lines=createInterface({input:child.stdout,crlfDelay:Infinity})
   lines.on('line',line=>{
    if(state.state==='error'||state.state==='stopping')return

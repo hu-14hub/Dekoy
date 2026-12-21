@@ -16,6 +16,9 @@
 
 #include <thread>
 #include <vector>
+#ifdef DEKOY_EMBEDDED
+#include "../Desktop/playback.h"
+#endif
 
 namespace {
 
@@ -74,6 +77,7 @@ constexpr UINT clientDone = WM_APP + 2;
 constexpr UINT repaint = WM_APP + 3;
 
 struct Window {
+    HWND host = nullptr;
     ui::Overlay overlay;
     Bridge bridge;
     bool done = false;
@@ -121,6 +125,13 @@ struct Window {
     }
 
     void toggle(HWND hwnd) {
+#ifdef DEKOY_EMBEDDED
+        fullscreen = !fullscreen;
+        desktopFullscreen(host,fullscreen);
+        overlay.fullscreen = fullscreen;
+        bridge.fullscreen = fullscreen;
+        return;
+#endif
         if (!fullscreen) {
             placement.length = sizeof(placement);
             MONITORINFO info{};
@@ -360,11 +371,10 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     if (client.failure) std::rethrow_exception(client.failure);
     if (window.bridge.enabled) {
         if (window.overlay.destination)
-            std::printf("{\"v\":1,\"state\":\"%s\"}\n",window.overlay.destination);
+            window.bridge.emit("{\"v\":1,\"state\":\"%s\"}\n",window.overlay.destination);
         else if (client.eof && window.bridge.cues.canceled)
-            std::puts("{\"v\":1,\"state\":\"completed\"}");
-        else std::puts(client.eof ? "{\"v\":1,\"state\":\"ended\"}" : "{\"v\":1,\"state\":\"stopped\"}");
-        std::fflush(stdout);
+            window.bridge.emit("{\"v\":1,\"state\":\"completed\"}\n");
+        else window.bridge.emit("{\"v\":1,\"state\":\"%s\"}\n",client.eof ? "ended" : "stopped");
     }
     if (!test) return 0;
     const bool playbackOK = client.probe.report(client.eof);
@@ -378,6 +388,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
 }
 } // namespace
 
+#ifndef DEKOY_EMBEDDED
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     int argc = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -394,6 +405,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     std::filesystem::path path = argc == fileIndex+1 ? argv[fileIndex] : L"";
     LocalFree(argv);
     Window window;
+#else
+int playEmbedded(HWND host,HANDLE input,HANDLE output,bool source,bool fullscreen) {
+    auto instance=GetModuleHandleW(nullptr);
+    const bool exercise=false,test=false,software=false,unattended=false,picker=!source;
+    std::filesystem::path path;
+    Window window;
+    window.host=host;
+    window.fullscreen=window.overlay.fullscreen=fullscreen;
+    window.bridge.fullscreen=fullscreen;
+    window.bridge.input=input;
+    window.bridge.output=output;
+#endif
     HWND hwnd = nullptr;
     window.exercise = exercise;
     window.bridge.enabled = picker || unattended || source;
@@ -401,7 +424,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     int result = 1;
     try {
         if (source) {
-            auto input = Bridge::readSource();
+            auto input = window.bridge.readSource();
             if (input.starts_with("https://") || input.starts_with("http://127.0.0.1:") ||
                 input.starts_with("http://localhost:") || input.starts_with("http://[::1]:") ||
                 input.starts_with("http://127.0.0.1/") || input.starts_with("http://localhost/") ||
@@ -414,9 +437,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             }
         }
         if (picker) {
-            path = Bridge::choose();
+            path = window.bridge.choose(window.host);
             if (path.empty()) {
-                std::puts("{\"v\":1,\"state\":\"stopped\"}");
+                window.bridge.emit("{\"v\":1,\"state\":\"stopped\"}\n");
                 return 0;
             }
         }
@@ -430,10 +453,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 throw std::runtime_error("Select an existing local .mp4 or .mkv file.");
         }
         if (window.bridge.enabled) {
-            std::puts("{\"v\":1,\"state\":\"loading\"}");
-            std::fflush(stdout);
+            window.bridge.emit("{\"v\":1,\"state\":\"loading\"}\n");
         }
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if (!window.host) SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         WNDCLASSW wc{};
         wc.style = CS_DBLCLKS;
         wc.hInstance = instance;
@@ -441,8 +463,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         wc.lpszClassName = windowClass;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-        if (!RegisterClassW(&wc)) throw std::runtime_error("Window registration failed");
-        hwnd = CreateWindowW(windowClass, (L"Dekoy Player - " + path.filename().wstring()).c_str(),
+        if (!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) throw std::runtime_error("Window registration failed");
+        if (window.host) {
+            RECT r{};
+            GetClientRect(window.host,&r);
+            hwnd=CreateWindowW(windowClass,L"DEKOY playback",WS_CHILD|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,
+                               0,0,r.right,r.bottom,window.host,nullptr,instance,&window);
+        } else hwnd = CreateWindowW(windowClass, (L"Dekoy Player - " + path.filename().wstring()).c_str(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 960, 540,
             nullptr, nullptr, instance, &window);
         if (!hwnd) throw std::runtime_error("Window creation failed");
@@ -452,6 +479,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
         window.overlay.window=hwnd;
         window.overlay.title=path.stem().wstring();
+#ifdef DEKOY_EMBEDDED
+        desktopSurface(host,hwnd);
+#endif
         if (!test && !unattended) ShowWindow(hwnd, SW_SHOW);
         double resume = 0;
         try {

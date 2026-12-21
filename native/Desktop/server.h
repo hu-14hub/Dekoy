@@ -1,11 +1,11 @@
 #pragma once
-// Keep the local Node service and its player in a job, even on abnormal shell exit.
+// Keep the local Node service and its descendants in a job, even on abnormal shell exit.
 struct Handle {
     HANDLE h=nullptr;
     ~Handle(){ if (h && h!=INVALID_HANDLE_VALUE) CloseHandle(h); }
 };
 struct Server {
-    Handle job,process,output;
+    Handle job,process,output,input;
     ULONGLONG started=0;
     bool ready=false;
     bool launch(const fs::path& root) {
@@ -17,18 +17,21 @@ struct Server {
         info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         if (!SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&info,sizeof(info))) return false;
         SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
-        Handle write,empty;
-        if (!CreatePipe(&output.h,&write.h,&sa,0) ||
+        Handle write,empty,read;
+        if (!CreatePipe(&read.h,&input.h,&sa,131072) ||
+            !SetHandleInformation(input.h,HANDLE_FLAG_INHERIT,0)) return false;
+        if (!CreatePipe(&output.h,&write.h,&sa,131072) ||
             !SetHandleInformation(output.h,HANDLE_FLAG_INHERIT,0)) return false;
         empty.h=CreateFileW(L"NUL",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,
                             &sa,OPEN_EXISTING,0,nullptr);
         STARTUPINFOW si{};
         si.cb=sizeof(si);
         si.dwFlags=STARTF_USESTDHANDLES;
-        si.hStdInput=si.hStdError=empty.h;
+        si.hStdInput=read.h;
+        si.hStdError=empty.h;
         si.hStdOutput=write.h;
         PROCESS_INFORMATION pi{};
-        std::wstring command=L"\""+std::wstring(node)+L"\" serve.cjs --desktop";
+        std::wstring command=L"\""+std::wstring(node)+L"\" serve.cjs --desktop --embedded";
         if (!CreateProcessW(node,command.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED,
                             nullptr,root.c_str(),&si,&pi)) return false;
         process.h=pi.hProcess;

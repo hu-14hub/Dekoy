@@ -18,6 +18,7 @@
 #include <algorithm>
 namespace fs=std::filesystem;
 #include "server.h"
+#include "playback.h"
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -54,9 +55,36 @@ template<class I,class F> ComPtr<I> callback(F fn) {
     return result;
 }
 
-struct Shell {
+struct DesktopShell {
     HWND hwnd=nullptr;
     Server server;
+    HWND surface=nullptr;
+    bool playing=false,quitAfterPlayback=false;
+    void pollPlayback(){
+        if (playing || closing || !controller || !server.ready) return;
+        BYTE marker{};
+        DWORD count{};
+        // Discard any late commands from the previous session before its successor.
+        while (PeekNamedPipe(server.output.h,nullptr,0,nullptr,&count,nullptr) && count) {
+            if (!ReadFile(server.output.h,&marker,1,&count,nullptr) || !count) return;
+            if (marker>1) continue;
+            KillTimer(hwnd,2);
+            playing=true;
+            const bool wasFullscreen=fullscreen;
+            int status=playEmbedded(hwnd,server.output.h,server.input.h,marker==1,fullscreen);
+            surface=nullptr;
+            playing=false;
+            toggle(wasFullscreen);
+            resize();
+            controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            // Release the Node session only after renderer and HWND teardown.
+            const std::string_view end=status ? "FAILED\n" : "DONE\n";
+            WriteFile(server.input.h,end.data(),DWORD(end.size()),&count,nullptr);
+            if (quitAfterPlayback) PostMessageW(hwnd,WM_CLOSE,0,0);
+            else SetTimer(hwnd,2,50,nullptr);
+            return;
+        }
+    }
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> web;
     bool initializing=false,fullscreen=false,closing=false;
@@ -72,7 +100,12 @@ struct Shell {
         if (!controller) return;
         RECT bounds{};
         GetClientRect(hwnd,&bounds);
-        controller->put_IsVisible(!IsIconic(hwnd));
+        controller->put_IsVisible(!surface && !IsIconic(hwnd));
+        if (surface) {
+            if (bounds.right && bounds.bottom)
+                SetWindowPos(surface,HWND_TOP,0,0,bounds.right,bounds.bottom,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+            return;
+        }
         if (bounds.right && bounds.bottom) controller->put_Bounds(bounds);
     }
     void toggle(bool enable){
@@ -160,6 +193,7 @@ struct Shell {
                     PostMessageW(hwnd,WM_APP+2,0,0);
                 }
             }).Get(),&token);
+        SetTimer(hwnd,2,50,nullptr);
         resize();
         if (FAILED(web->Navigate(home))) fail(L"Cannot open the DEKOY library.");
         controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
@@ -194,11 +228,11 @@ struct Shell {
 
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
     if (msg==WM_NCCREATE) {
-        auto app=static_cast<Shell*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+        auto app=static_cast<DesktopShell*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
         app->hwnd=h;
         SetWindowLongPtrW(h,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(app));
     }
-    auto app=reinterpret_cast<Shell*>(GetWindowLongPtrW(h,GWLP_USERDATA));
+    auto app=reinterpret_cast<DesktopShell*>(GetWindowLongPtrW(h,GWLP_USERDATA));
     if (!app) return DefWindowProcW(h,msg,w,l);
     switch(msg){
     case WM_PAINT: {
@@ -215,6 +249,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         return 0;
     }
     case WM_TIMER:
+        if (w==2) {app->pollPlayback();return 0;}
         if (!app->server.running()) app->fail(L"Local service unavailable. Check Node.js and port 4180.");
         else if (app->server.ready && !app->initializing) {
             SetTimer(h,1,1000,nullptr);
@@ -227,7 +262,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         if (app->controller) app->controller->NotifyParentWindowPositionChanged();
         return 0;
     case WM_SETFOCUS:
-        if (app->controller) app->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        if (app->surface) SetFocus(app->surface);
+        else if (app->controller) app->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
         return 0;
     case WM_GETMINMAXINFO:
         reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={520,420};
@@ -243,7 +279,14 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         return 0;
     case WM_CLOSE:
         if (app->closing) return 0;
+        if (app->playing) {
+            app->quitAfterPlayback=true;
+            if (app->surface) PostMessageW(app->surface,WM_CLOSE,0,0);
+            else if (auto picker=GetLastActivePopup(h);picker!=h) PostMessageW(picker,WM_CLOSE,0,0);
+            return 0;
+        }
         app->closing=true;
+        KillTimer(h,2);
         KillTimer(h,1);
         if (app->controller) app->controller->Close();
         app->web.Reset();
@@ -266,7 +309,7 @@ int run(HINSTANCE instance){
     }
     wchar_t exe[32768]{};
     if (!GetModuleFileNameW(nullptr,exe,std::size(exe))) return 1;
-    Shell app;
+    DesktopShell app;
     WNDCLASSW wc{};
     wc.hInstance=instance;
     wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));
@@ -292,6 +335,16 @@ int run(HINSTANCE instance){
     return app.error?1:0;
 }
 }
+void desktopSurface(HWND host,HWND child){
+    auto app=reinterpret_cast<DesktopShell*>(GetWindowLongPtrW(host,GWLP_USERDATA));
+    app->surface=child;
+    app->resize();
+    SetFocus(child);
+}
+void desktopFullscreen(HWND host,bool enable){
+    reinterpret_cast<DesktopShell*>(GetWindowLongPtrW(host,GWLP_USERDATA))->toggle(enable);
+}
+
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED))) return 1;
