@@ -20,6 +20,25 @@ The client spaces request starts by 450 ms, shares concurrent lookups and caches
 
 Run node tests/tsukihime.cjs for offline checks or add --live for public API and loopback integration tests. Live counts vary with provider indexing.
 
+## WebTorrent engine (Phase 15.2)
+
+The Node-only engine in streaming/torrent-engine.mjs is independent of browsing and playback. No browser requests start torrents. The current Windows installer does not ship the engine. Run these commands from the checkout with Windows x64 Node.js 22 or newer, npm, curl and tar.
+
+~~~powershell
+.\streaming\dependencies.ps1
+.\native\DekoyPlayer\dependencies.ps1 -Tests
+node --test --test-timeout=60000 tests/torrent-engine.mjs
+~~~
+
+The dependency script installs the isolated lockfile with npm lifecycle scripts disabled and verifies the Windows node-datachannel prebuild. The tests generate their own media with FFmpeg and transfer real pieces over loopback TCP using direct peers and a temporary HTTP tracker. No public swarm is required.
+
+Use one createTorrentEngine() instance per service. Pass a trusted release record containing a v1 infoHash to engine.open(release, {signal}). Opening a public torrent can disclose your IP address and upload pieces. Use only content you are authorized to share. Public mode enables DHT and accepts explicitly configured trackers. No trackers are configured by default. The tests use discovery:false to disable DHT, bind TCP to loopback, and use only local peers and trackers. Web seeds, automatic port mapping, LAN discovery and uTP are off.
+
+- Await session.ready for indexed file metadata. Always treat names and paths as untrusted display metadata. Use session.select(index) once to start the selected file. Adjacent files may share boundary pieces.
+- session.read(start,end) returns a Node stream with inclusive byte offsets. A new read replaces the prior reader and prioritizes the requested pieces. Consume it or destroy it. session.stats(offset) reports connected peers, download bytes per second, file bytes downloaded including partial pieces, and contiguous verified bytes from that offset.
+- Await session.stop() in a finally block and engine.close() on shutdown. session.done resolves with reason and cleanupError. A session remains available after a range finishes so another read can seek. Default limits are three sessions, 30 seconds for metadata, 45 seconds without verified progress and 120 seconds without consumer activity. Numbered temporary files live under the OS temporary directory in Dekoy-Torrents. The next engine startup checks abandoned session folders when opening a torrent.
+- npm audit flags the transitive ip dependency ([GHSA-2p57-rm9w-gvfp](https://github.com/advisories/GHSA-2p57-rm9w-gvfp)). The installed tracker uses ip.toString in its UDP server parser. DEKOY does not start a UDP tracker server or rely on ip.isPublic. Recheck dependencies before distribution.
+
 ## Browser mode
 
 Open `index.html` directly in a current browser or serve this directory as a static site. No build, account, API key, OAuth token or client secret is needed. Public metadata comes from the [AniList GraphQL API](https://docs.anilist.co/). Allow HTTPS connections to graphql.anilist.co and images from AniList CDNs.
