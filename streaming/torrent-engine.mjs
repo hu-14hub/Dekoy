@@ -157,6 +157,18 @@ class Session {
   }
   return {verified,available,coverage:available/f.length,tracker:this.#tracker&&{...this.#tracker}}
  }
+ touch(){
+  this.#lastUse=Date.now()
+ }
+ prioritize(offset,length){
+  const f=this.#file,t=this.#torrent
+  if(!f||!t||t.destroyed)throw Error('No active file')
+  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(length)||length<1||offset+length>f.length)
+   throw RangeError('Invalid priority range')
+  const first=Math.floor((f.offset+offset)/t.pieceLength)
+  const last=Math.floor((f.offset+offset+length-1)/t.pieceLength)
+  t.critical(first,Math.min(first+31,last))
+ }
  stats(offset=0){
   const t=this.#torrent,f=this.#file
   if(!Number.isSafeInteger(offset)||offset<0||offset>(f?.length||0))throw RangeError('Invalid offset')

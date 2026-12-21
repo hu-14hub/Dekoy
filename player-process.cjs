@@ -30,14 +30,64 @@ function control(action,value,state){
 function launchPlayer(resolved){
  return spawn(binary,[resolved?'--bridge-source':'--bridge'],{windowsHide:false,stdio:['pipe','pipe','pipe']})
 }
-function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=createDiscovery()){
+// Load the P2P dependencies only on an explicit torrent request.
+async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOptions,durationSeconds}={}){
+ const [{createTorrentEngine},{selectRelease},{openStream}]=await Promise.all([
+  import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
+ ])
+ const releases=await discovery.discover(value,{signal})
+ const engine=createTorrentEngine(engineOptions)
+ try{
+  const choice=await selectRelease(engine,releases,{...selectionOptions,signal})
+  return await openStream(choice,{signal,durationSeconds})
+ }catch(error){
+  await engine.close()
+  throw error
+ }
+}
+function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=createDiscovery(),prepareStream=prepareTorrent){
+ let torrent=null
+ async function releaseTorrent(job){
+  if(!job)return
+  job.controller.abort()
+  if(job.stream)await job.stream.close()
+  if(torrent===job)torrent=null
+ }
+ async function startTorrent(token,value){
+  const job=torrent={controller:new AbortController()}
+  owner=token
+  state={state:'loading'}
+  heartbeat()
+  try{
+   const stream=job.stream=await prepareStream(discovery,value,job.controller.signal)
+   job.controller.signal.throwIfAborted()
+   stream.session.done.then(()=>{
+    if(torrent===job&&!job.controller.signal.aborted&&processHandle&&state.state!=='stopping')
+     failure('Torrent transfer stopped.')
+   })
+   start(token,stream.url)
+   if(processHandle)return
+  }catch{
+   state=job.controller.signal.aborted?{state:'stopped'}:
+    {state:'error',message:'Cannot prepare this torrent. Check release availability and the streaming installation.'}
+  }
+  clearTimeout(expiry)
+  await releaseTorrent(job)
+ }
  let processHandle=null,owner=null,state={state:'idle'},expiry,deadline,watchdog
  function failure(message){
   state={state:'error',message}
   processHandle?.kill()
  }
  function stop(){
-  if(!processHandle||state.state==='stopping')return
+  if(state.state==='stopping')return
+  if(!processHandle){
+   if(torrent){
+    state={state:'stopping'}
+    torrent.controller.abort()
+   }
+   return
+  }
   clearTimeout(watchdog)
   state={state:'stopping'}
   processHandle.stdin.end('stop\n')
@@ -53,6 +103,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
   state={state:source?'loading':'opening'}
   let child
   try{child=launch(Boolean(source))}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
+  const job=torrent
   processHandle=child
   heartbeat()
   let errorText='',terminal=null
@@ -75,14 +126,16 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
    try{update=JSON.parse(line)}catch{}
    if(!validState(update))return failure('Unexpected player response. Rebuild Dekoy Player.')
    if(update.state!=='loading'&&!active.has(update.state)){terminal=update.state;return}
+   job?.stream.heartbeat(update.duration)
    state=update
    clearTimeout(watchdog)
    watchdog=setTimeout(()=>failure('Player stopped responding.'),15000)
   })
-  child.once('close',code=>{
+  child.once('close',async code=>{
    clearTimeout(watchdog)
    clearTimeout(deadline)
    clearTimeout(expiry)
+   if(job)await releaseTorrent(job)
    processHandle=null
    if(state.state==='error')return
    if(state.state==='stopping')state={state:'stopped'}
@@ -126,6 +179,12 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
     return reply(code,{message:code===404?'No TsukiHime mapping.':'Release discovery unavailable.'})
    }
   }
+  if(action==='torrent'){
+   if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
+   if(processHandle||torrent)return reply(409,{message:'Player is busy.'})
+   startTorrent(token,value)
+   return reply(200,state)
+  }
   if(action==='sources'||action==='play'||action==='prepare'){
    if(!episodeKey(value,action!=='sources'))return reply(400,{message:'Invalid episode request.'})
    let result
@@ -133,17 +192,17 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
    if(action==='sources')return reply(200,{
     sources:result.sources.map(({id,label})=>({id,label})),warning:result.warning
    })
-   if(processHandle)return reply(409,{message:'Stop the current video before playing another.'})
+   if(processHandle||torrent)return reply(409,{message:'Stop the current video before playing another.'})
    const match=result.sources.find(s=>s.id===value.source)
    if(!match)return reply(410,{message:result.warning||'Source changed or unavailable. Refresh sources.'})
    if(res.destroyed)return
    start(token,match.location,action==='prepare')
   }else if(action==='open'){
-   if(processHandle)return reply(409,{message:'Dekoy Player is already open.'})
+   if(processHandle||torrent)return reply(409,{message:'Dekoy Player is already open.'})
    start(token)
   }else{
    if(owner!==token)return reply(403,{message:'This playback session has ended.'})
-   if(processHandle)heartbeat()
+   if((processHandle||torrent)&&state.state!=='stopping')heartbeat()
    if(action==='stop')stop()
    else if(action!=='state'){
     const command=control(action,value,state)
@@ -153,8 +212,13 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
     processHandle.stdin.write(command+'\n')
    }
   }
+  // Keep the bearer URL and peer addresses inside Node.
+  if(action==='state'&&torrent?.stream){
+   const {downloaded,length,peers,bytesPerSecond,requests,buffered,target}=torrent.stream.stats()
+   return reply(200,{...state,transfer:{downloaded,length,peers,bytesPerSecond,requests,buffered,target}})
+  }
   reply(200,state)
  }
  return {handle,stop}
 }
-module.exports={createPlayer}
+module.exports={createPlayer,prepareTorrent}

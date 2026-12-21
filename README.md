@@ -22,7 +22,7 @@ Run node tests/tsukihime.cjs for offline checks or add --live for public API and
 
 ## WebTorrent engine (Phase 15.2)
 
-The Node-only engine in streaming/torrent-engine.mjs is independent of browsing and playback. No browser requests start torrents. The current Windows installer does not ship the engine. Run these commands from the checkout with Windows x64 Node.js 22 or newer, npm, curl and tar.
+The Node-only engine in streaming/torrent-engine.mjs is independent of browsing and playback. Only an explicit torrent action starts peer discovery. The current Windows installer does not ship the engine. Run these commands from the checkout with Windows x64 Node.js 22 or newer, npm, curl and tar.
 
 ~~~powershell
 .\streaming\dependencies.ps1
@@ -41,7 +41,7 @@ Use one createTorrentEngine() instance per service. Pass a trusted release recor
 
 ## Smart release selector (Phase 15.3)
 
-The Node-only selectRelease function in streaming/release-selector.mjs accepts the shared torrent engine, a server-side discovery result and optional settings. Use only torrents you have permission to share. Discovery itself never starts a probe. The call below opens peer connections and may upload pieces. No browser route, automatic playback, HTTP media endpoint or installer integration is enabled in this phase.
+The Node-only selectRelease function in streaming/release-selector.mjs accepts the shared torrent engine, a server-side discovery result and optional settings. Use only torrents you have permission to share. Discovery itself never starts a probe. The call below opens peer connections and may upload pieces. The selector returns its chosen session to the progressive playback layer below.
 
 ~~~js
 const result = await discovery.discover({aniId, episode}, {signal})
@@ -73,6 +73,27 @@ The episode matcher accepts explicit season/episode tags, filenames with episode
 Full observed piece coverage is required. A peer advertisement cannot guarantee eventual delivery. The selector uses tracker updates from normal announces for five minutes without additional scrapes. Unknown or stale counts add no points. The throughput reference defaults to 1 MiB/s when duration is unknown. Codec and quality hints come from filenames and release names. Language preferences use provider metadata. Use preferences.codecs for an allowed list of known codec labels and preferences.maxBytes for a hard file size limit. Unknown codec labels get a lower score.
 
 Run node --test --test-timeout=60000 tests/release-selector.mjs after the engine setup above. The test uses generated video and an isolated HTTP tracker with real TCP peers. It requires no public torrents.
+
+## Progressive MPV playback (Phase 15.4)
+
+With streaming dependencies installed in the source checkout, send the existing authenticated local player request with action "torrent" and value {"aniId":21,"episode":892}. This is an explicit P2P operation for releases you are authorized to share. It can disclose your IP and upload pieces. The action accepts only the episode identity. The episode UI does not call it yet. The existing installer does not include WebTorrent.
+
+Node starts discovery and live selection asynchronously. Poll state with the owning session token. During transfer the response includes a transfer object reporting bytes downloaded, file length, connected peers, bytes per second, HTTP request count, contiguous bytes available at the HTTP cursor and the current buffering target. These are transport metrics, not MPV's decoded frame cache. The standard pause, seek and stop commands remain available. Stop can also cancel preparation.
+
+The selected file has a temporary 127.0.0.1 listener on a random port and a private 256-bit token path. Only the native player receives the URL. GET and HEAD support one inclusive byte range, including suffix and open-ended requests. Invalid and multipart ranges return 416. A seek replaces the previous reader and marks the requested pieces critical. Downloading the selected file continues in the background.
+
+Startup waits up to 20 seconds for contiguous verified data. The target uses 1–4 seconds based on observed throughput and average bitrate, initially assuming 512 KiB/s when duration is unknown. It is capped at 4 MiB or one eighth of the file. Seeks and recovery after a data gap use a smaller target capped at 256 KiB. MPV supplies the duration after opening. End of playback closes the listener, sockets and torrent session. A failed transfer ends this session without switching releases.
+
+Run from the project root after building the native player and shell and restoring the dependencies above. Close any running desktop instance before the embedded test.
+
+~~~powershell
+node --test --test-timeout=90000 tests/progressive.mjs
+$env:DEKOY_EMBEDDED_TEST='1'
+try { node --test --test-timeout=90000 tests/progressive.mjs }
+finally { Remove-Item Env:DEKOY_EMBEDDED_TEST }
+~~~
+
+The tests use generated 100-second silent videos, local-only peer connections and a temporary library profile. The embedded test preloads a local provider fixture in the test shell's Node child. Both modes use real WebTorrent transfers, the selector, the private HTTP listener and the native MPV playback clock. The standalone run also checks HTTP responses byte-for-byte.
 
 ## Browser mode
 
