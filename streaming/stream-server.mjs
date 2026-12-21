@@ -130,7 +130,7 @@ export async function openStream(choice,{signal,durationSeconds,startupMs=20000}
   startup.throwIfAborted()
   session.done.then(close)
   signal?.addEventListener('abort',close,{once:true})
-  return {url:'http://'+host+path,close,stats,session,
+  return {url:'http://'+host+path,close,stats,session,initialTarget:initial,
    heartbeat(seconds){
     if(Number.isFinite(seconds)&&seconds>0)duration=seconds
     session.touch()

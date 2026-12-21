@@ -89,7 +89,10 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  const high=await seed(batch,1536*1024)
  const dead={id:3,name:'Demo 02',infoHash:'c'.repeat(40)}
  const request={anime:{movie:false},episode:2,releases:[low,dead,high,high]}
- const result=await selectRelease(engine,request,{season:1,probeMs:2800,sampleMs:1250})
+ const start=performance.now()
+ const result=await selectRelease(engine,request,{season:1,probeMs:9000,sampleMs:1250})
+ const elapsed=performance.now()-start
+ t.diagnostic('Selection with an unreachable candidate: '+Math.round(elapsed)+' ms')
  for(const a of result.attempts)t.diagnostic(JSON.stringify(a))
  assert.equal(result.attempts.length,3)
  assert.equal(result.release.id,high.id)
@@ -99,7 +102,8 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  assert(result.score>other.score)
  assert.equal(result.live.coverage,1)
  assert(result.live.tracker?.seeders>=1)
- assert.equal(result.attempts.find(a=>a.id===3).error,'Probe timeout')
+ assert.equal(result.attempts.find(a=>a.id===3).error,'Metadata grace expired')
+ assert(elapsed<8000)
  assert.equal(engine.size,1)
  const old={...result.live.tracker,at:Date.now()-600000}
  assert.equal(scoreRelease(result.media,{...result.live,tracker:old}).points.tracker,0)

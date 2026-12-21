@@ -124,10 +124,17 @@ class Session {
    this.state='ready'
    this.#lastProgress=this.#lastUse=Date.now()
    torrent.on('verified',()=>{this.#lastProgress=Date.now()})
+   let disconnectedAt
    this.#timer=setInterval(()=>{
     const now=Date.now()
+    // Allow brief reconnects. A slow connected peer still gets the full stall window.
+    if(torrent.numPeers||!this.#file)disconnectedAt=undefined
+    else disconnectedAt??=now
     if(now-this.#lastUse>o.idleMs)this.stop(Error('Session idle'))
-    else if(this.#file&&!this.#file.done&&now-this.#lastProgress>o.stallMs)this.stop(Error('Download stalled'))
+    else if(this.#file&&!this.#file.done&&(
+     now-this.#lastProgress>o.stallMs||
+     (disconnectedAt!==undefined&&now-Math.max(disconnectedAt,this.#lastProgress)>=12000)
+    ))this.stop(Error('Download stalled'))
    },Math.max(50,Math.min(1000,o.idleMs,o.stallMs)))
    this.#ready.resolve(torrent.files.map(({name,path,length},index)=>({index,name,path,length})))
   })

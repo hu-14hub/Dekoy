@@ -105,5 +105,23 @@ async function live(){
  assert.equal(empty.releases.length,0)
  await assert.rejects(service.mapAniList(2147483647),{status:404})
  console.log('Empty episode and unmapped ID passed')
+ // Use actual file manifests without contacting any public peers.
+ const {matchEpisode}=await import('../streaming/episode-matcher.mjs')
+ for(const [aniId,episode,batch] of [[21,892,false],[154587,11,true],[1,1,true]]){
+  const result=await service.discover({aniId,episode})
+  const candidates=result.releases.filter(r=>batch?r.fileCount>1:r.fileCount===1)
+  let found=false
+  for(const release of candidates.slice(0,4)){
+   const files=(await service.files(release)).map(f=>({...f,length:f.bytes}))
+   if(!files.length)continue
+   const match=matchEpisode(files,{episode})
+   if(!match)continue
+   assert(match.length>0)
+   console.log(result.anime.title,episode,'release',release.id,files.length,'files:',match.name)
+   found=true
+   break
+  }
+  assert(found,'No matching manifest for '+aniId+' episode '+episode)
+ }
 }
 unit().then(()=>process.argv.includes('--live')&&live()).catch(e=>{console.error(e);process.exitCode=1})

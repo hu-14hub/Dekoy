@@ -37,7 +37,9 @@ export async function selectRelease(engine,discovery,{
   candidates.push({release,prior:prior.score})
  }
  candidates.sort((a,b)=>b.prior-a.prior)
- async function probe({release}){
+ async function probe({release},cutoff,shortenWait){
+  // Give competing swarms time to connect. Once we have a viable choice,
+  // don't let a dead hash hold playback until the full metadata timeout.
   const attempt={id:release.id}
   attempts.push(attempt)
   let session,keep=false
@@ -47,7 +49,11 @@ export async function selectRelease(engine,discovery,{
    signal?.throwIfAborted()
    session=engine.open(release,{signal,peers:peersFor(release)})
    timeout.addEventListener('abort',stop,{once:true})
-   const files=await session.ready
+   const skip=()=>session.stop(cutoff.signal.reason)
+   cutoff.signal.addEventListener('abort',skip,{once:true})
+   let files
+   try{files=await session.ready}
+   finally{cutoff.signal.removeEventListener('abort',skip)}
    const file=matchEpisode(files,{episode,season,absoluteEpisode,movie:anime.movie})
    if(!file)throw Error('Missing or ambiguous episode')
    const media=describe(release,file)
@@ -70,6 +76,7 @@ export async function selectRelease(engine,discovery,{
    if(live.coverage<1)throw Error('Incomplete piece coverage')
    const ranking=scoreRelease(media,live,preferences)
    attempt.score=ranking.score
+   if(stats.state==='complete'||live.verifiedBps>=512*1024)shortenWait()
    keep=true
    return {release,file,media,live,...ranking,session}
   }catch(error){
@@ -83,7 +90,14 @@ export async function selectRelease(engine,discovery,{
  const limit=Math.min(maxCandidates,candidates.length)
  for(let i=0;i<limit;i+=3){
   signal?.throwIfAborted()
-  const results=await Promise.all(candidates.slice(i,Math.min(limit,i+3)).map(probe))
+  const cutoff=new AbortController()
+  const batch=candidates.slice(i,Math.min(limit,i+3))
+  let timer
+  const shortenWait=()=>{
+   timer??=setTimeout(()=>cutoff.abort(Error('Metadata grace expired')),750)
+  }
+  const results=await Promise.all(batch.map(candidate=>probe(candidate,cutoff,shortenWait)))
+  clearTimeout(timer)
   const valid=results.filter(Boolean).sort((a,b)=>b.score-a.score)
   let winner
   try{

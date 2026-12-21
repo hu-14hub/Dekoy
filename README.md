@@ -8,6 +8,12 @@ Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build 
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
 
+## Playback validation and tuning (Phase 15.6)
+
+Run `node tests/tsukihime.cjs --live` to check discovery and episode matching against current One Piece, Frieren and Cowboy Bebop file manifests. This only requests metadata. For isolated playback, run `node --test --test-timeout=90000 tests/one-click.mjs tests/progressive.mjs tests/release-selector.mjs tests/torrent-engine.mjs` with the prerequisites below. No public peers are contacted by these tests.
+
+After a fully covered candidate finishes downloading or verifies at least 512 KiB/s, remaining candidates have 750 ms to fetch metadata. Already connected candidates that have metadata finish sampling under their original deadlines. The engine allows 12 seconds with neither peers nor new verified data when all peers disconnect. Connected transfers retain their 45-second stall limit. The one-click test removes a seeder, compares the recovered position with the saved checkpoint, seeks both ways during download and checks temporary files and private HTTP listeners after stop.
+
 ## One-click episode playback (Phase 15.5)
 
 In the desktop app, activate an episode card with a click, Enter or Space to start Smart stream. Opening the episode list and using arrow keys or range controls only previews the episode. Use the source menu and Play button for local files and configured streams. P2P exposes your IP to peers and can upload pieces. Only stream content you have permission to share.

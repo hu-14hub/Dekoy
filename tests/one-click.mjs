@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {setTimeout as wait} from 'node:timers/promises'
 import {once} from 'node:events'
 import {execFileSync,spawn} from 'node:child_process'
 import {mkdtemp,readdir,rmdir,unlink,writeFile,copyFile} from 'node:fs/promises'
@@ -46,7 +47,7 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  }
  const urls=[],attempts=[],errors=[]
  const anime={id:111,anilist:21,title:'ONE PIECE'}
- // Only the HTTP provider response is substituted. Real TCP peers serve both files.
+ // Only the HTTP provider response is substituted. A real TCP peer serves all three files.
  const discovery=createDiscovery(createClient({request:async url=>{
   urls.push(url)
   if(url.endsWith('/anilist/21'))return Response.json(anime)
@@ -62,6 +63,9 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
   const stream=await prepareTorrent(provider,value,signal,{...options,
    engineOptions:{root,discovery:false,downloadLimit:1024*1024},
    selectionOptions:{peersFor:()=>['127.0.0.1:'+seeder.address().port],sampleMs:450,maxCandidates:1}})
+  const initial=stream.stats()
+  assert(initial.buffered>=stream.initialTarget)
+  t.diagnostic('Verified startup bytes '+initial.buffered+' / target '+stream.initialTarget)
   attempts.push(stream)
   return stream
  })
@@ -72,7 +76,18 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  const page=await browser.newPage({reducedMotion:'reduce'})
  page.on('pageerror',e=>errors.push(e.message))
  await page.route('https://**/*',r=>r.abort())
- await page.goto('http://127.0.0.1:'+server.address().port)
+ const origin='http://127.0.0.1:'+server.address().port
+ let token
+ page.on('request',req=>{
+  if(req.url()===origin+'/player'&&req.postDataJSON()?.action==='torrent')token=req.headers()['x-dekoy-session']
+ })
+ async function command(action,value){
+  const response=await fetch(origin+'/player',{method:'POST',headers:{origin,'content-type':'application/json',
+   'x-dekoy-session':token},body:JSON.stringify({v:1,action,value})})
+  assert.equal(response.status,200)
+  return response.json()
+ }
+ await page.goto(origin)
  await page.click('#hero .ts-button')
  const tile=page.locator('[data-watch="0-892"]')
  const status=page.locator('.episode-playback [role=status]')
@@ -96,16 +111,47 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  // Break the live transfer after progress has been saved. The third release
  // must resume the selected episode without another click or discovery call.
  await status.filter({hasText:'Playing · 0:03'}).waitFor()
- await attempts[1].session.stop(Error('Test transfer interruption'))
+ const start=performance.now()
+ await new Promise((resolve,reject)=>seeder.remove(results[1].btih,err=>err?reject(err):resolve()))
+ const stopped=await attempts[1].session.done
+ assert.match(stopped.reason.message,/stalled/)
+ assert(!stopped.cleanupError)
  await status.filter({hasText:'Trying another release'}).waitFor()
- await status.filter({hasText:/Playing · 0:0[345]/}).waitFor()
+ const checkpoint=await page.evaluate(()=>JSON.parse(localStorage.getItem('dekoy:progress:21')).episodes[892].position)
+ assert(checkpoint>0)
+ await status.filter({hasText:'Playing ·'}).waitFor()
+ await page.waitForFunction(pos=>{
+  const text=document.querySelector('.episode-playback [role=status]').textContent
+  const time=text.match(/Playing · (\d+):(\d+)/)
+  return time&&Number(time[1])*60+Number(time[2])>=pos
+ },Math.floor(checkpoint),{timeout:6000})
+ const resumed=await command('state')
+ t.diagnostic(JSON.stringify({checkpoint,resumed:resumed.position}))
+ assert(Math.abs(resumed.position-checkpoint)<3)
+ t.diagnostic('Peer disconnect to recovery '+Math.round(performance.now()-start)+' ms')
  assert.equal(launches,3)
  assert.equal(attempts[2].resolution,240)
  assert.equal(urls.length,2)
  t.diagnostic('Active transfer replaced by a third distinct torrent')
+ for(const position of [78,12]){
+  const seekStart=performance.now()
+  await command('seek',position)
+  let state
+  do{
+   await wait(100)
+   state=await command('state')
+   assert(performance.now()-seekStart<12000,'Seek timeout')
+  }while(!(state.position>=position+0.3&&state.position<position+5))
+  assert(state.transfer.downloaded<state.transfer.length)
+  t.diagnostic(JSON.stringify({position:state.position,seekMs:Math.round(performance.now()-seekStart),...state.transfer}))
+ }
  await stop.click()
  await stop.waitFor({state:'hidden'})
  assert.deepEqual(await readdir(root),[])
+ for(const stream of attempts){
+  assert(!(await stream.session.done).cleanupError)
+  await assert.rejects(fetch(stream.url))
+ }
  await page.locator('[data-watch="0-893"]').press('Enter')
  await status.filter({hasText:'No playable release'}).waitFor()
  await tile.click()
