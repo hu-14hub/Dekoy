@@ -25,7 +25,7 @@ function createDiscovery(client=createClient()){
   if(!validId(aniId)||aniId>2147483647)throw new RangeError('Invalid AniList ID')
   return client.get('/animes/anilist/'+aniId,data=>{
    check(validId(data?.id)&&data.anilist===aniId&&typeof data.title==='string')
-   return {id:data.id,aniId,title:data.english_title||data.title}
+   return {id:data.id,aniId,title:data.english_title||data.title,movie:data.is_movie===true||data.is_movie===1}
   },signal)
  }
 

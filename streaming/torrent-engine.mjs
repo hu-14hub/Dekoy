@@ -66,6 +66,7 @@ class Session {
  #dir
  #file
  #options
+ #tracker=null
  #timer
  #lastProgress
  #lastUse
@@ -105,6 +106,16 @@ class Session {
   })
   torrent.on('error',this.#fail)
   torrent.once('infoHash',()=>{
+   // Discovery is created immediately after infoHash or the listening event.
+   // Observe normal announces only, without extra tracker scrapes.
+   const watch=()=>queueMicrotask(()=>{
+    torrent.discovery?.tracker?.on('update',({complete,incomplete})=>{
+     if([complete,incomplete].every(n=>Number.isSafeInteger(n)&&n>=0))
+      this.#tracker={seeders:complete,leechers:incomplete,at:Date.now()}
+    })
+   })
+   if(client.listening)watch()
+   else client.once('listening',watch)
    try{for(const peer of o.peers)torrent.addPeer(peer)}catch(e){this.stop(e)}
   })
   torrent.once('ready',()=>{
@@ -129,6 +140,22 @@ class Session {
   this.#lastProgress=this.#lastUse=Date.now()
   file.select(0)
   this.state='downloading'
+ }
+ // Measure the selected file only. A peer bitfield advertises pieces, it
+ // cannot prove delivery. Count locally verified bytes separately.
+ availability(){
+  const t=this.#torrent,f=this.#file
+  if(!f||!t||t.destroyed)throw Error('No active file')
+  let verified=0,available=0
+  const end=f.offset+f.length
+  for(let i=Math.floor(f.offset/t.pieceLength);i*t.pieceLength<end;i++){
+   const bytes=Math.min(end,(i+1)*t.pieceLength)-Math.max(f.offset,i*t.pieceLength)
+   if(t.bitfield.get(i)){
+    verified+=bytes
+    available+=bytes
+   }else if(t.wires.some(w=>w.peerPieces?.get(i)))available+=bytes
+  }
+  return {verified,available,coverage:available/f.length,tracker:this.#tracker&&{...this.#tracker}}
  }
  stats(offset=0){
   const t=this.#torrent,f=this.#file

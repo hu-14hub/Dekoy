@@ -1,0 +1,142 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import {mkdtemp,mkdir,readdir,readFile,writeFile,unlink,rmdir} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {buffer} from 'node:stream/consumers'
+import {createTorrentEngine} from '../streaming/torrent-engine.mjs'
+import {selectRelease} from '../streaming/release-selector.mjs'
+import {describe,weights,scoreRelease} from '../streaming/release-score.mjs'
+import {matchEpisode} from '../streaming/episode-matcher.mjs'
+import WebTorrent from '../streaming/node_modules/webtorrent/index.js'
+import Tracker from '../streaming/node_modules/bittorrent-tracker/server.js'
+
+test('episode identity, seasons, ambiguity and extras',()=>{
+ const pick=(names,options={})=>matchEpisode(names.map((path,index)=>({
+  index,name:path.split('/').at(-1),path,length:100
+ })),{episode:11,...options})?.index
+ assert.equal(pick(['Show.S01E11.1080p.mkv','Show.S02E11.mkv'],{season:2}),1)
+ assert.equal(pick(['Show.S01E11.1080p.mkv','Show.S02E11.mkv']),undefined)
+ assert.equal(pick(['Season 1/11.mp4','Season 2/11.mkv'],{season:1}),0)
+ assert.equal(pick(['Extras/11.mp4','Show.S01E11-E12.mkv','Show - 11.5.mkv','11.ass','Show - 11v2 [1080p].mkv']),4)
+ assert.equal(pick(['[Subs] One Piece - 0892 [1080p].mkv'],{episode:892}),0)
+ assert.equal(pick(['Show - 105.mkv'],{absoluteEpisode:105}),0)
+ assert.equal(pick(['[Group] Show - 00.mkv'],{episode:0}),0)
+ assert.equal(pick(['Show - 11 - Title.mkv']),0)
+ assert.equal(pick(['Show Season 2 - 11.mkv','Show S01E11.S01E12.mkv'],{season:1}),undefined)
+ assert.equal(pick(['Show Season 2 - 11.mkv'],{season:2}),0)
+ assert.equal(pick(['Show 111.mkv','Show - 10-12.mkv','Sample - 11.mp4','Show.mkv']),undefined)
+ assert.equal(pick(['Film [2024].mp4'],{movie:true,episode:1}),0)
+})
+
+test('score weights, language aliases, resolution, codec and size constraints',()=>{
+ assert.equal(Object.values(weights).reduce((a,b)=>a+b),100)
+ const a=describe({name:'Film.1080p.x265.mkv',audio:['jpn'],subtitles:['eng'],bytes:800000000})
+ const b=describe({name:'Film.720p.AV1.mp4',audio:['en'],subtitles:['es'],bytes:400000000})
+ assert.equal(a.codec,'hevc')
+ assert(scoreRelease(a).score>scoreRelease(b).score)
+ const p={resolution:720,audio:'eng',subtitles:'es'}
+ assert(scoreRelease(b,{},p).score>scoreRelease(a,{},p).score)
+ assert.equal(scoreRelease(a,{}, {codecs:['h264']}),null)
+ assert.equal(scoreRelease(b,{}, {maxBytes:100}),null)
+ assert.equal(scoreRelease(a).points.tracker,0)
+})
+
+test('live tracker, two competing swarms, unresponsive torrent and batch selection',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'dekoy-rank-'))
+ const root=join(dir,'cache'),batch=join(dir,'batch')
+ await mkdir(batch)
+ const fast=join(batch,'Demo.S01E02.720p.H264.mkv')
+ const wrong=join(batch,'Demo.S01E01.720p.H264.mkv')
+ const slow=join(dir,'Demo.S01E02.1080p.H264.mp4')
+ const bad=join(dir,'Fake.S01E02.mkv')
+ const hevc=join(dir,'Demo [S01E02] [480p] [HEVC].mkv')
+ const ffmpeg=resolve('native/DekoyPlayer/build/ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe')
+ const tracker=new Tracker({udp:false,ws:false,stats:false})
+ tracker.listen(0,'127.0.0.1')
+ await once(tracker,'listening')
+ const trackers=['http://127.0.0.1:'+tracker.http.address().port+'/announce']
+ const clients=[]
+ const engine=createTorrentEngine({root,discovery:false,trackers})
+ t.after(async()=>{
+  await engine.close()
+  await Promise.all(clients.map(c=>new Promise(r=>c.destroy(r))))
+  await new Promise(r=>tracker.close(r))
+  for(const path of [fast,wrong,slow,hevc,bad])await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e})
+  assert.deepEqual(await readdir(root),[])
+  await rmdir(root);await rmdir(batch);await rmdir(dir)
+ })
+ function generate(file,size,seconds){
+  execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size='+size+':rate=24',
+   '-t',String(seconds),'-c:v','libx264','-preset','ultrafast',file],{windowsHide:true})
+ }
+ generate(fast,'1280x720',9)
+ generate(wrong,'1280x720',2)
+ generate(slow,'1920x1080',5)
+ async function seed(path,limit){
+  const client=new WebTorrent({uploadLimit:limit,dht:false,lsd:false,utp:false,natUpnp:false,natPmp:false,
+   torrentPort:{host:'127.0.0.1',port:0}})
+  clients.push(client)
+  const announced=once(tracker,'start')
+  const torrent=client.seed(path,{private:true,announce:trackers,pieceLength:32768})
+  await once(torrent,'seed')
+  await announced
+  return {id:clients.length,name:torrent.name,infoHash:torrent.infoHash}
+ }
+ const low=await seed(slow,128*1024)
+ const high=await seed(batch,1536*1024)
+ const dead={id:3,name:'Demo 02',infoHash:'c'.repeat(40)}
+ const request={anime:{movie:false},episode:2,releases:[low,dead,high,high]}
+ const result=await selectRelease(engine,request,{season:1,probeMs:2800,sampleMs:1250})
+ for(const a of result.attempts)t.diagnostic(JSON.stringify(a))
+ assert.equal(result.attempts.length,3)
+ assert.equal(result.release.id,high.id)
+ assert.equal(result.file.name,'Demo.S01E02.720p.H264.mkv')
+ const other=result.attempts.find(a=>a.id===low.id)
+ assert(other.live.verifiedBps>0&&result.live.verifiedBps>other.live.verifiedBps)
+ assert(result.score>other.score)
+ assert.equal(result.live.coverage,1)
+ assert(result.live.tracker?.seeders>=1)
+ assert.equal(result.attempts.find(a=>a.id===3).error,'Probe timeout')
+ assert.equal(engine.size,1)
+ const old={...result.live.tracker,at:Date.now()-600000}
+ assert.equal(scoreRelease(result.media,{...result.live,tracker:old}).points.tracker,0)
+ assert(result.points.tracker>0)
+ const bytes=await readFile(fast)
+ assert(result.session.stats().downloaded<bytes.length)
+ assert.deepEqual(await buffer(result.session.read(0,65535)),bytes.subarray(0,65536))
+ await result.session.stop()
+ assert.equal(engine.size,0)
+ await assert.rejects(selectRelease(engine,{...request,episode:9,releases:[high,low]}),/No suitable/)
+ assert.equal(engine.size,0)
+ const unreachable=['a','b','c'].map((c,i)=>({id:i+10,name:'Demo 1080p H264',infoHash:c.repeat(40)}))
+ const recovered=await selectRelease(engine,{...request,releases:[...unreachable,high]},
+  {probeMs:1600,sampleMs:400})
+ assert.equal(recovered.attempts.length,4)
+ assert.equal(recovered.release.id,high.id)
+ await recovered.session.stop()
+ t.diagnostic('Second probe group succeeded after three unreachable hashes')
+ await writeFile(bad,Buffer.alloc(70000))
+ const invalid=await seed(bad,512*1024)
+ await assert.rejects(selectRelease(engine,{...request,releases:[invalid]}),
+  e=>e.attempts[0].error==='Unexpected container header')
+ execFileSync(ffmpeg,['-nostdin','-v','error','-i',fast,'-t','2','-vf','scale=854:480',
+  '-c:v','libx265','-preset','ultrafast','-x265-params','log-level=error',hevc],{windowsHide:true})
+ const alternate=await seed(hevc,1024*1024)
+ const alternateRequest={...request,releases:[alternate]}
+ await assert.rejects(selectRelease(engine,alternateRequest,{preferences:{codecs:['h264']}}),
+  e=>e.attempts[0].error==='Incompatible codec or size')
+ const accepted=await selectRelease(engine,alternateRequest)
+ assert.equal(accepted.media.codec,'hevc')
+ assert.equal(accepted.media.resolution,480)
+ await accepted.session.stop()
+ t.diagnostic('Invalid container rejected, HEVC restriction and selection passed')
+ const abort=new AbortController()
+ const waiting=selectRelease(engine,request,{signal:abort.signal})
+ setTimeout(()=>abort.abort(),150)
+ await assert.rejects(waiting,{name:'AbortError'})
+ assert.equal(engine.size,0)
+ assert.deepEqual(await readdir(root),[])
+})

@@ -1,0 +1,104 @@
+import {buffer} from 'node:stream/consumers'
+import {setTimeout as wait} from 'node:timers/promises'
+import {matchEpisode} from './episode-matcher.mjs'
+import {describe,scoreRelease} from './release-score.mjs'
+
+function containerMatches(file,bytes){
+ if(/\.(mkv|webm)$/i.test(file.name))return bytes.readUInt32BE(0)===0x1a45dfa3
+ return bytes.toString('ascii',4,8)==='ftyp'
+}
+
+// One engine per service. Caller owns the winning session and must stop it.
+export async function selectRelease(engine,discovery,{
+ preferences={},season,absoluteEpisode,signal,peersFor=()=>[],
+ probeMs=9000,sampleMs=1500,maxCandidates=6
+}={}){
+ const {episode,anime,releases}=discovery
+ if([season,absoluteEpisode].some(v=>v!=null&&(!Number.isSafeInteger(v)||v<0))||
+    [preferences.durationSeconds,preferences.maxBytes].some(v=>v!=null&&(!Number.isFinite(v)||v<=0))||
+    [preferences.audio,preferences.subtitles].some(v=>v!=null&&typeof v!=='string')||
+    (preferences.codecs!=null&&!Array.isArray(preferences.codecs))||
+    !Number.isSafeInteger(episode)||episode<0||!Number.isSafeInteger(maxCandidates)||maxCandidates<1||
+    maxCandidates>12||!Number.isSafeInteger(probeMs)||probeMs<100||probeMs>60000||
+    !Number.isSafeInteger(sampleMs)||sampleMs<1||sampleMs>=probeMs||
+    !(Number.isFinite(preferences.resolution??1080)&&(preferences.resolution??1080)>0))
+  throw RangeError('Invalid selection request')
+ signal?.throwIfAborted()
+ const seen=new Set(),attempts=[]
+ const candidates=[]
+ for(const release of releases){
+  const hash=release.infoHash?.toLowerCase()
+  if(!hash||seen.has(hash))continue
+  seen.add(hash)
+  const hints=describe(release)
+  // A batch size or codec label may describe other files. Enforce hard limits
+  // only once the exact file is known.
+  const prior=scoreRelease(hints,{}, {...preferences,maxBytes:Infinity,codecs:[hints.codec]})
+  candidates.push({release,prior:prior.score})
+ }
+ candidates.sort((a,b)=>b.prior-a.prior)
+ async function probe({release}){
+  const attempt={id:release.id}
+  attempts.push(attempt)
+  let session,keep=false
+  const timeout=AbortSignal.timeout(probeMs)
+  const stop=()=>session?.stop(timeout.reason)
+  try{
+   signal?.throwIfAborted()
+   session=engine.open(release,{signal,peers:peersFor(release)})
+   timeout.addEventListener('abort',stop,{once:true})
+   const files=await session.ready
+   const file=matchEpisode(files,{episode,season,absoluteEpisode,movie:anime.movie})
+   if(!file)throw Error('Missing or ambiguous episode')
+   const media=describe(release,file)
+   if(!scoreRelease(media,{},preferences))throw Error('Incompatible codec or size')
+   const started=performance.now()
+   session.select(file.index)
+   const header=await buffer(session.read(0,Math.min(file.length,65536)-1))
+   if(header.length<12||!containerMatches(file,header))throw Error('Unexpected container header')
+   const sampling=AbortSignal.any([timeout,...(signal?[signal]:[])])
+   while(session.stats().state!=='complete'&&performance.now()-started<sampleMs){
+    if(session.state!=='downloading')throw Error('Session ended')
+    await wait(50,undefined,{signal:sampling})
+   }
+   const stats=session.stats()
+   const availability=session.availability()
+   const elapsedMs=performance.now()-started
+   const live={...stats,...availability,elapsedMs,verifiedBps:availability.verified*1000/elapsedMs}
+   attempt.live=live
+   if(!live.verified||(!live.peers&&live.verified!==file.length))throw Error('No active transfer')
+   if(live.coverage<1)throw Error('Incomplete piece coverage')
+   const ranking=scoreRelease(media,live,preferences)
+   attempt.score=ranking.score
+   keep=true
+   return {release,file,media,live,...ranking,session}
+  }catch(error){
+   attempt.error=timeout.aborted?'Probe timeout':error.message
+   return null
+  }finally{
+   timeout.removeEventListener('abort',stop)
+   if(session&&!keep)await session.stop()
+  }
+ }
+ const limit=Math.min(maxCandidates,candidates.length)
+ for(let i=0;i<limit;i+=3){
+  signal?.throwIfAborted()
+  const results=await Promise.all(candidates.slice(i,Math.min(limit,i+3)).map(probe))
+  const valid=results.filter(Boolean).sort((a,b)=>b.score-a.score)
+  let winner
+  try{
+   signal?.throwIfAborted()
+   winner=valid.find(({session})=>{
+    if(session.state!=='downloading')return false
+    const stats=session.stats()
+    return stats.state==='complete'||stats.peers>0&&session.availability().coverage===1
+   })
+  }finally{
+   await Promise.all(valid.filter(r=>r!==winner).map(r=>r.session.stop()))
+  }
+  if(signal?.aborted&&winner)await winner.session.stop()
+  signal?.throwIfAborted()
+  if(winner)return {...winner,attempts}
+ }
+ throw Object.assign(Error('No suitable release'),{attempts})
+}
