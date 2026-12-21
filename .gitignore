@@ -9,3 +9,8 @@ Thumbs.db
 /shows.png
 /sample.mp4
 /art/*.txt
+
+# Windows desktop build outputs
+/DEKOY.exe
+/WebView2Loader.dll
+/WebView2Loader.LICENSE.txt

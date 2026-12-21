@@ -1,0 +1,28 @@
+param([switch]$ShellOnly)
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path "$PSScriptRoot/../..").Path
+$player="$root/native/DekoyPlayer"
+if ($ShellOnly) { & "$player/dependencies.ps1" } else { & "$player/build.ps1" }
+$tools="$player/build/llvm/llvm-mingw-20261215-ucrt-x86_64/bin"
+$sdk="$player/build/webview2"
+$version="1.0.4402.50"
+$hash="CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B"
+$pkg="$sdk/sdk.zip"
+New-Item -ItemType Directory -Force $sdk | Out-Null
+if (!(Test-Path $pkg) -or (Get-FileHash $pkg).Hash -ne $hash) {
+    curl.exe -fsSL --retry 3 "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -o $pkg
+    if ($LASTEXITCODE) { throw 'Cannot download the WebView2 SDK' }
+}
+if ((Get-FileHash $pkg).Hash -ne $hash) { throw 'Invalid WebView2 SDK checksum' }
+tar.exe -xf $pkg -C $sdk
+if ($LASTEXITCODE) { throw 'Cannot unpack the WebView2 SDK' }
+$native="$sdk/build/native"
+& "$PSScriptRoot/icon.ps1" "$sdk/dekoy.ico"
+'101 ICON "dekoy.ico"' | Set-Content -Encoding ascii "$sdk/desktop.rc"
+& "$tools/windres.exe" -I $sdk "$sdk/desktop.rc" -O coff -o "$sdk/desktop.res"
+if ($LASTEXITCODE) { throw 'Desktop icon build failed' }
+& "$tools/clang++.exe" -std=c++20 -O2 -Wall -Wextra -Werror -municode -mwindows -static -DUNICODE -D_UNICODE -fms-extensions -isystem "$native/include" "$PSScriptRoot/main.cpp" "$native/x64/WebView2Loader.dll.lib" "$sdk/desktop.res" -ldwmapi -lole32 -lshell32 -luuid -o "$root/DEKOY.exe"
+if ($LASTEXITCODE) { throw 'Desktop build failed' }
+Copy-Item "$native/x64/WebView2Loader.dll" "$root/WebView2Loader.dll" -Force
+Copy-Item "$sdk/LICENSE.txt" "$root/WebView2Loader.LICENSE.txt" -Force
+Write-Host "Built $root/DEKOY.exe"

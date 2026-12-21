@@ -273,11 +273,15 @@ const LocalPlayer=(()=>{
    if(n>=0)context.choose(n)
   }
   let target,delay,loading,warning,lookup
-  root.closest('dialog').addEventListener('close',()=>{
+  const dialog=root.closest('dialog')
+  dialog.addEventListener('close',function cleanup(){
+   // A queued close from the previous title can arrive after this dialog reopens.
+   if(dialog.open&&root.isConnected)return
+   dialog.removeEventListener('close',cleanup)
    clearTimeout(delay)
    lookup?.abort()
    if(renderEpisode===draw){renderEpisode=null;selectPlaying=null}
-  },{once:true})
+  })
   function draw(){
    if(!root.isConnected)return
    const s=current.state,busy=running(s),same=nowPlaying?.aniId===aniId&&nowPlaying?.episode===target.episode
@@ -356,5 +360,5 @@ const LocalPlayer=(()=>{
    },120)
   }
  }
- return {mount,episodes,playing}
+ return {mount,episodes,playing,busy:()=>running(current.state)||Boolean(transition)}
 })()

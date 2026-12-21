@@ -3,7 +3,8 @@ const fs=require('node:fs')
 const path=require('node:path')
 const {spawn}=require('node:child_process')
 const host='127.0.0.1'
-const port=4178
+const desktop=process.argv.includes('--desktop')
+const port=desktop?4180:4178
 const origin=`http://${host}:${port}`
 const types={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg',png:'image/png',svg:'image/svg+xml',webp:'image/webp'}
 function createDekoyServer(player=require('./player-process.cjs').createPlayer()){
@@ -30,11 +31,12 @@ function run(){
   server.closeAllConnections()
  })
  function openApp(){
+  if(desktop)return process.stdout.write('READY\n')
   console.log('Dekoy is running at '+origin)
   if(process.argv.includes('--open')&&process.platform==='win32')spawn('explorer.exe',[origin])
  }
  server.on('error',error=>{
-  if(error.code!=='EADDRINUSE'){
+  if(desktop||error.code!=='EADDRINUSE'){
    console.error(error.message)
    process.exitCode=1
    return

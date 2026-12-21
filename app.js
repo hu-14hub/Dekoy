@@ -299,6 +299,7 @@ function profile(){
  show(`<article class="profile"><div class="avatar"></div><h2 id="dialog-title">Wano Guest</h2><p>${saved.length} saved · ${recent.length} recently opened</p>
  <p>${limited?'Storage is limited. Changes may be lost on reload.':'Your list and recent titles stay on this device.'} Dekoy saves episode progress on this device. External services manage their own playback history.</p>
  <button class="ts-button" onclick="modal.close();go(3)">${icon('list')} My List</button></article>`)
+ LibraryTransfer.mount(modal.querySelector('.profile'))
  LocalPlayer.mount(modal.querySelector(".profile"))
 }
 modal.onclose=()=>{

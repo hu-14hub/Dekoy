@@ -1,8 +1,16 @@
 # Dekoy
 
+## Windows desktop
+
+Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build from source, run `.\native\Desktop\build.ps1` in PowerShell. The C++20 Win32 shell hosts the existing interface in WebView2 and starts its own local Node service. Episode playback still opens the separate native MPV window.
+
+See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
+
+## Browser mode
+
 Open `index.html` directly in a current browser or serve this directory as a static site. No build, account, API key, OAuth token or client secret is needed. Public metadata comes from the [AniList GraphQL API](https://docs.anilist.co/). Allow HTTPS connections to graphql.anilist.co and images from AniList CDNs.
 
-For in-app trailers on Windows, install Node.js and double-click `Start Dekoy.cmd`. Keep the terminal open while watching. Alternatively serve the site over HTTP or HTTPS. Direct file URLs lack the referrer YouTube requires. Browser storage is separate for each origin, so lists saved under file URLs stay there.
+For trailers in browser mode on Windows, install Node.js and run `node serve.cjs --open`. Keep the terminal open while watching. Alternatively serve the site over HTTP or HTTPS. Direct file URLs lack the referrer YouTube requires. Browser storage is separate for each origin, so lists saved under file URLs stay there.
 
 The details query requests AniList’s trailer site and ID. `trailer.js` shows Play Trailer for supported YouTube and Dailymotion IDs and loads the provider iframe only on click. Back or Escape returns to details. Availability and playback restrictions depend on the provider.
 

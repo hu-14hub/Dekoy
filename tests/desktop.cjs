@@ -1,0 +1,160 @@
+// Only the test process enables a loopback debugger. Use a temporary WebView2 profile.
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const path=require('node:path')
+const fs=require('node:fs')
+const {spawn,execFileSync}=require('node:child_process')
+const {setTimeout:delay}=require('node:timers/promises')
+const {once}=require('node:events')
+const root=path.resolve(__dirname,'..')
+const exe=path.join(root,'DEKOY.exe')
+const build=path.join(root,'native/DekoyPlayer/build')
+const profile=fs.mkdtempSync(path.join(build,'desktop-test-'))
+const library=path.join(profile,'library')
+const origin='http://127.0.0.1:4180/'
+const errors=[]
+const live=process.argv.includes('--live')
+let app,p
+async function start(){
+ app=spawn(exe,[],{cwd:profile,env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:profile,
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=0',
+  DEKOY_LIBRARY:library,DEKOY_SOURCES:path.join(profile,'empty.json')}})
+ for(let i=0;i<120;i++){
+  await delay(200)
+  assert.equal(app.exitCode,null,'Close the running DEKOY desktop window before testing')
+  const file=path.join(profile,'EBWebView','DevToolsActivePort')
+  if(!fs.existsSync(file))continue
+  const [port]=fs.readFileSync(file,'utf8').split(/\r?\n/)
+  if(!Number(port))continue
+  const browser=await chromium.connectOverCDP('http://127.0.0.1:'+port).catch(()=>null)
+  if(!browser)continue
+  p=browser.contexts()[0].pages()[0]
+  if(!p)continue
+  p.on('pageerror',e=>errors.push(e.message))
+  p.setDefaultTimeout(16000)
+  await p.waitForURL(origin+'*',{waitUntil:'domcontentloaded'})
+  return
+ }
+ throw Error('No test WebView2 endpoint')
+}
+async function close(){
+ if(!app||app.exitCode!==null)return
+ const ended=once(app,'exit')
+ execFileSync('powershell.exe',['-NoProfile','-Command','(Get-Process -Id '+app.pid+').CloseMainWindow()'],{windowsHide:true})
+ const timeout=setTimeout(()=>app.kill(),8000)
+ const [code]=await ended
+ clearTimeout(timeout)
+ assert.equal(code,0)
+ for(let i=0;i<30;i++){
+  if(!await fetch(origin).catch(()=>null))return
+  await delay(150)
+ }
+ throw Error('Desktop server did not exit')
+}
+async function test(){
+ fs.mkdirSync(path.join(library,'21'),{recursive:true})
+ execFileSync(path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'),
+ ['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24','-t','30','-c:v','libx264',
+ '-preset','ultrafast',path.join(library,'21/892.mp4')],{windowsHide:true})
+ await start()
+ if(live){
+  await p.waitForSelector('#discover .collection:nth-child(7),#discover .statusline')
+  assert.equal(await p.locator('#discover .collection').count(),7,await p.locator('#discover').innerText().then(s=>s.slice(-130)))
+  await p.screenshot({path:path.join(build,'desktop.jpg'),quality:85})
+  await p.click('#search')
+  await p.fill('input[type=search]','Death Note')
+  await p.locator('.results .card').filter({hasText:/Death Note/i}).first().click()
+  await p.waitForSelector('.title-preview')
+  await p.keyboard.press('Escape')
+  await p.evaluate(()=>details(MediaModel.key(154587)))
+  await p.click('.trailer-action')
+  const trailer=p.frameLocator('.trailer-stage iframe').locator('video').first()
+  await trailer.evaluate(el=>{el.muted=true})
+  await p.waitForTimeout(1200)
+  await trailer.evaluate(el=>new Promise((resolve,reject)=>{
+   if(el.currentTime>0)return resolve()
+   el.addEventListener('playing',()=>resolve(),{once:true})
+   el.play().catch(()=>{})
+   setTimeout(()=>reject(Error('No playback: '+document.body.innerText.slice(0,150))),12000)
+  }))
+  await p.click('.trailer-bar button')
+  await p.keyboard.press('Escape')
+  console.log('Trailer playback and return passed')
+  console.log('Live AniList home, search and details passed')
+ }
+ // Exercise the native window while the WebView is active.
+ const resize=action=>execFileSync('powershell.exe',['-NoProfile','-Command',`
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class Bounds {
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int how);
+ [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int ht,bool paint);
+}
+"@
+  $window=(Get-Process -Id ${app.pid}).MainWindowHandle
+  ${action}
+ `],{windowsHide:true})
+ const before=await p.evaluate(()=>innerWidth)
+ resize('[Bounds]::ShowWindow($window,9); [Bounds]::MoveWindow($window,20,20,720,620,$true)')
+ await p.waitForFunction(()=>innerWidth<=720)
+ const narrow=await p.evaluate(()=>innerWidth)
+ await p.evaluate(()=>document.documentElement.requestFullscreen())
+ await p.waitForFunction(w=>innerWidth>w,narrow)
+ await p.evaluate(()=>document.exitFullscreen())
+ await p.waitForFunction(w=>innerWidth===w,narrow)
+ resize('[Bounds]::ShowWindow($window,3)')
+ await p.waitForFunction(w=>innerWidth===w,before)
+ console.log('Resize, fullscreen and restored window bounds passed')
+ await p.route('https://**/*',r=>r.abort())
+ await p.evaluate(()=>sessionStorage.clear())
+ await p.goto(origin,{waitUntil:'domcontentloaded'})
+ await p.waitForSelector('#hero .ts-button')
+ for(const n of [2,3,1]){
+  await p.click('nav button:nth-child('+n+')')
+  await p.waitForSelector(n===1?'#hero':'.library')
+ }
+ await p.click('#hero .save0')
+ await p.click('nav button:last-child')
+ await p.click('.card[data-id="0"]')
+ await p.keyboard.press('Escape')
+ await p.click('aside .avatar')
+ await p.click('summary')
+ await p.locator('details input[type=file]').setInputFiles({name:'library.json',mimeType:'application/json',
+  buffer:Buffer.from(JSON.stringify({version:1,list:[199],recent:[21],autoplay:false,cards:[],
+   progress:[{id:21,arc:true,latest:892,episodes:{892:{position:4,duration:30,done:false}}}]}))})
+ await p.waitForFunction(()=>saved.includes(8)&&saved.includes(0))
+ assert.deepEqual(await p.evaluate(()=>LibraryTransfer.snapshot().list),[21,199])
+ await p.click('#brand')
+ await p.click('[data-continue="0"]')
+ const play=p.locator('[data-play]')
+ await play.filter({hasText:'Resume Episode 892'}).click()
+ await p.locator('.episode-playback [role=status]').filter({hasText:/892 · 0:0[5-9]/}).waitFor()
+ await play.click()
+ await play.filter({hasText:/^Resume$/}).waitFor()
+ await p.click('.source-stop')
+ await play.filter({hasText:'Resume Episode 892'}).waitFor()
+ await p.evaluate(()=>{modal.close();return showEpisodes(8)})
+ await play.filter({hasText:'Choose local file'}).waitFor()
+ console.log('Desktop navigation, saved titles, library merge and native MPV resume/pause/stop passed')
+ await close()
+ await start()
+ await p.waitForSelector('[data-continue="0"]')
+ assert.deepEqual(await p.evaluate(()=>LibraryTransfer.snapshot().list),[21,199])
+ assert(await p.evaluate(()=>WatchHistory.entry(0,892).position>=5))
+ const duplicate=spawn(exe,[],{cwd:profile})
+ assert.equal((await once(duplicate,'exit'))[0],0)
+ await p.evaluate(()=>{location.href='https://example.invalid/'})
+ await delay(350)
+ assert(p.url().startsWith(origin))
+ await p.click('[data-continue="0"]')
+ await p.locator('[data-play]').filter({hasText:'Resume Episode 892'}).click()
+ await p.locator('[data-play]').filter({hasText:'Pause'}).waitFor()
+ assert.deepEqual(errors,[])
+ await close()
+ console.log('Profile persistence, single instance, navigation guard and shutdown passed')
+}
+test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
+ await close()
+ process.exit(process.exitCode||0)
+})
