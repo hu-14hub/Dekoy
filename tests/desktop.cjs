@@ -7,7 +7,13 @@ const {spawn,execFileSync}=require('node:child_process')
 const {setTimeout:delay}=require('node:timers/promises')
 const {once}=require('node:events')
 const root=path.resolve(__dirname,'..')
-const exe=path.join(root,'DEKOY.exe')
+const packaged=process.env.DEKOY_TEST_INSTALL
+const exe=path.join(packaged||root,'DEKOY.exe')
+const environment={...process.env}
+if(packaged){
+ for(const key of Object.keys(environment))if(/^(path|node_path|node_options)$/i.test(key))delete environment[key]
+ environment.PATH=path.join(process.env.SystemRoot,'System32')
+}
 const build=path.join(root,'native/DekoyPlayer/build')
 const profile=fs.mkdtempSync(path.join(build,'desktop-test-'))
 const library=path.join(profile,'library')
@@ -16,7 +22,7 @@ const errors=[]
 const live=process.argv.includes('--live')
 let app,p
 async function start(){
- app=spawn(exe,[],{cwd:profile,env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:profile,
+ app=spawn(exe,[],{cwd:profile,env:{...environment,WEBVIEW2_USER_DATA_FOLDER:profile,
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port=0',
   DEKOY_LIBRARY:library,DEKOY_SOURCES:path.join(profile,'empty.json')}})
  for(let i=0;i<120;i++){

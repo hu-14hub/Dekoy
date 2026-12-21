@@ -1,0 +1,54 @@
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.12.0')
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path "$PSScriptRoot/../..").Path
+$build="$root/native/DekoyPlayer/build"
+$cache="$build/package"
+$dist="$root/dist"
+$app="$cache/app"
+New-Item -ItemType Directory -Force $app,$dist | Out-Null
+
+function Get-VerifiedFile($name,$url,$digest) {
+    $file="$cache/$name"
+    if (!(Test-Path $file) -or (Get-FileHash $file).Hash -ne $digest) {
+        curl.exe -fLsS --retry 3 -o $file $url
+        if ($LASTEXITCODE) { throw "Download failed for $name" }
+    }
+    if ((Get-FileHash $file).Hash -ne $digest) { throw "Invalid checksum for $name" }
+}
+Get-VerifiedFile nsis.zip 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip' 'C7D27F780DDB6CFFB4730138CD1591E841F4B7EDB155856901CDF5F214394FA1'
+Get-VerifiedFile node.zip 'https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip' '3A86E25CDDBF8D669289F91130C59BA6B0D4A0F4726A5A1D85F26EA50806920C'
+Get-VerifiedFile WebView2.exe 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/d12b912b-206f-4527-a4ae-0133f69b69e6/MicrosoftEdgeWebView2RuntimeInstallerX64.exe' '6CC7C2C8B4B220AAC1D593AA80B1BEC425933CFC5C57F2A0156409FC13580E01'
+$signature=Get-AuthenticodeSignature "$cache/WebView2.exe"
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') {
+    throw 'Invalid WebView2 installer signature'
+}
+tar.exe -xf "$cache/nsis.zip" -C $cache
+if ($LASTEXITCODE) { throw 'NSIS extraction failed' }
+$node='node-v26.14.0-win-x64'
+tar.exe -xf "$cache/node.zip" -C $cache "$node/node.exe" "$node/LICENSE"
+if ($LASTEXITCODE) { throw 'Node extraction failed' }
+& "$root/native/Desktop/build.ps1" -ShellOnly -DistributionDir $app
+New-Item -ItemType Directory -Force "$app/runtime" | Out-Null
+Copy-Item "$cache/$node/node.exe","$cache/$node/LICENSE" "$app/runtime" -Force
+# Include only tracked application files and the exact native outputs.
+$files=git -C $root ls-files
+if ($LASTEXITCODE) { throw 'Build from a Git checkout' }
+$files=@($files | Where-Object { $_ -cmatch '^(index\.html|OFL\.txt|[\w-]+\.(c?js|css)|anilist/[\w-]+\.js|(art|logos)/[\w.-]+\.(jpg|svg|png|webp|md))$' })
+foreach ($file in $files) {
+    New-Item -Type Directory -Force (Split-Path "$app/$file") | Out-Null
+    Copy-Item -LiteralPath "$root/$file" -Destination "$app/$file" -Force
+}
+$files+='DEKOY.exe','WebView2Loader.dll','WebView2Loader.LICENSE.txt','libmpv-2.dll','LICENSE.LGPL','runtime/node.exe','runtime/LICENSE'
+$files=$files | ForEach-Object { $_.Replace('/','\') }
+$files | ForEach-Object {
+    $dir=Split-Path $_
+    'SetOutPath "$INSTDIR\'+$dir+'"'
+    'File "${CACHE}\app\'+$_+'"'
+} | Set-Content -Encoding ascii "$cache/install.nsh"
+$files | ForEach-Object { 'Delete "$INSTDIR\'+$_+'"' } | Set-Content -Encoding ascii "$cache/remove.nsh"
+$target="$dist/DEKOY-$Version-windows-x64-setup.exe"
+& "$cache/nsis-3.11/makensis.exe" /V2 "/DCACHE=$cache" "/DVERSION=$Version" "/DTARGET=$target" "$PSScriptRoot/setup.nsi"
+if ($LASTEXITCODE) { throw 'Installer build failed' }
+$hash=(Get-FileHash $target).Hash.ToLowerInvariant()
+"$hash  $(Split-Path $target -Leaf)" | Set-Content -Encoding ascii "$target.sha256"
+Write-Host "Built $target ($hash)"

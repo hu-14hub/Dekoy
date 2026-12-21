@@ -325,7 +325,7 @@ int run(HINSTANCE instance){
     DwmSetWindowAttribute(h,20,&dark,sizeof(dark));
     ShowWindow(h,SW_SHOWMAXIMIZED);
     if(!app.server.launch(fs::path(exe).parent_path()))
-        app.fail(L"Cannot launch DEKOY. Install Node.js and check that node.exe is on PATH.");
+        app.fail(L"Cannot launch the local service. Repair the DEKOY installation or check Node.js in development builds.");
     else SetTimer(h,1,50,nullptr);
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0){

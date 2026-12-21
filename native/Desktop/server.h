@@ -9,9 +9,14 @@ struct Server {
     ULONGLONG started=0;
     bool ready=false;
     bool launch(const fs::path& root) {
+#ifdef DEKOY_PACKAGED
+        const auto executable=root/L"runtime"/L"node.exe";
+        const auto node=executable.c_str();
+#else
         wchar_t node[32768]{};
         DWORD n=SearchPathW(_wgetenv(L"PATH"),L"node.exe",nullptr,std::size(node),node,nullptr);
         if (!n || n>=std::size(node)) return false;
+#endif
         job.h=CreateJobObjectW(nullptr,nullptr);
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
         info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

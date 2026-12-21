@@ -2,6 +2,8 @@
 
 ## Windows desktop
 
+For a standalone Windows x64 installation, run the installer from "dist" and open **DEKOY Desktop** from Start. See the [packaging guide](native/Packaging/README.md) for building, verifying, repairing and uninstalling the package.
+
 Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build from source, run `.\native\Desktop\build.ps1` in PowerShell. The C++20 Win32 shell hosts the existing interface in WebView2 and starts its own local Node service. DEKOY.exe renders MPV video and controls directly in its window. Press F11 for fullscreen or use the player’s back button to return to the library.
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.

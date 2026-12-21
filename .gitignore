@@ -11,6 +11,7 @@ Thumbs.db
 /art/*.txt
 
 # Windows desktop build outputs
+/dist/
 /DEKOY.exe
 /WebView2Loader.dll
 /WebView2Loader.LICENSE.txt
