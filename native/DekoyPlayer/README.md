@@ -118,7 +118,7 @@ For a visible check, play a file, resize while playing, minimize and restore, an
 
 This is a local development build. Review third-party notices and redistribution requirements before packaging.
 
-## Phase 17.2 — live Anime4K presets
+## Phase 17.3 — Anime4K player settings
 
 The development desktop and standalone player share the libmpv D3D11 path.
 Set DEKOY_ANIME4K=1 in the launching process before starting a fresh player.
@@ -138,7 +138,13 @@ The nine unmodified MIT-licensed files in Anime4K retain their copyright notices
 Source: [Anime4K v4.0.1](https://github.com/bloc97/Anime4K/releases/tag/v4.0.1),
 Anime4K_v4.0.zip SHA-256 139CD282086457C5ADC79CAF7B75B8B825091D71C9B54958C18745FEA62D7ED7.
 Each preset applies Clamp Highlights, Restore CNN and Upscale CNN x2 in order.
-Use F5 while the video has focus to cycle the following modes or use the number row directly.
+Click the gear beside Audio or press G to open the frosted Anime4K menu.
+A checkmark indicates the applied preset. A dot under the gear indicates enhancement is on.
+Choose a row with the mouse or use Up/Down, Home/End and Enter or Space.
+Escape dismisses the menu without selecting. Use Tab or Shift+Tab to focus the gear
+and Enter to open it. Scroll the wheel to navigate in short windows.
+F5 cycles the following modes while the video has focus. Ctrl with a number-row key
+selects a preset directly. These shortcuts also work with the menu open.
 
 | Key | DEKOY_ANIME4K | CNN size |
 | --- | --- | --- |
@@ -168,3 +174,8 @@ The configured flag alone cannot prove GPU execution. Frame readback runs only i
 To test live switching in the embedded development build, close other DEKOY instances
 and run node tests/desktop.cjs --anime4k from the repository root with Playwright Core
 available. The test uses its own local library and WebView2 profile.
+
+Run .\test-ui.ps1 from native/DekoyPlayer for the native control tests, including
+paused selection and keyboard shortcuts. The Direct2D menu samples only its own
+backdrop before drawing the controls. If the blur resources cannot be created,
+a dark panel keeps the menu readable.

@@ -80,7 +80,6 @@ constexpr UINT repaint = WM_APP + 3;
 struct Window {
     HWND host = nullptr;
     ui::Overlay overlay;
-    anime4k::Controller enhancement;
     bool testPresets = false;
     unsigned switches = 0;
     Bridge bridge;
@@ -177,14 +176,13 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                     throw std::runtime_error("Preset switch failed");
                 ++state->switches;
             } else {
-                state->overlay.feedback(l ? std::wstring(L"Anime4K · ") + anime4k::names[w]
-                                          : L"Anime4K preset unavailable");
+                state->overlay.presetChanged(static_cast<anime4k::Preset>(w),l!=0);
             }
             PostMessageW(hwnd, repaint, 0, 0);
             return 0;
         }
         if (state->renderer && msg == WM_KEYDOWN && !(l & (1L << 30))) {
-            auto& preset = state->enhancement.requested;
+            auto& preset = state->overlay.enhancement.requested;
             if (w == VK_F5) {
                 preset = static_cast<anime4k::Preset>((preset.load()+1) % anime4k::Count);
                 return 0;
@@ -350,8 +348,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("ytdl", "no");
     option("input-default-bindings", "no");
     option("vo", "libmpv");
-    window.enhancement.configure(mpv);
-    const bool shaders = window.enhancement.active != anime4k::Off;
+    window.overlay.initializePresets(mpv);
+    const bool shaders = window.overlay.enhancement.active != anime4k::Off;
     if (test) std::printf("anime4k_configured=%d\n", shaders);
     option("sub-auto",window.bridge.stream.empty()?"exact":"no");
     window.overlay.prefs.configure(option);
@@ -378,7 +376,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
         window.overlay.canceled=&window.bridge.cues.canceled;
         window.overlay.navigation=&window.bridge.navigation;
     }
-    std::jthread events([&](std::stop_token stop) { client.run(stop, window.enhancement, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
+    std::jthread events([&](std::stop_token stop) { client.run(stop, window.overlay.enhancement, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
     window.renderer = &renderer;
     renderer.checkPixels = test;
     renderer.testPresets = window.testPresets;

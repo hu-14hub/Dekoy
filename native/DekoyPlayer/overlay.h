@@ -1,14 +1,15 @@
 #pragma once
 #include "canvas.h"
+#include "anime4k.h"
 #include "controls.h"
 
 namespace ui {
-enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Audio, Captions, Speed, SubSettings, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
+enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Enhancement, Audio, Captions, Speed, SubSettings, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
 class Overlay {
     std::vector<Hit> hits;
-    std::vector<Choice> rates, captions, settings, languageList;
+    std::vector<Choice> rates, captions, settings, languageList, presets;
     std::wstring message;
     ULONGLONG messageUntil=0;
 public:
@@ -65,6 +66,7 @@ private:
         return {None,{}};
     }
     const std::vector<Choice>& choices() const {
+        if (menu==Enhancement) return presets;
         if (menu==Audio) return data.audio;
         if (menu==Captions) return captions;
         if (menu==SubSettings) return settings;
@@ -106,6 +108,11 @@ private:
     }
     void choose(int index,int direction=1) {
         if (index<0 || index>=int(choices().size())) return;
+        if (menu==Enhancement) {
+            enhancement.requested=static_cast<anime4k::Preset>(index);
+            menu=None;
+            return;
+        }
         if (menu==Captions) {
             if (choices()[index].value=="file") return picker();
             if (choices()[index].value=="settings") return open(SubSettings);
@@ -147,7 +154,7 @@ private:
         case Rewind: seek(data.time-10); break;
         case Forward: seek(data.time+10); break;
         case Full: PostMessageW(hwnd,WM_APP+4,!fullscreen,0); break;
-        case Audio: case Captions: case Speed: open(id); break;
+        case Enhancement: case Audio: case Captions: case Speed: open(id); break;
         default: break;
         }
     }
@@ -158,6 +165,17 @@ private:
 
 public:
     Mailbox mailbox;
+    anime4k::Controller enhancement;
+    void presetChanged(anime4k::Preset mode,bool ok) {
+        for (int i=0;i<anime4k::Count;++i) presets[i].selected=i==mode;
+        if (menu==Enhancement) cursor=mode;
+        if (!ok) feedback(L"Anime4K preset unavailable");
+        else if (menu!=Enhancement) feedback(std::wstring(L"Anime4K · ")+anime4k::names[mode]);
+    }
+    void initializePresets(mpv_handle* mpv) {
+        enhancement.configure(mpv);
+        for (int i=0;i<anime4k::Count;++i) presets[i].selected=i==enhancement.active;
+    }
     SubtitlePrefs prefs;
     void loadSub(const std::filesystem::path& path) {
         if (!subtitleFile(path)) {
@@ -183,11 +201,16 @@ public:
     std::wstring title;
     bool fullscreen=false;
     Overlay() {
+        for (auto name:anime4k::names) presets.push_back({name,""});
         for (const auto& row:SubtitlePrefs::settings) settings.push_back({row.label,""});
         for (const auto& lang:languages) languageList.push_back({lang.name,""});
         for (auto s : {"0.5","0.75","1","1.25","1.5","1.75","2"})
             rates.push_back({wide(s)+L"×",s,false});
     }
+#ifdef DEKOY_UI_TEST
+    bool showPresets() const { return menu==Enhancement; }
+    bool selectedPreset(int index) const { return presets[index].selected; }
+#endif
     bool hidden() const { return !visible; }
     bool tick() {
         bool hold=data.paused||data.buffering||drag!=None||menu!=None||focus!=None||!data.error.empty();
@@ -206,6 +229,7 @@ public:
     }
     HWND window=nullptr;
     bool key(HWND hwnd,WPARAM code) {
+        if (code=='G') { open(Enhancement); reveal(); return true; }
         if (code=='L') { picker(); return true; }
         if (code==VK_OEM_4 || code==VK_OEM_6 || code==VK_BACK) {
             adjust(SubtitlePrefs::Delay,code==VK_BACK?0:code==VK_OEM_4?-1:1);
@@ -225,7 +249,7 @@ public:
         } else if (code=='D' && available(Stats)) activate(hwnd,Stats);
         else if (code==VK_ESCAPE && statistics) statistics=false;
         else if (code==VK_TAB) {
-            constexpr Control order[]={Back,Stats,Skip,CancelNext,Previous,Next,Seek,Mute,Volume,Rewind,Play,Forward,Audio,Captions,Speed,Full};
+            constexpr Control order[]={Back,Stats,Skip,CancelNext,Previous,Next,Seek,Mute,Volume,Rewind,Play,Forward,Enhancement,Audio,Captions,Speed,Full};
             constexpr int n=int(std::size(order));
             int index=int(std::find(order,order+n,focus)-order);
             bool reverse=GetKeyState(VK_SHIFT)<0;
@@ -287,7 +311,7 @@ public:
                     float offset=target.area.right-mx;
                     choose(target.index,menu==SubSettings && offset>=32 && offset<66?-1:1);
                 }
-                else if (target.id==Audio||target.id==Speed||target.id==Captions) open(target.id);
+                else if (target.id==Enhancement||target.id==Audio||target.id==Speed||target.id==Captions) open(target.id);
                 else menu=None;
             } else if (target.id==Seek || target.id==Volume) {
                 drag=target.id;
@@ -323,7 +347,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     hits.clear();
     const bool showStats=statistics && available(Stats) && menu==None;
     if (!visible && !skip && !countdown && !showStats) return;
-    scale=std::min({pixelsX/720.f,pixelsY/350.f,
+    scale=std::min({pixelsX/760.f,pixelsY/350.f,
         std::clamp(std::min(pixelsX/960.f,pixelsY/520.f),.85f,1.85f)});
     float w=pixelsX/scale,h=pixelsY/scale;
     float y=h-48,bar=h-109,mid=w/2;
@@ -389,6 +413,14 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         prompts();
         return;
     }
+    int count=int(choices().size());
+    int rows=std::clamp(count,1,std::max(1,int((bar-100)/36)));
+    float right=w-31,left=right-(menu==Speed?196:menu==SubSettings?354:290),bottom=bar-22,top=bottom-54-rows*36;
+    auto panel=RectF(left,top,right,bottom);
+    bool glass=menu!=None && c.prepareGlass(panel,scale);
+#ifdef DEKOY_UI_TEST
+    if (menu!=None && !glass) throw std::runtime_error("Glass capture failed");
+#endif
     c.begin(scale,opacity,w,h);
     std::wstring tooltip;
     float tipX=0;
@@ -479,6 +511,8 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         c.line(x+side*3,y-11,x-side*2,y-7);
         c.text(L"10",center(x,y+1,20,17),11);
     }
+    button(Enhancement,w-257,L"Anime4K settings   G",L'\uE713');
+    if (!presets[anime4k::Off].selected) c.box(center(w-257,y+17,4,4),2);
     button(Audio,w-207,L"Audio tracks");
     for (int i=-2;i<=2;++i) c.box(center(w-207+i*5,y,2.8f,i==0?22:i%2?14:8),1.4f);
     button(Captions,w-157,L"Subtitles");
@@ -498,20 +532,16 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     if (menu!=None) {
         for (auto& rate:rates) rate.selected=std::abs(std::stod(rate.value)-data.speed)<.001;
         const auto& list=choices();
-        int count=int(list.size());
         cursor=std::clamp(cursor,0,std::max(0,count-1));
-        int rows=std::clamp(count,1,std::max(1,int((bar-100)/36)));
         first=std::clamp(first,std::max(0,cursor-rows+1),std::min(cursor,std::max(0,count-rows)));
-        float right=w-31,left=right-(menu==Speed?196:menu==SubSettings?354:290),bottom=bar-22,top=bottom-54-rows*36;
-        auto panel=RectF(left,top,right,bottom);
-        c.box(panel,19,.99f,0x1b1c21);
-        c.border(panel,19,.19f);
+        c.glass(panel,glass);
+        if (menu==Enhancement) c.text(L"Cycle   F5",RectF(right-104,top,right-10,top+42),13,false,.72f);
         bool nested=menu==Languages||menu==SubSettings;
         if (nested) {
             add(ParentMenu,RectF(left,top,right,top+42),nullptr);
             c.icon(L'\uE76B',left+23,top+21,13);
         }
-        c.text(menu==Audio?L"Audio":menu==Captions?L"Subtitles":menu==Languages?L"Preferred language":
+        c.text(menu==Enhancement?L"Anime4K":menu==Audio?L"Audio":menu==Captions?L"Subtitles":menu==Languages?L"Preferred language":
                menu==SubSettings?L"Subtitle settings":L"Playback speed",
                RectF(left+(nested?40:19),top,right-10,top+42),15,true,.75f);
         for (int j=0;j<rows;++j) {
@@ -521,6 +551,12 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             if (!count) { c.text(L"No tracks available",r,14); break; }
             bool over=add(Item,r,nullptr,index);
             if (over||cursor==index) c.box(r,10,over?.23f:.13f);
+            if (menu==Enhancement) {
+                if (cursor==index && mx<0) c.border(r,10,.75f);
+                auto cap=center(right-76,cy,61,23);
+                c.box(cap,7,.09f);
+                c.text(L"Ctrl + "+std::to_wstring(index),cap,12,false,.86f);
+            }
             c.text(list[index].label,RectF(left+19,r.top,right-46,r.bottom),15,true);
             if (menu==SubSettings && index!=SubtitlePrefs::Reset) {
                 c.text(prefs.label(index),RectF(right-190,r.top,right-74,r.bottom),14,false,.85f);

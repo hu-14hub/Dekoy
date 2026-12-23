@@ -1,4 +1,7 @@
 #pragma once
+#include <initguid.h>
+#include <d2d1effects.h>
+#include <cguid.h>
 #include <d2d1_1.h>
 #include <dwrite_3.h>
 #include <filesystem>
@@ -26,6 +29,9 @@ class Canvas {
     ComPtr<ID2D1Device> graphics;
     ComPtr<ID2D1DeviceContext> dc;
     ComPtr<ID2D1SolidColorBrush> brush;
+    ComPtr<ID2D1Bitmap1> target, backdrop;
+    ComPtr<ID2D1Effect> blur;
+    ComPtr<ID2D1ImageBrush> frost;
     ComPtr<ID2D1LinearGradientBrush> fade;
     ComPtr<IDWriteFactory> fonts;
     ComPtr<IDWriteFontCollection1> uiFonts;
@@ -60,7 +66,13 @@ class Canvas {
         return brush.Get();
     }
 public:
-    void detach() { if (dc) dc->SetTarget(nullptr); }
+    void detach() {
+        if (dc) dc->SetTarget(nullptr);
+        target.Reset();
+        frost.Reset();
+        blur.Reset();
+        backdrop.Reset();
+    }
     void reset() {
         detach();
         brush.Reset();
@@ -94,12 +106,46 @@ public:
             checkDX(dc->CreateLinearGradientBrush(LinearGradientBrushProperties(Point2F(),Point2F(0,1)),
                                                    collection.Get(),&fade),"Overlay gradient");
         }
-        ComPtr<ID2D1Bitmap1> bitmap;
         auto props = BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
             PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
-        checkDX(dc->CreateBitmapFromDxgiSurface(surface.Get(),&props,&bitmap),"Overlay target");
-        dc->SetTarget(bitmap.Get());
+        checkDX(dc->CreateBitmapFromDxgiSurface(surface.Get(),&props,&target),"Overlay target");
+        dc->SetTarget(target.Get());
         dc->SetDpi(96,96);
+    }
+    // Capture just the panel before BeginDraw. All copies and filtering stay on the GPU.
+    bool prepareGlass(Rect panel,float scale) {
+        auto area=RectU(UINT(panel.left*scale),UINT(panel.top*scale),
+                        UINT(std::ceil(panel.right*scale)),UINT(std::ceil(panel.bottom*scale)));
+        auto size=SizeU(area.right-area.left,area.bottom-area.top);
+        if (!frost || backdrop->GetPixelSize().width!=size.width || backdrop->GetPixelSize().height!=size.height) {
+            frost.Reset();
+            blur.Reset();
+            backdrop.Reset();
+            auto props=BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,target->GetPixelFormat(),96,96);
+            if (FAILED(dc->CreateBitmap(size,nullptr,0,&props,&backdrop)) ||
+                FAILED(dc->CreateEffect(CLSID_D2D1GaussianBlur,&blur))) return false;
+            blur->SetInput(0,backdrop.Get());
+            blur->SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE,D2D1_BORDER_MODE_HARD);
+            ComPtr<ID2D1Image> output;
+            blur->GetOutput(&output);
+            auto region=ImageBrushProperties(RectF(0,0,float(size.width),float(size.height)));
+            if (FAILED(dc->CreateImageBrush(output.Get(),&region,nullptr,&frost))) return false;
+        }
+        if (FAILED(backdrop->CopyFromBitmap(nullptr,target.Get(),&area))) return false;
+        blur->SetInput(0,backdrop.Get(),TRUE);
+        blur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,10.f*scale);
+        frost->SetTransform(Matrix3x2F::Scale(1/scale,1/scale)*Matrix3x2F::Translation(panel.left,panel.top));
+        return true;
+    }
+    void glass(Rect panel,bool ready) {
+        auto shape=RoundedRect(panel,19,19);
+        if (ready) dc->FillRoundedRectangle(shape,frost.Get());
+        box(panel,19,ready?.72f:.97f,0x10141e);
+        fade->SetStartPoint(Point2F(0,panel.bottom));
+        fade->SetEndPoint(Point2F(0,panel.top));
+        fade->SetOpacity(.24f);
+        dc->FillRoundedRectangle(shape,fade.Get());
+        border(panel,19,.26f);
     }
     void begin(float scale, float opacity, float w, float h,bool shadeVideo=true) {
         alpha = opacity;
