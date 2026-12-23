@@ -34,6 +34,7 @@ Copy-Item "$cache/$node/node.exe","$cache/$node/LICENSE" "$app/runtime" -Force
 $files=git -C $root ls-files
 if ($LASTEXITCODE) { throw 'Build from a Git checkout' }
 $files=@($files | Where-Object { $_ -cmatch '^(index\.html|OFL\.txt|[\w-]+\.(c?js|css)|anilist/[\w-]+\.js|(art|logos)/[\w.-]+\.(jpg|svg|png|webp|md))$' })
+$files+='Manrope.ttf'
 $files+=@(git -C $root ls-files 'streaming/*.cjs' 'streaming/*.mjs' 'streaming/package*.json')
 foreach ($file in $files) {
     New-Item -Type Directory -Force (Split-Path "$app/$file") | Out-Null

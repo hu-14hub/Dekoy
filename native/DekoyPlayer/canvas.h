@@ -1,6 +1,7 @@
 #pragma once
 #include <d2d1_1.h>
-#include <dwrite.h>
+#include <dwrite_3.h>
+#include <filesystem>
 #include <map>
 #include <windowsx.h>
 
@@ -27,7 +28,31 @@ class Canvas {
     ComPtr<ID2D1SolidColorBrush> brush;
     ComPtr<ID2D1LinearGradientBrush> fade;
     ComPtr<IDWriteFactory> fonts;
+    ComPtr<IDWriteFontCollection1> uiFonts;
     std::map<int,ComPtr<IDWriteTextFormat>> styles;
+
+    // Private collection shared by all text styles. Never install a system font.
+    void loadTypeface() {
+        wchar_t exe[32768];
+        const DWORD length=GetModuleFileNameW(nullptr,exe,32768);
+        if (!length || length>=32768) return;
+        const auto path=std::filesystem::path(exe).parent_path()/L"Manrope.ttf";
+        ComPtr<IDWriteFactory5> factory;
+        ComPtr<IDWriteFontFile> file;
+        ComPtr<IDWriteFontSetBuilder1> builder;
+        ComPtr<IDWriteFontSet> set;
+        ComPtr<IDWriteFontCollection1> collection;
+        UINT32 index=0;
+        BOOL found=FALSE;
+        if (SUCCEEDED(fonts.As(&factory)) &&
+            SUCCEEDED(fonts->CreateFontFileReference(path.c_str(),nullptr,&file)) &&
+            SUCCEEDED(factory->CreateFontSetBuilder(&builder)) &&
+            SUCCEEDED(builder->AddFontFile(file.Get())) &&
+            SUCCEEDED(builder->CreateFontSet(&set)) &&
+            SUCCEEDED(factory->CreateFontCollectionFromFontSet(set.Get(),&collection)) &&
+            SUCCEEDED(collection->FindFamilyName(L"Manrope",&index,&found)) && found)
+            uiFonts=collection;
+    }
     float alpha = 1;
 
     ID2D1Brush* ink(float opacity, UINT color) {
@@ -54,8 +79,14 @@ public:
             checkDX(factory->CreateDevice(device.Get(),&graphics),"Overlay device");
             checkDX(graphics->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&dc),"Overlay context");
             checkDX(dc->CreateSolidColorBrush(ColorF(0xffffff),&brush),"Overlay brush");
-            if (!fonts) checkDX(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
-                reinterpret_cast<IUnknown**>(fonts.GetAddressOf())),"DirectWrite");
+            if (!fonts) {
+                checkDX(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+                    reinterpret_cast<IUnknown**>(fonts.GetAddressOf())),"DirectWrite");
+                loadTypeface();
+#ifdef DEKOY_UI_TEST
+                if (!uiFonts) throw std::runtime_error("Manrope unavailable");
+#endif
+            }
             dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             D2D1_GRADIENT_STOP stops[] = {{0,ColorF(0,0.f)},{0.45f,ColorF(0,0.34f)},{1,ColorF(0,0.86f)}};
             ComPtr<ID2D1GradientStopCollection> collection;
@@ -102,7 +133,8 @@ public:
               bool glyph=false,UINT color=0xffffff) {
         auto& format=styles[glyph?-size:size];
         if (!format) {
-            checkDX(fonts->CreateTextFormat(glyph?L"Segoe MDL2 Assets":L"Segoe UI",nullptr,
+            checkDX(fonts->CreateTextFormat(glyph?L"Segoe MDL2 Assets":(uiFonts?L"Manrope":L"Segoe UI"),
+                glyph?nullptr:uiFonts.Get(),
                 glyph?DWRITE_FONT_WEIGHT_NORMAL:DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,float(size),L"en-us",&format),"Overlay font");
             format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);

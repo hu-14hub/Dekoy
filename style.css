@@ -11,7 +11,7 @@
  --shadow:0 12px 34px #0003;--ease:220ms cubic-bezier(.2,.65,.25,1);
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--base);color:var(--text);font:16px/1.45 'Public Sans','Segoe UI',sans-serif;padding-bottom:60px}
+body{margin:0;background:var(--base);color:var(--text);font:16px/1.45 var(--ui-font);padding-bottom:60px}
 body:has(dialog[open]){overflow:hidden}
 button,input,a{font:inherit;color:inherit;background:none;border:0;text-decoration:none;padding:0}
 button,a{cursor:pointer;font-weight:600;transition:transform var(--ease),background-color var(--ease),opacity var(--ease);touch-action:manipulation}
@@ -367,7 +367,7 @@ dialog .cover+article .title-logo,dialog .ep-message .title-logo{
   select:not([multiple]) option{
    display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:37px;padding:6px 12px;
    overflow-wrap:anywhere;white-space:normal;cursor:pointer;border-radius:12px;background:transparent;color:#f4f6fb;
-   font:500 15px/1.4 'Public Sans','Segoe UI',sans-serif;font-variant-numeric:tabular-nums
+   font:500 15px/1.4 var(--ui-font);font-variant-numeric:tabular-nums
   }
   select option::checkmark{order:1;content:'✓';font:16px 'Segoe UI Symbol',sans-serif}
   select:not([multiple]) option:checked{background:#eff6ff35;color:white;font-weight:600}
