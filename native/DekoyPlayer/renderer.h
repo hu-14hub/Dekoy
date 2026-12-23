@@ -87,7 +87,7 @@ class Renderer {
         height = h;
     }
 
-    // Only used by --test-window on a moving test pattern, never during playback.
+    // Read back only in automated tests, never during normal playback.
     void sampleTexture() {
         D3D11_TEXTURE2D_DESC desc{};
         backBuffer->GetDesc(&desc);

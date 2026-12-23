@@ -38,6 +38,7 @@ std::string property(mpv_handle* mpv, const char* key) {
 } // namespace
 #include "bridge.h"
 #include "renderer.h"
+#include "anime4k.h"
 namespace {
 // Sample playback clocks only in the automated, muted smoke test.
 struct Probe {
@@ -322,6 +323,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("ytdl", "no");
     option("input-default-bindings", "no");
     option("vo", "libmpv");
+    const bool shaders = anime4k::configure(mpv);
+    if (test) std::printf("anime4k_configured=%d\n", shaders);
     option("sub-auto",window.bridge.stream.empty()?"exact":"no");
     window.overlay.prefs.configure(option);
     window.overlay.mailbox.prefer(window.overlay.prefs.value[ui::SubtitlePrefs::LanguageRow]);
@@ -349,8 +352,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     }
     std::jthread events([&](std::stop_token stop) { client.run(stop, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
     window.renderer = &renderer;
+    renderer.checkPixels = test;
     if (window.exercise) {
-        renderer.checkPixels = true;
         window.nextStep = video::Clock::now() + std::chrono::milliseconds(850);
     }
     MSG msg{};
@@ -379,6 +382,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
         else window.bridge.emit("{\"v\":1,\"state\":\"%s\"}\n",client.eof ? "ended" : "stopped");
     }
     if (!test) return 0;
+    std::printf("frame_hash=%llu\n", metrics.firstHash);
     const bool playbackOK = client.probe.report(client.eof);
     if (window.exercise) {
         std::printf("reset_resume=%.2f transitions=%u steps=%u changing_pixels=%d\n",

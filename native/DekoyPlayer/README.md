@@ -117,3 +117,31 @@ For a visible check, play a file, resize while playing, minimize and restore, an
 - [FFmpeg 9.1 essentials](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) for test fixtures only.
 
 This is a local development build. Review third-party notices and redistribution requirements before packaging.
+
+## Phase 17.1 — optional Anime4K shader chain
+
+The development desktop and standalone player share the libmpv D3D11 path.
+Set DEKOY_ANIME4K=1 in the launching process before starting a fresh player.
+For example, from native/DekoyPlayer in PowerShell:
+
+~~~powershell
+$env:DEKOY_ANIME4K='1'
+& .\build\bin\DekoyPlayer.exe '..\..\sample.mp4'
+~~~
+
+Unset the variable or use 0 to retain original rendering. No global mpv configuration is loaded.
+The desktop development build reads native/DekoyPlayer/Anime4K relative to DEKOY.exe.
+The standalone build copies Anime4K beside the player. Installer distribution is deferred.
+Missing or empty files disable the entire chain before initialization.
+
+The three unmodified MIT-licensed files in Anime4K retain their copyright notices.
+Source: [Anime4K v4.0.1](https://github.com/bloc97/Anime4K/releases/tag/v4.0.1),
+Anime4K_v4.0.zip SHA-256 139CD282086457C5ADC79CAF7B75B8B825091D71C9B54958C18745FEA62D7ED7.
+Order: Clamp Highlights, Restore CNN M, Upscale CNN x2 M. The upscaler's own
+condition requires both output dimensions to exceed 1.2 times the input.
+The display size and source file remain unchanged.
+
+After build.ps1, run .\test-anime4k.ps1 -Sample <local H.264/AAC MP4 path>
+to compare D3D11 samples of a repeated frame with shaders off and on, then
+exercise the playback suite with shaders enabled. Omit -Sample for generated clips.
+The configured flag alone cannot prove GPU execution. Frame readback runs only in test mode.

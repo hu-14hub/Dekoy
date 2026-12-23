@@ -11,4 +11,5 @@ $subsystem=if ($UiTest) { '-mconsole' } else { '-mwindows' }
 if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
 Copy-Item "$root/mpv/libmpv-2.dll","$root/mpv/LICENSE.LGPL" "$root/bin" -Force
 Copy-Item "$PSScriptRoot/../../Manrope.ttf","$PSScriptRoot/../../OFL.txt" "$root/bin" -Force
+Copy-Item "$PSScriptRoot/Anime4K" "$root/bin" -Recurse -Force
 Write-Host "Built $root/bin/$target"
