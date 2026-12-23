@@ -24,8 +24,9 @@ struct Snapshot {
     Bridge::Transfer transfer;
     int height=0;
     double cache=-1;
+    std::string text;
 #ifdef DEKOY_UI_TEST
-    std::string text,style,font;
+    std::string style,font;
     double size=0;
 #endif
     double delay = 0;
@@ -118,6 +119,7 @@ public:
             pending.pop_back();
         pending.push_back({std::move(key),std::move(value)});
     }
+    std::atomic<bool> previewEnabled{false};
     std::atomic<bool> statsEnabled{false};
     void refresh(Snapshot& out) {
         std::lock_guard guard(lock);
@@ -226,6 +228,9 @@ public:
         client.style=property(mpv,"sub-ass-override");
         client.font=property(mpv,"sub-font");
         client.size=number("sub-font-size",0);
+#else
+        if (previewEnabled) client.text=property(mpv,"sub-text");
+        else client.text.clear();
 #endif
         client.delay=number("sub-delay",0);
         client.speed = number("speed",1);

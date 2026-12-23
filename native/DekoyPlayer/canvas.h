@@ -34,6 +34,10 @@ class Canvas {
     ComPtr<ID2D1ImageBrush> frost;
     ComPtr<ID2D1LinearGradientBrush> fade;
     ComPtr<IDWriteFactory> fonts;
+    ComPtr<IDWriteTextFormat> previewFont;
+    std::wstring previewFace;
+    int previewSize=0;
+    bool previewRTL=false;
     ComPtr<IDWriteFontCollection1> uiFonts;
     std::map<int,ComPtr<IDWriteTextFormat>> styles;
 
@@ -192,6 +196,45 @@ public:
         }
         format->SetTextAlignment(left?DWRITE_TEXT_ALIGNMENT_LEADING:DWRITE_TEXT_ALIGNMENT_CENTER);
         dc->DrawText(value.c_str(),UINT(value.size()),format.Get(),r,ink(opacity,color),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+    // A scaled sample, independent of the playback clock and authored ASS tags.
+    void subtitle(std::wstring sample,Rect area,const std::wstring& face,int size,
+                  UINT color,float outline,bool background,int position) {
+        for (auto& ch:sample) if (ch==L'\n' || ch==L'\r') ch=L' ';
+        bool rtl=false;
+        for (auto ch:sample) {
+            if (ch>=0x0590 && ch<=0x08ff) { rtl=true; break; }
+            if ((ch>=L'A' && ch<=L'Z') || (ch>=L'a' && ch<=L'z')) break;
+        }
+        if (!previewFont || face!=previewFace || size!=previewSize || rtl!=previewRTL) {
+            checkDX(fonts->CreateTextFormat(face.c_str(),nullptr,DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size*.46f,
+                rtl?L"ar":L"en-us",previewFont.ReleaseAndGetAddressOf()),"Subtitle preview");
+            previewFace=face;
+            previewSize=size;
+            previewRTL=rtl;
+            previewFont->SetReadingDirection(rtl?DWRITE_READING_DIRECTION_RIGHT_TO_LEFT:
+                                                 DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+            previewFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            previewFont->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            previewFont->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            ComPtr<IDWriteInlineObject> dots;
+            fonts->CreateEllipsisTrimmingSign(previewFont.Get(),&dots);
+            DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
+            previewFont->SetTrimming(&trim,dots.Get());
+        }
+        float y=area.top+18+(area.bottom-area.top-36)*(position-25)/75.f;
+        if (background) box(RectF(area.left,y-17,area.right,y+17),5,.72f,0);
+        auto draw=[&](float x,float dy,UINT rgb) {
+            dc->DrawText(sample.data(),UINT(sample.size()),previewFont.Get(),
+                RectF(area.left+x,y-18+dy,area.right+x,y+18+dy),ink(1,rgb),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        };
+        if (outline>0) {
+            float d=outline*.46f;
+            for (int x=-1;x<=1;++x) for (int j=-1;j<=1;++j)
+                if (x || j) draw(x*d,j*d,0);
+        }
+        draw(0,0,color);
     }
     void icon(wchar_t glyph,float x,float y,int size,UINT color=0xffffff) {
         text(std::wstring(1,glyph),center(x,y,size+10,size+10),size,false,1,true,color);

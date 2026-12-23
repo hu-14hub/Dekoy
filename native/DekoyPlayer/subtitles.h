@@ -39,7 +39,7 @@ struct SubtitlePrefs {
         {L"Outline","sub-outline-size",{{L"Medium","2"},{L"Heavy","3.5"},{L"None","0"},{L"Thin","1"}}},
         {L"Background","sub-border-style",{{L"None","outline-and-shadow"},{L"Dark","background-box"}}},
         {L"Position","sub-pos",{{L"Bottom","100"},{L"Raised","89"},{L"Middle","60"},{L"High","25"}}},
-        {L"ASS / SSA styles","sub-ass-override",{{L"Original","no"},{L"Custom","force"}}},
+        {L"ASS / SSA styles","sub-ass-override",{{L"Original","no"},{L"Custom","strip"}}},
         {L"Reset appearance & sync","",{}}
     };
     std::array<int,RowCount> value{};

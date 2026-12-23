@@ -57,6 +57,9 @@ private:
             feedback(L"Appearance and sync reset");
             return;
         }
+        // Only an explicit appearance edit takes ownership of authored ASS styles.
+        if (delta && row>=P::Size && row<=P::Position && !prefs.value[P::Override])
+            adjust(P::Override,1);
         int& v=prefs.value[row];
         if (row==P::Delay) {
             v=delta?std::clamp(v+delta,-6000,6000):0;
@@ -366,6 +369,7 @@ public:
 };
 
 inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
+    mailbox.previewEnabled=menu==SubSettings;
     mailbox.refresh(data);
     if (menu==Captions) updateCaptions();
     for (size_t n=0;n<languageList.size();++n)
@@ -484,8 +488,9 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         return;
     }
     int count=int(choices().size());
-    int rows=std::clamp(count,1,std::max(1,int((bar-100)/36)));
-    float right=w-31,left=right-(menu==Speed?196:menu==SubSettings?354:290),bottom=bar-22,top=bottom-54-rows*36;
+    float previewHeight=menu==SubSettings?86.f:0.f;
+    int rows=std::clamp(count,1,std::max(1,int((bar-100-previewHeight)/36)));
+    float right=w-31,left=right-(menu==Speed?196:menu==SubSettings?354:290),bottom=bar-22,top=bottom-54-rows*36-previewHeight;
     auto panel=RectF(left,top,right,bottom);
     bool glass=menu!=None && c.prepareGlass(panel,scale);
 #ifdef DEKOY_UI_TEST
@@ -606,6 +611,21 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         cursor=std::clamp(cursor,0,std::max(0,count-1));
         first=std::clamp(first,std::max(0,cursor-rows+1),std::min(cursor,std::max(0,count-rows)));
         c.glass(panel,glass);
+        if (menu==SubSettings) {
+            using P=SubtitlePrefs;
+            auto sample=wide(data.text);
+            if (sample.empty()) sample=prefs.value[P::LanguageRow]==languageIndex("ar")
+                ?L"معاينة الترجمة":L"Subtitle preview";
+            auto area=RectF(left+10,bottom-previewHeight,right-10,bottom-10);
+            c.box(area,12,.13f,0xa5bcdf);
+            c.text(prefs.value[P::Override]?L"Live preview":L"Preview · ASS uses original styles",
+                   RectF(area.left,area.top,area.right,area.top+20),11,false,.78f);
+            c.subtitle(sample,RectF(area.left+6,area.top+19,area.right-6,area.bottom-2),
+                       prefs.label(P::Font),std::atoi(prefs.option(P::Size)),
+                       std::strtoul(prefs.option(P::Color)+1,nullptr,16),
+                       std::atof(prefs.option(P::Outline)),prefs.value[P::Background],
+                       std::atoi(prefs.option(P::Position)));
+        }
         if (menu==Enhancement) {
             std::wstring status=presets[anime4k::Automatic].selected ?
                 std::wstring(L"Auto · ")+anime4k::names[enhancement.effective.load()] : L"Cycle   F5";

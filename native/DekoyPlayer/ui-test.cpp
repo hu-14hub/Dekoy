@@ -141,13 +141,13 @@ void drive(HWND hwnd) {
         break;
     case 25:
         if (std::abs(s.delay+.1)>.001) return;
-        for (int n=0;n<7;++n) { key(VK_DOWN); key(VK_RIGHT); }
+        for (int n=0;n<6;++n) { key(VK_DOWN); key(VK_RIGHT); }
         break;
     case 26: {
-        if (s.style!="force" || s.size<45 || s.font!="Arial") return;
+        if (s.style!="strip" || s.size<45 || s.font!="Arial") return;
         ui::SubtitlePrefs check;
         check.load(overlay.prefs.ini);
-        if (check.value[ui::SubtitlePrefs::Delay]!=0 || !check.value[ui::SubtitlePrefs::Size]) return;
+        if (check.value[ui::SubtitlePrefs::Delay]!=0 || !check.value[ui::SubtitlePrefs::Override] || !check.value[ui::SubtitlePrefs::Size]) return;
         key(VK_HOME); key(VK_RETURN); key(VK_HOME); key(VK_DOWN); key(VK_RETURN);
         break;
     }
