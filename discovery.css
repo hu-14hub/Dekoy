@@ -1,9 +1,5 @@
 .advanced,.links,.statusline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .advanced,.statusline{margin:0 var(--edge) 24px}
-.links>*{
- font:inherit;color:var(--text);background:#24252a;border:none;box-shadow:var(--rim);
- padding:10px 16px;border-radius:24px;font-size:14px;cursor:pointer
-}
 .library>label,.advanced{
  max-width:920px
 }
@@ -23,11 +19,9 @@
 @media(forced-colors:active){
  .advanced select{appearance:auto;background-image:none}
 }
-.links>*:hover{background:#41424b}
 .more{margin:24px auto;padding:0 20px;min-height:42px;font-size:14px}
 .more:disabled{opacity:.6;cursor:wait}
 .statusline,#facts{font-size:14px;color:var(--muted)}
-.statusline button{color:white;text-decoration:underline}
 #facts{margin-top:24px;overflow-wrap:anywhere}
 #facts .statusline{margin:0}
 #facts h3,#facts summary{font-size:18px;letter-spacing:-.025em;color:white;margin:24px 0 12px}
@@ -41,7 +35,7 @@
 .suggestions{grid-template-columns:repeat(2,minmax(0,1fr))}
 .suggestions strong{color:white;font-size:15px}
 .suggestions .sub{font-size:13px}
-.links>*{font-size:13px;text-align:left}
+.links>*{text-align:left}
 .synopsis{white-space:pre-line;max-height:11em;overflow:auto;padding-right:5px}
 #hero .meta{max-height:3.4em}
 .library .filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:5px;scroll-padding:6px}

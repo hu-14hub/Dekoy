@@ -9,11 +9,10 @@
 dialog:has(.trailer-stage){width:min(92vw,148dvh,1780px);max-height:95dvh;background:#000}
 .trailer-stage p{padding:40px;line-height:1.5}
 .trailer-stage{color:white;background:black}
-.trailer-bar{display:flex;align-items:center;gap:18px;padding:12px 18px;background:#141416}
+.trailer-bar{display:flex;align-items:center;gap:18px;padding:12px 18px;background:linear-gradient(115deg,#263347,#151720)}
 .trailer-bar strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trailer-bar span{font-weight:450;color:#bcbcc3}
-.trailer-bar button{background:#ffffff1f;padding:9px 16px 9px 10px;gap:4px;border-radius:40px}
-.trailer-bar button:hover{background:#ffffff38}
+.trailer-bar button{padding:9px 16px 9px 10px;gap:4px}
 .trailer-stage iframe{display:block;border:0;width:100%;height:min(51.75vw,calc(95dvh - 68px),1001px)}
 @media(max-width:780px){
  .title-preview .actions:has(.trailer-action:not([hidden])){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:9px}

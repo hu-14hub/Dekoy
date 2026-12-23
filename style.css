@@ -251,10 +251,27 @@ dialog:has(> .profile){
  border-radius:28px
 }
 dialog:has(> .profile)::backdrop{background:#03071370;backdrop-filter:blur(12px)}
-dialog:has(> .profile) .close:not(:hover,:focus-visible),.profile button:not(.ts-button,:hover,:focus-visible){background:#eff6ff1f;box-shadow:inset 0 0 0 1px #ffffff2b}
+dialog:has(> .profile) .close:not(:hover,:focus-visible){background:#eff6ff1f;box-shadow:inset 0 0 0 1px #ffffff2b}
 .profile p{color:#edf1f8}
 .profile .avatar{width:70px;height:70px;margin-bottom:20px}
-.remove{margin-top:23px;color:#d7d7dd;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+/* Secondary actions across profile, title details, trailers and playback. */
+:is(.profile .local-row button,.title-info .links>*,.title-info .remove,
+    .trailer-bar button,.episode-playback button:not(.ts-button),.statusline button,.ep-message button){
+ color:#f8faff;background:linear-gradient(155deg,#ffffff22,#ffffff04 85%),#34405b65;
+ border-radius:var(--pill);font-weight:620;
+ box-shadow:inset 0 0 0 1px #e2edff38,inset 0 1px 0 #ffffff19,0 4px 12px #04091924;
+ backdrop-filter:blur(28px) saturate(145%) brightness(1.13);
+ @media(hover:hover){
+  &:hover:not(:disabled){background-color:#7586a38c}
+ }
+ @media(prefers-reduced-transparency:reduce){
+  background-color:#30394b;backdrop-filter:none
+ }
+}
+.title-info .links>*,.statusline button,.title-info .remove,.ep-message button{
+ padding:10px 17px;font-size:14px;min-height:40px;max-width:100%;overflow-wrap:anywhere
+}
+.remove{margin-top:23px}
 @media(hover:hover){
  button:not(:disabled):is(.round,nav button:not([aria-current=page])):hover{background-color:#ffffff40}
  :is(.actions .round,.arrows .round,.paging .round,.trailer-action,dialog:has(> .title-preview) .close,.more):not(:disabled):hover{background-color:rgba(94,106,127,.73)}

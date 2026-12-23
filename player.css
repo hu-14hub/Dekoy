@@ -1,7 +1,6 @@
 .local-player{border-top:1px solid #ffffff26;margin-top:24px;padding-top:18px;font-size:16px}
 .local-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.local-player button{background:#ffffff1a;box-shadow:var(--rim);border-radius:var(--pill);padding:10px 15px;font-size:14px}
-.local-player button:hover{background:#ffffff30}
+.local-player button{padding:10px 15px;font-size:14px}
 .local-player input{accent-color:white;flex:1;min-width:74px;cursor:pointer;height:32px}
 .local-player [data-player=status]:not(:empty){margin-top:12px;color:#d7d7dd}
 .local-player [data-player=time]{font-variant-numeric:tabular-nums;font-size:14px}
@@ -9,9 +8,12 @@
 
 .episode-playback{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
 .episode-playback .ts-button{min-height:44px;font-size:16px;padding:0 22px}
-.episode-playback select,.episode-playback .source-stop,.episode-playback .source-refresh,.episode-playback .episode-control{
+.episode-playback select{
  color:white;background:#292a30df;box-shadow:var(--rim);border:0;border-radius:var(--pill);
- font:inherit;font-size:15px;min-height:42px;padding:0 16px;max-width:100%;cursor:pointer
+ font:inherit
+}
+.episode-playback select,.episode-playback button:not(.ts-button){
+ font-size:15px;min-height:42px;padding:0 16px;max-width:100%;cursor:pointer
 }
 .episode-playback :disabled{opacity:.65;cursor:wait}
 .episode-playback [role=status]{font-size:14px;color:#ddd;overflow-wrap:anywhere}
@@ -32,8 +34,7 @@
 .stream-starting .ep-copy p{display:none}
 .stream-starting .episode-playback{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:15px 22px;width:min(100%,540px);margin-top:28px;animation:fade .32s ease}
 .stream-starting .episode-playback [role=status]{grid-column:1;grid-row:1;color:#fff;font-size:clamp(17px,1.25vw,22px);font-weight:600;letter-spacing:-.02em}
-.stream-starting .source-stop{grid-column:2;grid-row:1;background:#ffffff21;backdrop-filter:blur(24px);font-weight:600}
-.stream-starting .source-stop:hover{background:#ffffff36}
+.stream-starting .source-stop{grid-column:2;grid-row:1}
 .stream-meter{grid-column:1/-1;color:#e1e2e7;font-size:14px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;min-height:42px}
 .stream-track{height:5px;border-radius:8px;background:#ffffff30;overflow:hidden;margin-bottom:12px}
 .stream-track div{height:100%;background:white;border-radius:inherit;transition:width .15s linear}
