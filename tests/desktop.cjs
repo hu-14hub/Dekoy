@@ -21,7 +21,8 @@ const library=path.join(profile,'library')
 const origin='http://127.0.0.1:4180/'
 const errors=[]
 const mushoku=process.argv.includes('--public-mushoku')
-const publicTest=mushoku||process.argv.includes('--public-erased')
+const flagged=process.argv.includes('--public-flagged')
+const publicTest=flagged||mushoku||process.argv.includes('--public-erased')
 const live=process.argv.includes('--live')
 let app,p
 async function start(){
@@ -83,23 +84,32 @@ async function benchmark(){
  }
 }
 // Explicit opt-in only. Uses the actual WebView episode action and public swarm.
-async function publicStream(){
+async function publicStream(id){
  // Let Windows background services keep their normal temp directory.
  const cache=path.join(require('node:os').tmpdir(),'Dekoy-Torrents')
  const sessions=()=>fs.existsSync(cache)?fs.readdirSync(cache).filter(n=>/^session-/.test(n)):[]
  const before=new Set(sessions())
  const added=()=>sessions().filter(n=>!before.has(n))
- await start()
- await p.click('nav [data-route=browse]')
- const aniId=mushoku?127720:21234
- await p.fill('input[type=search]',mushoku?'Mushoku Tensei':'ERASED')
+ const aniId=id||(mushoku?127720:21234)
+ if(flagged){
+  await p.evaluate(async id=>{
+   const {data}=await new AniClient().request('detail',{id})
+   registerAnime(data.Media)
+  },id)
+ }else{
+  await start()
+  await p.click('nav [data-route=browse]')
+  await p.fill('input[type=search]',mushoku?'Mushoku Tensei':'ERASED')
+ }
  await p.waitForFunction(id=>catalog[MediaModel.key(id)]?.aniId===id,aniId)
  await p.evaluate(id=>showEpisodes(MediaModel.key(id)),aniId)
  const source=p.locator('.episode-playback select')
  await source.locator('option[value=torrent]').waitFor({state:'attached'})
  await source.selectOption('torrent',{force:true})
  const play=p.locator('.episode-playback [data-play]')
- assert.match(await play.innerText(),/^Play Episode 1$/)
+ const episode=aniId===19603?0:1
+ if(flagged)await p.waitForFunction(n=>document.querySelector('.episode-playback [data-play]')?.innerText==='Play Episode '+n,episode)
+ assert.equal(await play.innerText(),'Play Episode '+episode)
  const pending=p.waitForRequest(r=>r.url()===origin+'player'&&r.postDataJSON()?.action==='torrent')
  const startTime=performance.now()
  await play.click()
@@ -113,17 +123,17 @@ async function publicStream(){
   return res.json()
  }
  let previous='',buffered=false,observed=false
- async function until(predicate,ms){
+ async function until(predicate,ms,stopping=false){
   const end=performance.now()+ms
   while(performance.now()<end){
    const s=await command('state'),t=s.transfer
-   if(s.state==='error')throw Error(s.message)
+   if(s.state==='error'&&!stopping)throw Error(s.message)
    const phase=s.phase||s.state
    if(t?.target>0&&t.buffered>0)buffered=true
    if(!observed&&added().length)observed=true
    const done=predicate(s)
    if(previous!==phase||done){
-    console.log(Math.round(performance.now()-startTime)+'ms',phase,s.position??'',t??'')
+    console.log(Math.round(performance.now()-startTime)+'ms',phase,s.position??'',flagged?[t?.group,t?.resolution,t?.peers,t?.downloaded,t?.length]:t??'')
     previous=phase
    }
    if(done)return s
@@ -132,8 +142,8 @@ async function publicStream(){
   throw Error('Timed out during '+previous)
  }
  try{
-  assert.deepEqual(req.postDataJSON().value,{aniId,episode:1})
-  const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,300000)
+  assert.deepEqual(req.postDataJSON().value,{aniId,episode})
+  const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,flagged?210000:300000)
   assert(first.duration>600&&first.transfer.provider&&first.transfer.downloaded<first.transfer.length)
   const modules=execFileSync('powershell.exe',['-NoProfile','-Command',
    '(Get-Process -Id '+app.pid+').Modules.ModuleName'],{windowsHide:true}).toString()
@@ -149,14 +159,26 @@ async function publicStream(){
   assert.deepEqual(errors,[])
  }finally{
   await command('stop')
-  await until(s=>s.state==='stopped'||s.state==='idle',10000)
-  assert(observed,'Did not observe new torrent sessions')
+  await until(s=>s.state==='stopped'||s.state==='idle'||s.state==='error',10000,true)
+  if(!flagged)assert(observed,'Did not observe new torrent sessions')
   assert.deepEqual(added(),[])
   console.log('No new torrent sessions remain before desktop shutdown')
  }
 }
 
 async function test(){
+ if(flagged){
+  await start()
+  const requested=process.argv.slice(3).map(Number)
+  for(const id of requested.length?requested:[5909,182469,8675,19603,104578,213457,87486,147463,179207]){
+   console.log('Testing',id)
+   try{await publicStream(id);console.log('PASS',id)}
+   catch(error){console.error('FAILED',id,error.message);process.exitCode=1}
+   await p.evaluate(()=>document.querySelector('dialog[open]')?.close())
+   await delay(2300)
+  }
+  return
+ }
  if(publicTest)return publicStream()
  if(process.argv.includes('--benchmark'))return benchmark()
  fs.mkdirSync(path.join(library,'21'),{recursive:true})

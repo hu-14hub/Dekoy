@@ -47,6 +47,7 @@ const EpisodeSource=(()=>{
    const date=e.airdate||e.airDate
    if(date&&Date.parse(date)>Date.now()+day)continue
    entries[key]={
+    prologue:key==='1'&&e.seasonNumber===0&&/^(?:episode\s*0+\b|prologue\b)/i.test(e.title?.en||''),
     name:/^(episode\s*\d+|complete movie|tba|tbd)$/i.test(title)?'':title,
     originalName:clean(e.title?.['x-jat']||e.title?.ja||e.title?.en),
     summary:clean(e.summary||e.overview),still:safeURL(e.image),
@@ -121,7 +122,7 @@ const EpisodeSource=(()=>{
   const total=c.nextEpisode?c.nextEpisode-1:c.episodes||Math.max(known.length?first+known.length-1:0,...keys)
   if(!total&&c.nextEpisode)return []
   if(!total)return [...streams].sort(([a],[b])=>a-b).map(([num,ep])=>({...ep,num,minutes:c.duration}))
-  const base=streams.has(0)&&(!streams.has(total)||/^Episode 00/i.test(entries[1]?.name))?0:1
+  const base=entries[1]?.prologue||streams.has(0)&&(!streams.has(total)||/^Episode 00/i.test(entries[1]?.name))?0:1
   const minimum=Math.min(...streams.keys())
   const offset=streams.size===total&&minimum>1&&streams.has(minimum+total-1)?minimum:base
   return Array.from({length:total},(_,idx)=>{

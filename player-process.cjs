@@ -39,13 +39,32 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
  const result=await discovery.discover(value,{signal})
  signal.throwIfAborted()
  const releases=result.releases.filter(r=>!excluded.has(r.infoHash))
+ if(!result.total&&result.providers){
+  const failure=[result.providers.animetosho?.batchError,...Object.values(result.providers)]
+   .find(p=>p?.status===429||p?.status>=500)
+  if(failure)throw Object.assign(Error('Source lookup incomplete'),failure)
+ }
  if(!releases.length)throw Object.assign(Error('No remaining releases'),{code:excluded.size?'EXHAUSTED':'NO_RELEASES'})
  stage('Connecting to peers')
  const engine=createTorrentEngine(engineOptions)
  try{
-  const choice=await selectRelease(engine,{...result,releases},{...selectionOptions,signal,
+  const select=pool=>selectRelease(engine,{...result,releases:pool},{...selectionOptions,signal,
    onBatch(first,last,total){stage('Connecting to peers ('+first+'-'+last+' of '+total+')')}
   })
+  let choice
+  try{choice=await select(releases)}
+  catch(error){
+   signal.throwIfAborted()
+   if(!error.attempts||result.expanded||!result.numbering?.aid||result.numbering.specialTitles)throw error
+   stage('Finding best release')
+   const extra=await discovery.discover(value,{signal,expand:true})
+   const tried=new Set(releases.map(r=>r.infoHash))
+   const remaining=(selectionOptions?.maxCandidates??60)-error.attempts.length
+   const batches=extra.releases.filter(r=>r.batch&&!tried.has(r.infoHash)&&!excluded.has(r.infoHash))
+    .slice(0,Math.max(0,remaining))
+   if(!batches.length)throw error
+   choice=await select(batches)
+  }
   excluded.add(choice.release.infoHash)
   stage('Buffering')
   const group=choice.release.group?.replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim().slice(0,48)

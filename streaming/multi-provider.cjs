@@ -24,7 +24,25 @@ function merge(unique,source,row){
 
 function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnimeToshoDiscovery()}={}){
  const sources={tsukihime,animetosho}
- async function discover(value,{signal}={}){
+ // Indexer file lists are optional. Only accept a matching info hash and
+ // always recheck the actual torrent files before opening a stream.
+ async function fileHints(release,signal){
+  for(const [provider,id] of Object.entries(release.providerIds)){
+   if(!sources[provider]?.files)continue
+   try{
+    const rows=await sources[provider].files({...release,id},{signal})
+    const files=rows.filter(f=>f.bytes>0&&typeof f.name==='string').map(f=>({
+     name:f.name.split(/[\\/]/).at(-1),path:f.name,length:f.bytes
+    }))
+    if(files.length)return files
+   }catch(error){
+    signal?.throwIfAborted()
+    if(error.status===429)continue
+   }
+  }
+  return []
+ }
+ async function discover(value,{signal,expand=false}={}){
   if(!episodeKey(value))throw RangeError('Invalid episode')
   signal?.throwIfAborted()
   const deadline=AbortSignal.timeout(25000)
@@ -55,7 +73,9 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
    let accepted=0
    for(const row of data.releases){
     // Some regular episode buckets contain mislabeled season-zero recaps.
-    if(value.episode>0&&extra.test(row.name))continue
+    if(numbering?.specialTitles){
+     if(source!=='animetosho')continue
+    }else if(value.episode>0&&extra.test(row.name))continue
     accepted++
     const before=unique.size
     merge(unique,source,row)
@@ -68,7 +88,44 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
    const status=errors.some(e=>e.status===429)?429:errors.find(e=>e.status!==404)?.status??404
    throw Object.assign(new ProviderError('Release discovery unavailable.',status,retryAt),{providers})
   }
-  return {anime,episode:value.episode,eid,numbering,providers,partial:errors.length>0,
+  // An episode feed can be empty even when a full season is indexed by aid.
+  let expanded=false
+  if((unique.size<=2||expand)&&numbering&&!numbering.specialTitles&&animetosho.batches&&
+     [200,404,504].includes(providers.animetosho.status)&&!anime.movie){
+   expanded=true
+   try{
+    // An exhausted episode deadline must not cancel a separate series lookup.
+    const timeout=AbortSignal.timeout(unique.size?4000:30000)
+    const batchSignal=signal?AbortSignal.any([signal,timeout]):timeout
+    const rows=await animetosho.batches(numbering,batchSignal)
+    for(const row of rows){
+     if(extra.test(row.name)||unique.has(row.infoHash))continue
+     merge(unique,'animetosho',row)
+     providers.animetosho.batches=(providers.animetosho.batches||0)+1
+     providers.animetosho.accepted=(providers.animetosho.accepted||0)+1
+     providers.animetosho.scanned=(providers.animetosho.scanned||0)+1
+     scanned++
+    }
+   }catch(error){
+    signal?.throwIfAborted()
+    providers.animetosho.batchError=failure(error)
+    errors.push(providers.animetosho.batchError)
+   }
+  }
+  // Avoid delaying normal searches. For sparse feeds, use either indexer's
+  // file metadata to prioritize a verified match over unconfirmed batches.
+  const sparse=[...unique.values()].filter(r=>!r.batch)
+  if(expanded&&sparse.length&&sparse.length<=2){
+   const {matchEpisode}=await import('./episode-matcher.mjs')
+   const timer=AbortSignal.any([combined,AbortSignal.timeout(3000)])
+   await Promise.all(sparse.map(async release=>{
+    const files=await fileHints(release,timer).catch(()=>[])
+    if(!files.length)return // WebTorrent supplies the authoritative file list.
+    release.fileMatch=!!matchEpisode(files,{...numbering,episode:value.episode,movie:anime.movie})
+   }))
+  }
+  signal?.throwIfAborted()
+  return {anime,expanded,episode:value.episode,eid,numbering,providers,partial:errors.length>0,
    total:unique.size,scanned,truncated,duplicates,releases:[...unique.values()]}
  }
  return {discover}

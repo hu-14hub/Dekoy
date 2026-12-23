@@ -21,7 +21,13 @@ export function rankCandidates(releases,preferences={}){
    {...preferences,maxBytes:Infinity,codecs:[hints.codec]})
   candidates.push({release,prior:prior.score,trackerSource:prior.trackerSource})
  }
- return candidates.sort((a,b)=>b.prior-a.prior)
+ function confidence({release:r}){
+  if(r.fileMatch!==undefined)return r.fileMatch?2:-2
+  if(!r.batch)return 0
+  if(/\bvol(?:ume)?[ ._-]*\d+/i.test(r.name))return -1
+  return /\b(?:batch|complete|season[ ._-]*\d+|s\d+|0*[01]\s*[-~]\s*\d+)\b/i.test(r.name)?1:0
+ }
+ return candidates.sort((a,b)=>confidence(b)-confidence(a)||b.prior-a.prior)
 }
 
 // One engine per service. Caller owns the winning session and must stop it.
@@ -84,7 +90,7 @@ export async function selectRelease(engine,discovery,{
    cutoff.signal.addEventListener('abort',skip,{once:true})
    const files=await session.ready
    metadata=true
-   const file=matchEpisode(files,{episode,season,absoluteEpisode,seasonEpisode:discovery.numbering?.seasonEpisode,movie:anime.movie})
+   const file=matchEpisode(files,{...discovery.numbering,episode,season,absoluteEpisode,movie:anime.movie,batch:release.batch})
    if(!file)throw Error('Missing or ambiguous episode')
    const media=describe(release,file)
    if(!scoreRelease(media,{},preferences))throw Error('Incompatible codec or size')

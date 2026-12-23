@@ -18,6 +18,14 @@ Close DEKOY Desktop and use a checkout with the desktop build, streaming depende
 
 The public run depends on current peer availability. Its times include discovery and buffering, and seek measurements include at least half a second of playback beyond the target. A provider label indicates where the torrent was indexed. Outages and peer loss are exercised separately on private swarms.
 
+## Episode recovery
+
+When the merged episode feed has at most two releases, Smart Stream also checks AnimeTosho season batches by AniDB anime ID and title aliases. Larger feeds can fall back to batches after failed probes, within the remaining 60-candidate budget. Missing provider file lists fall back to another provider for the same hash and ultimately to WebTorrent metadata. The player still requires one matching file and a verified container header.
+
+For a standalone special with no mapping, the server checks AniList for a single parent. A unique AniZip special must match both the title and premiere date. DEKOY checks the release and file titles again before playback. A verified Episode 00 prologue shifts the episode browser and AniZip lookup together. Numeric season, split-season and absolute episode labels are handled separately.
+
+Run `node --test tests/episode-recovery.mjs` for offline checks. The optional `node tests/desktop.cjs --public-flagged` test uses a temporary profile and public torrents. It exposes the public IP to peers and may upload pieces. Append space-separated AniList IDs to limit the run. It reports missing sources as failures, checks both seek directions and verifies session cleanup.
+
 ## Smart Stream playback integration (Phase 16.5)
 
 Smart Stream uses the same combined lookup for new episodes, retries, resume and episode navigation. If one provider is unavailable, selection continues with the remaining results. With multiple providers and room in the first probe group, the selector includes a candidate from each when possible. Verified delivery determines the winning release. After a buffering failure, player rejection or transfer interruption, up to two replacement attempts exclude the previously selected torrent hashes across both indexes.

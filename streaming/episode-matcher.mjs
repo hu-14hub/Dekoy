@@ -1,3 +1,4 @@
+import identity from './media-identity.cjs'
 // Match numbers in the file itself. Never pick the largest file in a batch.
 const video=/\.(mkv|mp4|m4v|webm)$/i
 const extra=/(?:^|[\s._/\\\[-])(?:samples?|trailers?|extras?|creditless|ncop|nced|op|ed|pv|recap|s0{1,2}[ ._-]*e|specials?|ova|oad|bonus|menu)(?:\d+)?(?=$|[\s._/\\\]-])/i
@@ -18,7 +19,7 @@ function identify(file){
   if(season&&(explicit[1]||explicit[2])&&+season!==Number(explicit[1]||explicit[2]))return null
   return {episode:+explicit[3],season:Number(explicit[1]||explicit[2]||season),explicit:true}
  }
- const clean=stem.replace(/\b(?:part|cour)\s*\d{1,2}\b/gi,' ').replace(tagged?.[0]||'',' ').replace(/\b(?:\d{3,4}p|[xh][ .]?26[45]|av1|hevc|aac|flac|opus|blu[ .-]?ray|web[ .-]?dl|\d+bit)\b/gi,' ').trim()
+ const clean=stem.replace(/\b(?:part|cour|p)[ ._-]*\d{1,2}\b/gi,' ').replace(tagged?.[0]||'',' ').replace(/\b(?:\d{3,4}p|[xh][ .]?26[45]|av1|hevc|aac|flac|opus|blu[ .-]?ray|web[ .-]?dl|\d+bit)\b/gi,' ').trim()
  if(/\d\s*[-+&]\s*\d|\d\.\d/.test(clean))return null
  const number=clean.match(/\s-\s*(\d{1,5})(?:v\d+)?(?=\s+-\s+|[ .-]*$)/i)||
   clean.match(/(?:^|\s|\.)(\d{1,5})(?:v\d+)?[ .-]*$/i)
@@ -27,22 +28,34 @@ function identify(file){
  return {episode:value===undefined?null:+value,season:Number(season)}
 }
 
-export function matchEpisode(files,{episode,season,movie=false,absoluteEpisode,seasonEpisode}){
- const eligible=files.filter(f=>f.length>0&&video.test(f.name)&&!extra.test(f.path||f.name))
+export function matchEpisode(files,{episode,season,movie=false,absoluteEpisode,seasonEpisode,fileEpisode,specialTitles,batch=false}){
+ const videos=files.filter(f=>f.length>0&&video.test(f.name))
+ if(specialTitles){
+  const matches=videos.filter(f=>identity.containsTitle(f.name,specialTitles)&&
+   !/(?:^|[\s._-])(?:sample|trailer|pv|ncop|nced|bonus|preview)(?:\d+)?\b/i.test(f.name))
+  return matches.length===1?matches[0]:null
+ }
+ const eligible=videos.filter(f=>!extra.test(f.path||f.name))
  const matches=[]
  const offset=absoluteEpisode!=null&&absoluteEpisode!==episode
- const part=/\b(?:part|cour)[ ._-]*\d+\b/i
  for(const file of eligible){
   const parsed=identify(file)
   if(!parsed)continue
+  const path=file.path||file.name
+  const split=/(?:^|[ (._\/\\-])(?:part|cour|p)[ ._-]*\d{1,2}\b/i.test(path)
   if(season!=null&&Number.isFinite(parsed.season)&&season!==parsed.season)continue
   if(movie){
    if(eligible.length===1&&episode===1&&(!parsed.explicit||parsed.episode===1))matches.push(file)
-  }else if(Number.isFinite(parsed.season)&&seasonEpisode!=null){
-   if(parsed.episode===seasonEpisode)matches.push(file)
-  }else if(offset&&!Number.isFinite(parsed.season)&&!part.test(file.path||file.name)){
-   // A whole-series batch can contain both 01 and 12. Never pick its 01 for Part 2.
-   if(parsed.episode===absoluteEpisode||eligible.length===1&&parsed.episode===episode)matches.push(file)
+  }else if(fileEpisode!=null){
+   // A verified prologue shifts subsequent episodes as well.
+   if(parsed.episode===fileEpisode||(fileEpisode===0&&parsed.episode==null&&/\bprologue\b/i.test(file.name)))matches.push(file)
+  }else if(parsed.season===season&&seasonEpisode!=null){
+   if(parsed.episode===seasonEpisode||(!parsed.explicit&&split&&
+     (parsed.episode===episode||parsed.episode===absoluteEpisode)))matches.push(file)
+  }else if(split){
+   if(parsed.episode===episode||parsed.episode===absoluteEpisode&&eligible.length===1)matches.push(file)
+  }else if(offset){
+   if(parsed.episode===absoluteEpisode||!batch&&eligible.length===1&&parsed.episode===episode)matches.push(file)
   }else if(parsed.episode===episode)matches.push(file)
  }
  return matches.length===1?matches[0]:null
