@@ -8,6 +8,14 @@ Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build 
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
 
+## Smart Stream playback integration (Phase 16.5)
+
+Smart Stream uses the same combined lookup for new episodes, retries, resume and episode navigation. If one provider is unavailable, selection continues with the remaining results. With multiple providers and room in the first probe group, the selector includes a candidate from each when possible. Verified delivery determines the winning release. After a buffering failure, player rejection or transfer interruption, up to two replacement attempts exclude the previously selected torrent hashes across both indexes.
+
+The loading meter, status tooltip and optional native Stats panel identify the indexes that listed the selected torrent. Both names indicate a shared listing for one transfer. State responses include provider, partial discovery status, and fresh seeders, leechers and trackerSource when available. Counts remain unknown when missing or expired. The bridge negotiates extended transfer statistics with providerUI and retains the original transfer command for older builds.
+
+Rebuild using native/Desktop/build.ps1. Run node --test tests/one-click.mjs for automatic cross-provider recovery. Set DEKOY_EMBEDDED_TEST=1 and run node --test tests/progressive.mjs with the desktop app closed to test the embedded player with each provider unavailable in turn. These tests use controlled metadata, generated video and private TCP peers.
+
 ## Cinematic loading and playback statistics
 
 Smart stream keeps the episode artwork visible while finding releases and connecting. Once a file is selected, the meter reports contiguous verified bytes against the adaptive startup target. The percentage describes startup readiness, not the entire download. Cancel stops the request. Retry attempts are identified in the status.
@@ -32,7 +40,7 @@ For a source checkout, restore streaming dependencies as described below. Instal
 
 ## Multi-provider discovery (Phase 16.3)
 
-The session-checked POST /player action **releases** runs TsukiHime discovery in parallel with AniZip mapping followed by an AnimeTosho episode lookup. The request body is {"v":1,"action":"releases","value":{"aniId":21234,"episode":1}}. This explicit metadata lookup is separate from torrent and torrent-prepare, which retain the existing TsukiHime playback path.
+The session-checked POST /player action **releases** runs TsukiHime discovery in parallel with AniZip mapping followed by an AnimeTosho episode lookup. The request body is {"v":1,"action":"releases","value":{"aniId":21234,"episode":1}}. The releases action only returns metadata. The torrent and torrent-prepare actions use the same discovery service to start playback.
 
 Node callers can reuse createMultiProvider() from streaming/multi-provider.cjs and call discover({aniId,episode},{signal}). streaming/animetosho-discovery.cjs requests up to 100 episode records and checks both AniDB IDs. Only v1 hashes are supported. Season-zero releases explicitly labeled S00E are excluded for positive regular episodes. Provider labels and reported tracker counts do not establish playability.
 
@@ -140,7 +148,7 @@ try {
 
 ### Multi-provider scoring (Phase 16.4)
 
-Pass the Node result from createMultiProvider().discover(value) to selectRelease(engine, result, options) to evaluate merged candidates. Use rankCandidates(result.releases, preferences) for metadata ordering alone. Both providers use the same score. Provider IDs, initial score, tracker source and measured score breakdown are recorded on successful probes. Metadata ordering controls which group is evaluated first. Only viable torrents in that group compete on live scores. The player still requests TsukiHime releases until the playback integration phase.
+Pass the Node result from createMultiProvider().discover(value) to selectRelease(engine, result, options) to evaluate merged candidates. Use rankCandidates(result.releases, preferences) for metadata ordering alone. Both providers use the same score. Provider IDs, initial score, tracker source and measured score breakdown are recorded on successful probes. Metadata ordering controls which group is evaluated first. Only viable torrents in that group compete on live scores.
 
 Startup time runs from opening the probe to receiving a verified media header. After the header, connection continuity measures the fraction of samples with connected peers. Contributors are connected wires with recent payload traffic. Only verified selected-file bytes count toward throughput. A completed file earns full delivery points even if peers leave. Tests use real loopback swarms with generated media and controlled provider entries. Set DEKOY_LIVE_METADATA=1 when running tests/release-selector.mjs to also rank live provider metadata without joining public swarms.
 

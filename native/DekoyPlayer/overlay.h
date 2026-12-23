@@ -334,7 +334,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         const auto quality=data.height>0?std::to_wstring(data.height)+L"p":L"";
         const auto group=wide(t.group);
         c.begin(scale,1,w,h,false);
-        const auto panel=RectF(29,74,315,174);
+        const auto panel=RectF(29,74,315,t.providers?204:174);
         c.box(panel,17,.86f,0x101116);
         c.border(panel,17,.18f);
         c.text(group.empty()?L"Smart stream":group,RectF(46,83,234,108),16,true);
@@ -344,6 +344,13 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
                RectF(46,132,300,155),13,true,.78f);
         c.box(RectF(46,159,298,162),1.5f,.25f);
         if (t.percent) c.box(RectF(46,159,46+2.52f*t.percent,162),1.5f);
+        if (t.providers) {
+            std::wstring source=t.providers==3?L"TsukiHime + AnimeTosho":
+                                t.providers==2?L"AnimeTosho":L"TsukiHime";
+            if (t.attempt>1) source+=L"  #"+std::to_wstring(t.attempt);
+            if (t.seeds>=0) source+=L"  \u00b7  "+std::to_wstring(t.seeds)+(t.seeds==1?L" seed":L" seeds");
+            c.text(source,RectF(46,168,305,194),13,true,.86f);
+        }
         c.end();
     };
     // Keep prompts anchored as the transport fades or the pointer moves over them.

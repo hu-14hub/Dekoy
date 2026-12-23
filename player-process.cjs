@@ -3,7 +3,6 @@ const {createInterface}=require('node:readline')
 const path=require('node:path')
 
 const {createMultiProvider}=require('./streaming/multi-provider.cjs')
-const {createDiscovery}=require('./streaming/release-discovery.cjs')
 const {createResolver,episodeKey}=require('./media-sources.cjs')
 const binary=path.join(__dirname,'native','DekoyPlayer','build','bin','DekoyPlayer.exe')
 const active=new Set(['playing','paused'])
@@ -36,7 +35,9 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
  const [{createTorrentEngine},{selectRelease},{openStream}]=await Promise.all([
   import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
  ])
+ const {trackerEvidence}=await import('./streaming/release-score.mjs')
  const result=await discovery.discover(value,{signal})
+ signal.throwIfAborted()
  const releases=result.releases.filter(r=>!excluded.has(r.infoHash))
  if(!releases.length)throw Object.assign(Error('No remaining releases'),{code:excluded.size?'EXHAUSTED':'NO_RELEASES'})
  stage('Connecting to peers')
@@ -49,19 +50,27 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
   stage('Buffering')
   const group=choice.release.group?.replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim().slice(0,48)
   const resolution=choice.media.resolution
+  const providers=Object.keys(choice.release.providerIds||{}).filter(p=>p==='tsukihime'||p==='animetosho')
+  const providerMask=(providers.includes('tsukihime')?1:0)|(providers.includes('animetosho')?2:0)
+  const provider=['','TsukiHime','AnimeTosho','TsukiHime + AnimeTosho'][providerMask]
+  function metrics(stats){
+   const tracker=trackerEvidence(stats.tracker,choice.release.tracker)
+   const {peers,bytesPerSecond,downloaded,length}=stats
+   return {provider,group,resolution,peers,bytesPerSecond,downloaded,length,
+    seeders:tracker?.seeders??null,leechers:tracker?.leechers??null,
+    trackerSource:tracker?.source??null,partial:!!result.partial}
+  }
   const stream=await openStream(choice,{signal,durationSeconds,onBuffer(stats,target){
-   const {peers,bytesPerSecond,buffered,downloaded,length}=stats
-   stage('Buffering',{group,resolution,peers,bytesPerSecond,buffered,target,downloaded,length})
+   stage('Buffering',{...metrics(stats),buffered:stats.buffered,target})
   }})
-  return {...stream,group,resolution}
+  return {...stream,group,resolution,providerMask,metrics}
  }catch(error){
   await engine.close()
   throw error
  }
 }
 function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent){
- const playbackDiscovery=discovery??createDiscovery()
- const releaseLookup=discovery??createMultiProvider({tsukihime:playbackDiscovery})
+ const releaseLookup=discovery??createMultiProvider()
  let torrent=null
  async function releaseTorrent(job){
   if(!job)return
@@ -84,7 +93,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   job.attempt++
   stage('Finding best release')
   try{
-   const stream=job.stream=await prepareStream(playbackDiscovery,job.value,signal,{excluded:job.excluded,stage})
+   const stream=job.stream=await prepareStream(releaseLookup,job.value,signal,{excluded:job.excluded,stage})
    signal.throwIfAborted()
    stream.session.done.then(()=>{
     if(torrent===job&&job.stream===stream&&!signal.aborted&&processHandle&&state.state!=='stopping'){
@@ -98,7 +107,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   }catch(error){
    if(!signal.aborted&&job.excluded.size>before&&job.attempt<3)return attemptTorrent(job)
    if(!signal.aborted)job.message=error.status===429?'Release discovery is rate limited. Try again later.':
-    error.status===404?'No TsukiHime mapping for this title.':
+    error.status===404?'No episode mapping from either provider.':
     error.code==='ERR_MODULE_NOT_FOUND'?'Streaming dependencies are missing.':
     error.code==='NO_RELEASES'?'No playable releases listed for this episode.':
     error.code==='EXHAUSTED'?'All selected releases failed to start. Try another source.':
@@ -174,10 +183,17 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
     if(update.transferUI===1&&performance.now()>=nextStats&&job.stream.session.state==='downloading'&&
        child.stdin.writable&&child.stdin.writableLength<1024){
      nextStats=performance.now()+500
-     const {peers,bytesPerSecond,downloaded,length}=job.stream.stats()
+     const stats=job.stream.stats()
+     const {peers,bytesPerSecond,downloaded,length}=stats
      const group=Array.from(job.stream.group||'').slice(0,18).join('')
      const percent=Math.min(100,Math.floor(100*downloaded/Math.max(1,length)))
-     child.stdin.write('transfer '+peers+' '+Math.round(bytesPerSecond/1024)+' '+percent+' '+group+'\n')
+     const fields=[peers,Math.round(bytesPerSecond/1024),percent]
+     const extended=update.providerUI===1&&job.stream.metrics
+     if(extended){
+      const {seeders}=job.stream.metrics(stats)
+      fields.push(job.stream.providerMask,seeders!=null&&seeders<=10000000?seeders+1:0,job.attempt)
+     }
+     child.stdin.write((extended?'transfer2 ':'transfer ')+fields.join(' ')+' '+group+'\n')
     }
     if(update.state==='loading'&&!job.started)return // keep the startup deadline
     if(active.has(update.state))job.started=true
@@ -288,11 +304,13 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   if(action==='state'&&torrent?.stream?.session.state==='downloading'){
    const stats=torrent.stream.stats()
    const {downloaded,length,peers,bytesPerSecond,requests}=stats
+   const metrics=torrent.stream.metrics?.(stats)??{group:torrent.stream.group,
+    resolution:torrent.stream.resolution,downloaded,length,peers,bytesPerSecond}
    // Once the listener is open, the verified startup target has been met.
    // HTTP range probes can reset the read cursor while MPV opens the file.
    const {buffered,target}=torrent.started?stats:
     {buffered:torrent.stream.initialTarget,target:torrent.stream.initialTarget}
-   return reply(200,{...state,transfer:{group:torrent.stream.group,resolution:torrent.stream.resolution,downloaded,length,peers,bytesPerSecond,requests,buffered,target}})
+   return reply(200,{...state,transfer:{...metrics,requests,buffered,target}})
   }
   reply(200,state)
  }

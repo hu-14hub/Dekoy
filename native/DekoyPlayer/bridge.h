@@ -9,7 +9,7 @@
 // The only input is the inherited pipe. No listener, shell, or mpv command passthrough.
 struct Bridge {
     struct Transfer {
-        int peers=-1, kib=0, percent=0;
+        int peers=-1, kib=0, percent=0, providers=0, seeds=-1, attempt=1;
         std::string group;
     } transfer;
     EpisodeCues cues;
@@ -107,7 +107,7 @@ struct Bridge {
         if (split == line.npos) throw std::runtime_error("Invalid control");
         auto key = line.substr(0, split);
         auto arg = line.substr(split + 1);
-        if (key=="transfer") {
+        if (key=="transfer" || key=="transfer2") {
             Transfer sample;
             auto number=[&](int& value,int max){
                 auto end=arg.data()+arg.size();
@@ -119,6 +119,12 @@ struct Bridge {
             number(sample.peers,100000);
             number(sample.kib,100000000);
             number(sample.percent,100);
+            if (key=="transfer2") {
+                number(sample.providers,3);
+                number(sample.seeds,10000001);
+                --sample.seeds; // Wire value zero means unknown, one means zero seeds.
+                number(sample.attempt,3);
+            }
             if (arg.size()>72) throw std::runtime_error("Invalid group");
             sample.group=arg;
             transfer=sample;
@@ -188,7 +194,7 @@ struct Bridge {
             mpv_get_property(mpv, "volume", MPV_FORMAT_DOUBLE, &volume) < 0) return;
         paused = pause;
         muted = mute;
-        emit("{\"v\":1,\"transferUI\":1,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
+        emit("{\"v\":1,\"transferUI\":1,\"providerUI\":1,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,volume,

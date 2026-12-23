@@ -81,6 +81,16 @@ test('delivering peers, continuity and faster startup outweigh idle connections'
  assert.equal(points({state:'complete'}),weights.connectivity)
 })
 
+test('one provider cannot exhaust the probe budget before the other gets a chance',async()=>{
+ const seen=[]
+ const engine={open(release){seen.push(release.provider);throw Error('Unreachable')}}
+ const releases=['tsukihime','tsukihime','tsukihime','animetosho'].map((provider,i)=>({
+  provider,id:i+1,name:'Demo 1080p',infoHash:String(i+1).repeat(40)
+ }))
+ await assert.rejects(selectRelease(engine,{episode:1,anime:{},releases},{maxCandidates:3}),/No suitable/)
+ assert.deepEqual(seen,['tsukihime','tsukihime','animetosho'])
+})
+
 test('live tracker, two competing swarms, unresponsive torrent and batch selection',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'dekoy-rank-'))
  const root=join(dir,'cache'),batch=join(dir,'batch')

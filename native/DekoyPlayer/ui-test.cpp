@@ -236,6 +236,10 @@ int wmain(int argc,wchar_t** argv) {
     window.overlay.title=L"Dekoy Player";
     window.bridge.muted=true;
     window.bridge.control(nullptr,hwnd,"transfer 3 768 42 Test group");
+    if (window.bridge.transfer.seeds!=-1) return 11;
+    window.bridge.control(nullptr,hwnd,"transfer2 3 768 42 3 6 2 Test group");
+    if (window.bridge.transfer.providers!=3 || window.bridge.transfer.seeds!=5 ||
+        window.bridge.transfer.attempt!=2) return 12;
     window.bridge.navigation=2;
     window.bridge.cues.countdownEnabled=true;
     double resume=0;

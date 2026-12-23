@@ -9,6 +9,7 @@ import {join,resolve} from 'node:path'
 import {createRequire} from 'node:module'
 import WebTorrent from '../streaming/node_modules/webtorrent/index.js'
 import {createClient} from '../streaming/tsukihime-client.cjs'
+import {createMultiProvider} from '../streaming/multi-provider.cjs'
 import {createDiscovery} from '../streaming/release-discovery.cjs'
 import {createPlayer,prepareTorrent} from '../player-process.cjs'
 import {createDekoyServer} from '../serve.cjs'
@@ -48,13 +49,20 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  const urls=[],attempts=[],errors=[]
  const anime={id:111,anilist:21,title:'ONE PIECE'}
  // Only the HTTP provider response is substituted. A real TCP peer serves all three files.
- const discovery=createDiscovery(createClient({request:async url=>{
+ const tsukihime=createDiscovery(createClient({request:async url=>{
   urls.push(url)
   if(url.endsWith('/anilist/21'))return Response.json(anime)
   if(url.includes('/episodes/893?'))return Response.json({anime,error:false,start:0,total:0,
    episode:{anime_id:111,episode_num:893},results:[]})
-  return Response.json({anime,error:false,start:0,total:results.length,episode:{anime_id:111,episode_num:892},results})
+  return Response.json({anime,error:false,start:0,total:2,episode:{anime_id:111,episode_num:892},results:[results[0],results[2]]})
  }}))
+ // The middle release is only on AnimeTosho. Force the player to cross
+ // providers after a native rejection and again after an interrupted transfer.
+ const animetosho={discover:async({aniId,episode})=>{
+  const releases=episode===892?[{id:1,name:results[1].name,infoHash:results[1].btih}]:[]
+  return {anime:{aniId},episode,releases,scanned:releases.length,truncated:false}
+ }}
+ const discovery=createMultiProvider({tsukihime,animetosho})
  let launches=0
  bridge=createPlayer(()=>{
   launches++
@@ -112,6 +120,9 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  assert.equal(urls.length,2)
  assert.match(urls[1],/episodes\/892/)
  assert.equal(attempts[0].resolution,1080)
+ assert.equal(attempts[0].providerMask,1)
+ assert.equal(attempts[1].providerMask,2)
+ assert.match(await status.getAttribute('title'),/AnimeTosho/)
  const {downloaded,length,peers}=attempts[1].stats()
  assert(peers>0&&downloaded<length)
  t.diagnostic(JSON.stringify({launches,downloaded,length,peers}))
@@ -139,6 +150,7 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  assert.equal(launches,3)
  assert.equal(attempts[2].resolution,240)
  assert.equal(urls.length,2)
+ assert.equal(attempts[2].providerMask,1)
  t.diagnostic('Active transfer replaced by a third distinct torrent')
  for(const position of [78,12]){
   const seekStart=performance.now()

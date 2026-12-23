@@ -305,7 +305,7 @@ const LocalPlayer=(()=>{
     else track.setAttribute('aria-valuenow',percent)
     track.firstElementChild.style.width=percent===null?'':percent+'%'
     meter.lastElementChild.textContent=t?[
-     t.group,t.resolution&&t.resolution+'p',t.peers+(t.peers===1?' peer':' peers'),
+     t.provider,t.group,t.resolution&&t.resolution+'p',t.seeders!=null?t.seeders+' seeds':'',t.peers+(t.peers===1?' peer':' peers'),
      t.bytesPerSecond>=1048576?(t.bytesPerSecond/1048576).toFixed(1)+' MiB/s':Math.round(t.bytesPerSecond/1024)+' KiB/s',
      percent!==null?percent+'% buffered':''
     ].filter(Boolean).join('  ·  '):''
@@ -333,7 +333,7 @@ const LocalPlayer=(()=>{
     status.setAttribute('aria-live',active(s)?'off':'polite')
     const phase=(current.attempt>1?'Trying another release · ':'')+(current.phase||'Loading')+'…'
     const t=current.transfer
-    status.title=t?[t.group,t.resolution&&t.resolution+'p',t.peers+' peers',Math.round(t.bytesPerSecond/1024)+' KiB/s',
+    status.title=t?[t.provider,t.group,t.resolution&&t.resolution+'p',t.seeders!=null?t.seeders+' seeds':'',t.peers+' peers',Math.round(t.bytesPerSecond/1024)+' KiB/s',
      t.target&&Math.min(100,Math.floor(t.buffered/t.target*100))+'% buffered'].filter(Boolean).join(' · '):''
     const message=preparing?(s==='stopping'?'Stopping…':phase):title+' · '+(active(s)?(nowPlaying?.torrent?(s==='playing'?'Playing · ':'Paused · '):'')+clock(current.position):s==='opening'?'Choose a file':s==='stopping'?'Stopping…':phase)
     if(status.textContent!==message)status.textContent=message

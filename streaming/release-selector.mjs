@@ -42,6 +42,14 @@ export async function selectRelease(engine,discovery,{
  signal?.throwIfAborted()
  const attempts=[]
  const candidates=rankCandidates(releases,preferences)
+ // A long run of one indexer's releases must not crowd the other out of
+ // the probe budget. Actual transfer performance still decides the winner.
+ const width=Math.min(maxCandidates,3)
+ const primary=candidates[0]?.release.provider
+ if(primary&&width>1){
+  const other=candidates.findIndex(c=>c.release.provider&&c.release.provider!==primary)
+  if(other>=width)candidates.splice(width-1,0,...candidates.splice(other,1))
+ }
  async function probe({release,prior},cutoff,shortenWait){
   // Give competing swarms time to connect. Once we have a viable choice,
   // don't let a dead hash hold playback until the full metadata timeout.

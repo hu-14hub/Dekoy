@@ -191,7 +191,7 @@ class Session {
   }
   return {state:active&&f?.done?'complete':this.state,peers:active?t.numPeers:0,
    bytesPerSecond:active?t.downloadSpeed:0,downloaded:active&&f?f.downloaded:0,
-   length:f?.length||0,buffered}
+   length:f?.length||0,buffered,tracker:this.#tracker&&{...this.#tracker}}
  }
  // One active consumer. A seek supersedes the previous range, while the
  // low-priority selection keeps downloading the rest of this file.
