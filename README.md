@@ -30,6 +30,30 @@ The player bridge accepts an episode identity via torrent or torrent-prepare (pa
 
 For a source checkout, restore streaming dependencies as described below. Installer builds also require npm, Windows x64 Node.js, curl and tar. Run node --test tests/one-click.mjs with playwright-core, Edge, the native test player and FFmpeg installed. It uses controlled TsukiHime replies, a deliberately broken MP4 and a generated video on a private TCP swarm. Run node tests/tsukihime.cjs --live separately for production API validation.
 
+## Episode mapping (Phase 16.2)
+
+The standalone Node service in streaming/episode-mapping.cjs resolves an AniList media ID through [AniZip](https://api.ani.zip/mappings?anilist_id=21234). Reuse one mapper to share the bounded JSON cache, retries, rate limits and concurrent requests across episodes of a title. The cached index contains identifiers and numbering only. No API key or new package is required.
+
+```js
+const {createEpisodeMapping}=require('./streaming/episode-mapping.cjs')
+const mapper=createEpisodeMapping()
+async function inspectEpisode(signal){
+ const anime=await mapper.mapAnime(21234,{signal}) // {aniId:21234, aid:11292}
+ const episode=await mapper.mapEpisode({aniId:21234,episode:1},{signal})
+ return {anime,episode} // episode.eid is 174146
+}
+```
+
+The result preserves the requested aniId and episode, and includes the AniDB anime ID (aid), episode ID (eid), AniZip episode key (key) and optional absoluteEpisode (null if unavailable). Pass numbering alongside signal to choose a mode.
+
+- local (default) uses the exact AniZip key. Use 892 for One Piece episode 892 and 1 for a single-episode movie. Explicit special keys such as S1 are separate from regular episodes. Zero only matches an actual 0 key.
+- absolute looks up a unique absoluteEpisodeNumber among regular episodes. For AniList 20958, absolute 26 and local 1 both resolve to AniDB episode 186176.
+- zero-based converts a zero-based list index to a one-based key. Use only when the caller knows how its list is numbered.
+
+Invalid requests throw RangeError. Missing mappings return a rejected promise with status 404, conflicting identities within the episode table use 409 and malformed responses or mismatched AniList IDs use 502. No title guessing or automatic numbering fallback occurs.
+
+Run node tests/episode-mapping.cjs offline or node tests/episode-mapping.cjs --live for AniZip checks and an independent AnimeTosho metadata comparison. This phase does not connect the mapper to release selection or playback.
+
 ## AnimeTosho JSON client (Phase 16.1)
 
 This standalone Node client reads [AnimeTosho feed metadata](https://animetosho.net/about) from https://feed.animetosho.net/json. It requires no API key. It does not map AniList IDs, participate in Smart Stream selection, or fetch files or links from the response. Keep returned records on the server.
