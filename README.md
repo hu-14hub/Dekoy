@@ -30,6 +30,31 @@ The player bridge accepts an episode identity via torrent or torrent-prepare (pa
 
 For a source checkout, restore streaming dependencies as described below. Installer builds also require npm, Windows x64 Node.js, curl and tar. Run node --test tests/one-click.mjs with playwright-core, Edge, the native test player and FFmpeg installed. It uses controlled TsukiHime replies, a deliberately broken MP4 and a generated video on a private TCP swarm. Run node tests/tsukihime.cjs --live separately for production API validation.
 
+## AnimeTosho JSON client (Phase 16.1)
+
+This standalone Node client reads [AnimeTosho feed metadata](https://animetosho.net/about) from https://feed.animetosho.net/json. It requires no API key. It does not map AniList IDs, participate in Smart Stream selection, or fetch files or links from the response. Keep returned records on the server.
+
+Create one client per service to share request pacing, cache and cooldown across callers.
+
+```js
+const {createClient}=require('./streaming/animetosho-client.cjs')
+const client=createClient()
+async function inspect(signal){
+ const rows=await client.episode(174146,{signal}) // AniDB episode ID
+ const series=await client.anime(11292,{limit:3,signal}) // AniDB anime ID
+ const detail=await client.torrent(242720,{signal}) // AnimeTosho record ID
+ return {rows,series,detail}
+}
+```
+
+List limits are optional integers from 1 to 100. Each call reads one feed response. Empty arrays are valid. The client rejects unexpected IDs and responses over 4 MiB. Treat returned provider fields as untrusted metadata.
+
+The shared transport in streaming/json-client.cjs keeps separate state per client. Concurrent equal requests share work and return independent copies. Cancelling the last caller cancels the fetch. The in-memory cache holds at most 128 responses and 8 MiB of JSON. It honors no-store, no-cache, max-age and Age, with a 60-second default and a five-minute cap.
+
+DEKOY spaces AnimeTosho request starts at least one second apart and allows 24 pending keys. Each attempt has a 12-second timeout. Network failures and 5xx responses get up to two retries after one and two seconds. HTTP 429 and 503 with Retry-After suspend new network calls until the indicated time. A 429 without a usable delay defaults to 60 seconds. ProviderError exposes status and retryAt (Unix milliseconds, zero when no cooldown applies). Cached reads remain available.
+
+Run node tests/animetosho.cjs for offline checks or node tests/animetosho.cjs --live to include public metadata requests. Run node tests/tsukihime.cjs for existing provider regression checks.
+
 ## TsukiHime release discovery (Phase 15.1)
 
 The Node service provides an explicit metadata lookup through the existing session-checked POST /player interface. Send JSON {"v":1,"action":"releases","value":{"aniId":21,"episode":892}} with the same origin and X-Dekoy-Session UUID as other player actions. The UI does not request releases automatically. No API key or additional dependency is required.
