@@ -1,0 +1,108 @@
+const assert=require('node:assert/strict')
+const {chromium}=require('playwright-core')
+const {createDekoyServer}=require('../serve.cjs')
+const {once}=require('node:events')
+
+;(async()=>{
+ const browser=await chromium.launch({channel:'msedge'})
+ const server=createDekoyServer()
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ try{
+  const page=await browser.newPage()
+  page.setDefaultTimeout(8000)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.route('https://**/*',route=>route.abort())
+  await page.goto('http://127.0.0.1:'+server.address().port)
+  assert.deepEqual((await page.locator('nav button').allTextContents()).map(t=>t.trim()),['Home','Browse','My List'])
+  assert.equal(await page.locator('aside button').count(),1)
+  for(const [route,format] of [['series','SERIES'],['movies','MOVIE'],['search','']]){
+   await page.evaluate(route=>location.hash=route,route)
+   await page.waitForFunction(value=>document.querySelector('#format')?.value===value,format)
+   assert.equal(await page.locator('nav [aria-current=page]').innerText(),'Browse')
+   await page.locator('.results .card').first().waitFor()
+   if(format)assert(await page.locator('.results .card').evaluateAll((nodes,movie)=>nodes.every(el=>(catalog[el.dataset.id].type==='Movie')===movie),format==='MOVIE'))
+  }
+  await page.click('nav [data-route=home]')
+  await page.keyboard.press('/')
+  await page.waitForURL('**/#browse')
+  assert(await page.locator('input[type=search]').evaluate(el=>el===document.activeElement))
+  await page.fill('input','Frieren')
+  for(const [id,value] of Object.entries({format:'SERIES',genre:'Fantasy',season:'FALL',year:'2023',status:'FINISHED',sort:'SCORE_DESC'})){
+   await page.selectOption('#'+id,value)
+  }
+  assert.deepEqual(await page.evaluate(()=>optionsForPage()),{
+   search:'Frieren',genre:'Fantasy',formats:['TV','TV_SHORT','ONA','OVA','SPECIAL'],
+   year:2023,season:'FALL',status:'FINISHED',sort:['SCORE_DESC']
+  })
+  await page.click('.advanced button')
+  assert(await page.locator('.advanced select,input').evaluateAll(nodes=>nodes.every(el=>!el.value)))
+  await page.click('nav [data-route=home]')
+  const posters=page.locator('#discover .poster')
+  await posters.first().locator('.ready').waitFor()
+  for(const width of [2299,1440,1024,768,639,390,320]){
+   await page.setViewportSize({width,height:width>1024?960:768})
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+   assert(await posters.evaluateAll(items=>items.every(item=>{
+    const frame=item.querySelector('.pic')
+    return Math.abs(frame.clientWidth*1.5-frame.clientHeight)<2&&item.scrollWidth<=item.clientWidth+1
+   })))
+  }
+  await page.setViewportSize({width:1366,height:900})
+  const first=posters.first(),open=first.locator('.card-open'),save=first.locator('.card-save')
+  await first.hover()
+  await page.waitForFunction(el=>getComputedStyle(el).opacity==='1',await save.elementHandle())
+  assert.equal(await save.evaluate(el=>getComputedStyle(el).opacity),'1')
+  assert(await first.locator('.pic').evaluate(el=>getComputedStyle(el).transform!=='none'))
+  await save.click()
+  assert.equal(await page.locator('dialog[open]').count(),0)
+  assert.equal(await save.getAttribute('aria-label'),'Remove from My List')
+  await open.focus()
+  await page.keyboard.press('ArrowRight')
+  assert(await posters.nth(1).locator('.card-open').evaluate(el=>el===document.activeElement))
+  await page.keyboard.press('Enter')
+  await page.locator('.title-preview').waitFor()
+  assert.equal(await page.getAttribute('#dialog-title','aria-label'),await posters.nth(1).locator('strong').innerText())
+  await page.keyboard.press('Escape')
+  const heading=page.locator('#discover .heading h2 button').first()
+  await heading.click()
+  await open.focus()
+  await page.keyboard.press('ArrowDown')
+  assert(await posters.nth(6).locator('.card-open').evaluate(el=>el===document.activeElement))
+  await heading.click()
+  await page.click('nav button:last-child')
+  await page.locator('.results .card-open').focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await page.locator('.results .empty').waitFor()
+  assert(await page.locator('.empty button').evaluate(el=>el===document.activeElement))
+  await page.click('nav [data-route=browse]')
+  await page.fill('input','Frieren')
+  await page.locator('.results .landscape .ready').waitFor()
+  assert.equal(await page.locator('.results .pic img').getAttribute('src'),'art/154587.jpg')
+  await page.locator('.results .card-open').click()
+  await page.locator('dialog .ts-button').click()
+  const episode=page.locator('.episode-list li button').first()
+  await episode.waitFor()
+  assert(await episode.evaluate(el=>{
+   const box=el.getBoundingClientRect()
+   const label=el.querySelector('.ep-num').getBoundingClientRect()
+   return Math.abs(box.width*9/16-box.height)<2 && label.top>=box.top && label.bottom<box.top+box.height/2 &&
+    getComputedStyle(el.querySelector('img')).position==='absolute' &&
+    getComputedStyle(el,'::before').backgroundImage.includes('linear-gradient')
+  }))
+  await page.keyboard.press('Escape')
+  await page.route('**/art/poster-113415.jpg',route=>route.abort())
+  await page.click('nav button:first-child')
+  await page.reload()
+  await first.scrollIntoViewIfNeeded()
+  await first.locator('.failed').waitFor()
+  assert.equal(await first.locator('strong').innerText(),'Jujutsu Kaisen')
+  assert.deepEqual(errors,[])
+  console.log('Responsive posters, hover, focus, grid navigation, watchlist, details, search, episode layout and failed artwork passed')
+ }finally{
+  await browser.close()
+  server.close()
+ }
+})().catch(error=>{console.error(error);process.exitCode=1})

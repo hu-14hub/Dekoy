@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s), main=$('main'), modal=$('dialog')
 const paths={
+ more:'M4 12h.5M12 12h.5M20 12h.5',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
  trailer:'M3 9h18v10q0 2-2 2H5q-2 0-2-2ZM3 9L2 5l18-3 1 4ZM8 4l3 3M14 3l3 3M10 12l5 3-5 3Z',
  home:'M3 10L12 3l9 7v10H15v-7H9v7H3Z',
  series:'M3 5h18v13H3ZM9 21h6',
@@ -13,13 +14,12 @@ const paths={
  info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.4',
  left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7'}
 const icon=k=>`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="${k==='play'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[k]}"/></svg>`
-$('#search').innerHTML=icon('search')
 
-const routes=['home','series','movies','my-list','search']
-const navIcons=['home','series','film','list']
+const routes={0:'home',4:'browse',3:'my-list'}
+const navigation=[[0,'home'],[4,'search'],[3,'list']]
 let features=[]
 const isWano=i=>i===0&&features===offlineFeatures
-let page,slide=0,filter='All',timer,opener,limited=false
+let page,slide=0,timer,opener,limited=false
 function read(key){
  try{
   const value=JSON.parse(localStorage.getItem(key)||'[]')
@@ -58,10 +58,22 @@ function save(i){
  persist('wanoList',saved,added?'Added to My List':'Removed from My List')
  document.querySelectorAll('.save'+i).forEach(btn=>{
   btn.innerHTML=icon(added?'check':'plus')
-  btn.ariaLabel=btn.dataset.tip=added?'Remove from My List':'Add to My List'
+  btn.ariaLabel=added?'Remove from My List':'Add to My List'
+  if(btn.classList.contains('card-save'))btn.title=btn.ariaLabel
+  else btn.dataset.tip=btn.ariaLabel
  })
+ const active=document.activeElement
+ const card=active.closest('.card')
+ const index=card?[...card.parentNode.children].indexOf(card):-1
+ const section=card?.closest('.collection')?.querySelector('h2')?.textContent
  if(page===3)grid()
  if(!page)collections()
+ if(card&&!active.isConnected){
+  const root=page===3?$('.results'):[...document.querySelectorAll('#personal .collection')].find(el=>el.querySelector('h2').textContent===section)
+  const items=root?.querySelectorAll('.card')
+  const next=items?.[Math.min(index,items.length-1)]
+  ;(root?.querySelector('.card[data-id="'+i+'"] .card-save')||next?.querySelector('.card-open')||$('.empty button')||$('#hero .ts-button'))?.focus({preventScroll:true})
+ }
 }
 const animeURL=id=>'https://anilist.co/anime/'+id
 function externalAction(i){
@@ -140,21 +152,67 @@ function home(){
   if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(start.clientY-end.clientY)*2)feature(slide+Math.sign(dx))
  }
 }
-function cards(list,continuing=false){
+function cardArt(i,wide){
+ const c=catalog[i]
+ const local=ids.includes(i)
+ const sources=wide?[c.banner,local&&'art/'+c.aniId+'.jpg']:
+  [c.poster,local&&localPoster(i),c.cover]
+ const urls=[...new Set(sources.filter(Boolean))]
+ return `<span class="image${urls.length?'':' failed'}" style="--position:${wide?c.position:50}%">
+  ${urls.length?`<img src="${esc(urls.shift())}" alt="" loading="lazy" decoding="async"
+    data-backup="${esc(JSON.stringify(urls))}" onload="this.parentNode.classList.add('ready')" onerror="nextArtwork(this)">`:''}
+  <span aria-hidden="true">${icon(wide?'series':'film')}Artwork unavailable</span></span>`
+}
+function nextArtwork(img){
+ const remaining=JSON.parse(img.dataset.backup)
+ if(remaining.length){
+  img.src=remaining.shift()
+  img.dataset.backup=JSON.stringify(remaining)
+ }else{
+  img.hidden=true
+  img.parentNode.classList.add('failed')
+ }
+}
+function continueCard(i){
+ const c=catalog[i],p=WatchHistory.latest(i),title=esc(c.name)
+ const action=p?'showEpisodes('+i+','+p.arc+')':c.url?'watch('+i+')':'showEpisodes('+i+')'
+ return `<div class="card continuing" data-id="${i}" data-episode="${p?.episode??''}">
+  <button class="resume-art" data-continue="${i}" onclick="${action}">
+   <span class="pic">${cardArt(i,true)}
+    <span class="resume-status"></span>
+    <span class="resume-copy"><span class="resume-number"></span><strong>${title}</strong><span class="resume-title"></span></span>
+    <span class="watch-line"></span>
+   </span>
+  </button>
+  <button class="resume-more" aria-label="More options for ${title}" aria-expanded="false" aria-haspopup="menu" onclick="ContinueRow.menu(this)">${icon('more')}</button>
+ </div>`
+}
+function cards(list,continuing=false,wide=false){
+ if(continuing)return list.map(continueCard).join("")
  return list.map(i=>{
-  const progress=continuing&&WatchHistory.latest(i)
-  if(progress)return `<button class="card" data-id="${i}" data-continue="${i}" style="--played:${WatchHistory.bar(progress)}%" onclick="showEpisodes(${i},${progress.arc})">
-   <div class="pic">${media(i)}<span class="preview">${icon('play')}</span><span class="watch-line"></span></div>
-   <strong>${esc(catalog[i].name)}</strong><div class="sub">${WatchHistory.description(i)}</div></button>`
-  return `<button class="card" data-id="${i}" onclick="details(${i})">
- <div class="pic">${media(i)}<span class="preview"><span>${catalog[i].type} · ${catalog[i].provider||'AniList'}</span>${icon('info')}</span></div>
- <strong>${esc(catalog[i].name)}</strong><div class="sub">${continuing&&catalog[i].provider?'Continue on '+catalog[i].provider:cardInfo(i)}</div></button>`}).join('')
+  const c=catalog[i]
+  const title=esc(c.name),has=saved.includes(i)
+  const label=has?'Remove from My List':'Add to My List'
+  const genres=esc(c.genres.slice(0,2).join(' · '))
+  const art=`<span class="pic">${cardArt(i,wide)}
+   ${!wide&&genres?`<span class="preview">${genres}</span>`:''}</span>`
+  const info=cardInfo(i)
+  return `<div class="card ${wide?'landscape':'poster'}" data-id="${i}">
+   <button class="card-open" data-id="${i}" onclick="details(${i})" title="${title}">
+    ${art}
+    <span class="card-copy"><strong>${title}</strong><span class="sub">${info}</span>
+     ${wide&&genres?`<span class="card-genres">${genres}</span>`:''}
+    </span>
+   </button>
+   <button class="card-save save${i}" aria-label="${label}" title="${label}" onclick="save(${i})">${icon(has?'check':'plus')}</button>
+  </div>`
+ }).join('')
 }
 function row(label,list,continuing=false){
  if(!list.length)return ''
  return `<section class="collection"><div class="heading"><h2><button aria-expanded="false" onclick="expandRow(this)">${label} ${icon('right')}</button></h2>
  <div class="paging">${round('left','Scroll left','shiftRail(this,-1)')}${round('right','Scroll right','shiftRail(this,1)')}</div></div>
- <div class="rail" onscroll="paging(this)">${cards(list,continuing)}</div></section>`
+ <div class="rail${continuing?' resume-grid':''}" onscroll="paging(this)">${cards(list,continuing)}</div></section>`
 }
 function paging(rail){
  const controls=rail.previousElementSibling.querySelector('.paging')
@@ -180,20 +238,37 @@ function collections(){
  const seeds=[...new Set([...recent,...saved])]
  const score=i=>seeds.reduce((sum,j)=>sum+catalog[i].genres.filter(g=>catalog[j].genres.includes(g)).length,0)
  const suggested=seeds.flatMap(i=>catalog[i].recommendations||[])
- const picks=[...new Set([...suggested.filter(i=>!seeds.includes(i)),...ids.filter(i=>!seeds.includes(i)&&score(i)).sort((a,b)=>score(b)-score(a))])].slice(0,5)
+ const picks=[...new Set([...suggested.filter(i=>!seeds.includes(i)),...ids.filter(i=>!seeds.includes(i)&&score(i)).sort((a,b)=>score(b)-score(a))])].slice(0,10)
  const personal=$('#personal')
  personal.classList.toggle('paired',Boolean(recent.length&&saved.length&&recent.length<=2&&saved.length<=2))
- personal.innerHTML=row('Continue Watching',recent,true)+row('My List',saved)+row('Picked for You',picks)
+ // Keep unchanged rails mounted so focus, expansion and horizontal scroll survive saves.
+ const existing=new Map([...personal.children].map(el=>[el.dataset.row,el]))
+ let previous=null
+ for(const [label,list,continuing] of [['Continue Watching',recent,true],['My List',saved],['Picked for You',picks]]){
+  let section=existing.get(label)
+  if(!list.length){section?.remove();continue}
+  const markup=row(label,list,continuing)
+  if(section?.markup!==markup){
+   const prior=section?.querySelector('.rail')
+   const template=document.createElement('template')
+   template.innerHTML=markup
+   const fresh=template.content.firstElementChild
+   fresh.dataset.row=label
+   fresh.markup=markup
+   if(section)section.replaceWith(fresh)
+   else if(previous)previous.after(fresh)
+   else personal.prepend(fresh)
+   if(prior?.classList.contains('grid'))expandRow(fresh.querySelector('h2 button'))
+   section=fresh
+  }
+  previous=section
+ }
+ ContinueRow.mount(personal)
  updateRails()
 }
 function grid(){
  if(page===3)displayList(saved)
  else browse()
-}
-function choose(btn){
- filter=btn.textContent
- document.querySelectorAll('.filters button').forEach(b=>b.setAttribute('aria-pressed',b===btn))
- grid()
 }
 function go(n){
  if(location.hash==='#'+routes[n])render()
@@ -209,19 +284,20 @@ function alignNav(){
 function render(){
  cancelBrowse()
  if(modal.open)modal.close()
- page=Math.max(0,routes.indexOf(location.hash.slice(1)))
+ const route=location.hash.slice(1)
+ // Old category links open Browse with the matching format selected.
+ const preset=route==='series'?'SERIES':route==='movies'?'MOVIE':''
+ page=preset||route==='search'?4:navigation.find(([id])=>routes[id]===route)?.[0]??0
  document.title=tabs[page]+' · Wano'
- filter='All'
- document.querySelectorAll('nav button,#search').forEach((btn,i)=>btn.setAttribute('aria-current',page===i?'page':'false'))
+ document.querySelectorAll('nav button').forEach(btn=>btn.setAttribute('aria-current',btn.dataset.route===routes[page]?'page':'false'))
  alignNav()
  if(!page)home()
  else{
-  const options=MediaModel.genres
   main.innerHTML=`<section class="library"><h1>${tabs[page]}</h1>
   ${page===4?`<label>${icon('search')}<input type="search" placeholder="Search by title or genre" aria-label="Search by title or genre"></label>`:''}
-  ${page<3?`<div class="filters">${['All',...options].map(g=>`<button aria-pressed="${g==='All'}" onclick="choose(this)">${g}</button>`).join('')}</div>`:''}
   ${page===4?advanced():''}
   <div class="results" aria-live="polite"></div></section>`
+  if(preset)$('#format').value=preset
   grid()
   if(page===4){$('input').focus();$('input').oninput=()=>browse(true)}
  }
@@ -305,7 +381,7 @@ function profile(){
 modal.onclose=()=>{
  if(opener&&!opener.isConnected){
   const replacement=opener.dataset.id?$('.card[data-id="'+opener.dataset.id+'"]'):$('#hero .ts-button')
-  ;(replacement||$('.card')||$('.empty button')||$('#brand')).focus({preventScroll:true})
+  ;(replacement?.querySelector('.card-open')||replacement||$('.card-open')||$('.empty button')||$('#brand')).focus({preventScroll:true})
  }
 }
 modal.onclick=e=>{
@@ -313,8 +389,8 @@ modal.onclick=e=>{
  if(e.target===modal&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))modal.close()
 }
 document.addEventListener('keydown',e=>{
- if(modal.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select'))return
- if(e.key==='/'){e.preventDefault();go(4)}
+ if((modal.open&&!e.target.closest('.suggestions .card'))||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select'))return
+ if(!modal.open&&e.key==='/'){e.preventDefault();go(4)}
  if(features.length&&e.target.closest('#hero')&&['Home','End'].includes(e.key)){
   e.preventDefault()
   feature(e.key==='Home'?0:features.length-1)
@@ -322,17 +398,23 @@ document.addEventListener('keydown',e=>{
   return
  }
  const dir={ArrowRight:1,ArrowLeft:-1}[e.key]
- if(!dir)return
- if(e.target.matches('.card')){
-  const next=dir>0?e.target.nextElementSibling:e.target.previousElementSibling
-  next?.focus()
- }else if(!page&&features.length&&(e.target.closest('#hero')||(e.target===document.body&&scrollY<$('#hero').offsetHeight))){
+ const card=e.target.closest('.card')
+ if(card){
+  const parent=card.parentElement
+  const vertical=parent.matches('.grid,.suggestions')&&({ArrowUp:-1,ArrowDown:1}[e.key])
+  if(!dir&&!vertical)return
+  e.preventDefault()
+  const step=dir||vertical*getComputedStyle(parent).gridTemplateColumns.split(' ').length
+  const next=parent.children[[...parent.children].indexOf(card)+step]
+  const control=e.target.matches('.resume-more')?'.resume-more':e.target.matches('.card-save')?'.card-save':e.target.matches('.resume-art')?'.resume-art':'.card-open'
+  next?.querySelector(control)?.focus()
+ }else if(dir&&!page&&features.length&&(e.target.closest('#hero')||(e.target===document.body&&scrollY<$('#hero').offsetHeight))){
   e.preventDefault()
   feature(slide+dir)
   if(e.target.closest('.dots'))$('.dots [aria-pressed=true]').focus({preventScroll:true})
  }
 })
-$('nav').innerHTML=tabs.slice(0,4).map((t,i)=>`<button onclick="go(${i})">${icon(navIcons[i])}${t}</button>`).join('')
+$('nav').innerHTML=navigation.map(([i,glyph])=>`<button data-route="${routes[i]}" onclick="go(${i})">${icon(glyph)}${tabs[i]}</button>`).join('')
 window.onhashchange=render
 window.onresize=()=>{alignNav();updateRails()}
 render()

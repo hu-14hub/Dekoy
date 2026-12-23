@@ -25,7 +25,7 @@ const Anime=(()=>{
   const c=catalog[i]
   try{localStorage.setItem('dekoy:card:'+i,JSON.stringify({
    id:c.aniId,title:c.title,type:'ANIME',genres:c.genres,format:c.format,
-   bannerImage:c.banner,coverImage:{large:c.cover},averageScore:c.score,status:c.status,seasonYear:c.year
+   bannerImage:c.banner,coverImage:{large:c.cover,extraLarge:c.poster},averageScore:c.score,status:c.status,seasonYear:c.year
   }))}catch{}
  }
  function restore(i){

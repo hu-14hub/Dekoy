@@ -53,7 +53,7 @@ const EpisodeSource=(()=>{
     minutes:Number(e.runtime||e.length)||undefined,
     date:/^\d{4}-\d\d-\d\d$/.test(date)?date:undefined,
     rating:Number(e.rating)>0&&Number(e.rating)<=10?Number(e.rating):undefined,
-    absolute:Number(e.absoluteEpisodeNumber)||undefined,
+    season:Number(e.seasonNumber)||undefined,absolute:Number(e.absoluteEpisodeNumber)||undefined,
     conflict:e.airdate&&e.airDate&&Math.abs(Date.parse(e.airdate)-Date.parse(e.airDate))>2*day
    }
   }
@@ -87,7 +87,7 @@ const EpisodeSource=(()=>{
    return data.id
   })
   return query('https://api.tvmaze.com/shows/'+show+'/episodes',data=>data.map(e=>({
-   name:englishTitle(clean(e.name)),summary:clean(e.summary),date:e.airdate,still:safeURL(e.image?.original),
+   name:englishTitle(clean(e.name)),summary:clean(e.summary),season:e.season,date:e.airdate,still:safeURL(e.image?.original),
    minutes:e.runtime,rating:e.rating?.average
   })))
  }
@@ -99,7 +99,7 @@ const EpisodeSource=(()=>{
    const matches=exact.length?exact:others.filter(ep=>row.date&&Math.abs(Date.parse(row.date)-Date.parse(ep.date))<=day)
    if(matches.length!==1||(!exact.length&&row.conflict))continue
    const match=matches[0]
-   for(const key of ['name','summary','still','minutes','rating'])row[key]||=match[key]
+   for(const key of ['name','summary','still','minutes','rating','season'])row[key]||=match[key]
    if(row.conflict&&match.still)row.alternate=match.still
    row.maze=true
   }
@@ -109,7 +109,7 @@ const EpisodeSource=(()=>{
   const first=episodeRanges[c.aniId]?.first||1
   if(arc)return known
   if(c.status==='NOT_YET_RELEASED')return []
-  if(c.type==='Movie')return [{name:c.name,summary:c.description,minutes:c.duration,date:c.release,still:c.banner||c.image||c.cover}]
+  if(c.type==='Movie')return [{name:c.name,summary:c.description,minutes:c.duration,date:c.release,still:c.banner||(c.image!==c.cover?c.image:'')}]
   const entries=mapping?.entries||{}
   const streams=new Map()
   for(const stream of c.streams||[]){
@@ -134,7 +134,7 @@ const EpisodeSource=(()=>{
     (norm(candidate?.name)===norm(entry.name)||(!entry.still&&!entry.absolute&&streams.size===total))?candidate:
     entry.absolute>total?streams.get(entry.absolute):null
    return {
-    num:idx+base,conflict:entry?.conflict,name:englishTitle(stream?.name)||entry?.name,
+    num:idx+base,season:entry?.season,conflict:entry?.conflict,name:englishTitle(stream?.name)||entry?.name,
     originalName:stream?.name||entry?.originalName,summary:entry?.summary,
     still:stream?.still||entry?.still,alternate:stream?.still?entry?.still:null,
     minutes:entry?.minutes||c.duration,date:entry?.date,rating:entry?.rating

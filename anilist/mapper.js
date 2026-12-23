@@ -17,7 +17,7 @@ function mapAnime(raw){
  const result={
   id,aniId:raw.id,name,title,genres:raw.genres||[],format:raw.format,
   type:raw.format==='MOVIE'?'Movie':'Series',status:raw.status,
-  year:raw.seasonYear,score:raw.averageScore,
+  year:raw.seasonYear||date?.year,poster:safeURL(raw.coverImage?.extraLarge),score:raw.averageScore,
   banner:safeURL(raw.bannerImage),cover:safeURL(raw.coverImage?.large),
   logo:logos[raw.id],...playback(raw.id)
  }

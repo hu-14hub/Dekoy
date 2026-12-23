@@ -92,7 +92,7 @@ async function test(){
   await p.waitForSelector('#discover .collection:nth-child(7),#discover .statusline')
   assert.equal(await p.locator('#discover .collection').count(),7,await p.locator('#discover').innerText().then(s=>s.slice(-130)))
   await p.screenshot({path:path.join(build,'desktop.jpg'),quality:85})
-  await p.click('#search')
+  await p.click('nav [data-route=browse]')
   await p.fill('input[type=search]','Death Note')
   await p.locator('.results .card').filter({hasText:/Death Note/i}).first().click()
   await p.waitForSelector('.title-preview')

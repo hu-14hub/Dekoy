@@ -1,7 +1,7 @@
 const AniQueries=(()=>{
  const card=`fragment Card on Media {
   id type isAdult title { english romaji native }
-  coverImage { large } bannerImage genres format averageScore status seasonYear
+  coverImage { extraLarge large } startDate { year } bannerImage genres format averageScore status seasonYear
  }`
  const summary=`description(asHtml:false) popularity season episodes duration
  startDate { year month day }`

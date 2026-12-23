@@ -8,7 +8,10 @@ function teaser(i){
 }
 function cardInfo(i){
  const c=catalog[i]
- return esc([scoreText(c),c.year,c.genres.slice(0,2).join(' • ')].filter(Boolean).join(' · ')||c.type)
+ const kind=c.status==='NOT_YET_RELEASED'?'Upcoming':c.type
+ const score=Number.isFinite(c.score)&&c.score>0&&c.score<=100?c.score:null
+ return '<span>'+esc([c.year,kind].filter(Boolean).join(' · '))+'</span>'+
+  (score?'<span class="card-score" aria-label="AniList score '+score+' percent">★ '+score+'%</span>':'')
 }
 function imageFallback(img,i){
  const next=[ids.includes(i)&&'art/'+banners[i]+'.jpg',catalog[i].cover]
@@ -54,7 +57,7 @@ function advanced(){
   return `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${values.map(v=>`<option value="${v}">${({TV:'TV',TV_SHORT:'TV Short',OVA:'OVA',ONA:'ONA',SCORE_DESC:'Highest rated',POPULARITY_DESC:'Most popular',TRENDING_DESC:'Trending',START_DATE_DESC:'Newest',TITLE_ROMAJI:'Title A–Z'})[v]||human(v)}</option>`).join('')}</select>`
  }
  return `<div class="advanced" onchange="browse()">
- ${select('genre','Genre',MediaModel.genres)}${select('format','Format',MediaModel.kinds)}
+ ${select('genre','Genre',MediaModel.genres)}${select('format','Format',['SERIES',...MediaModel.kinds])}
  ${select('season','Season',['WINTER','SPRING','SUMMER','FALL'])}
  ${select('year','Year',Array.from({length:new Date().getFullYear()-1914},(_,n)=>String(new Date().getFullYear()+2-n)))}
  ${select('status','Status',MediaModel.statuses)}${select('sort','Sort by',MediaModel.sorts)}
@@ -66,8 +69,8 @@ function optionsForPage(){
  const search=genre&&!$('#genre')?.value?undefined:q||undefined
  const format=$('#format')?.value
  return {
-  search,genre:page===4?$('#genre').value||genre:filter==='All'?undefined:filter,
-  formats:page===1?['TV','TV_SHORT','ONA','OVA','SPECIAL']:page===2?['MOVIE']:format?[format]:undefined,
+  search,genre:$('#genre').value||genre,
+  formats:format==='SERIES'?['TV','TV_SHORT','ONA','OVA','SPECIAL']:format?[format]:undefined,
   year:Number($('#year')?.value)||undefined,season:$('#season')?.value||undefined,
   status:$('#status')?.value||undefined,sort:[$('#sort')?.value||(search?'SEARCH_MATCH':'POPULARITY_DESC')]
  }
@@ -76,10 +79,10 @@ let searchTimer,generation=0
 function cancelBrowse(){clearTimeout(searchTimer);generation++}
 function displayList(list,more=false,n=1,message=''){
  const empty=page===3
- $('.results').innerHTML=message+(list.length?`<div class="grid">${cards(list)}</div>`:
+ $('.results').innerHTML=message+(list.length?`<div class="grid${page===4?' landscape-grid':''}">${cards(list,false,page===4)}</div>`:
  `<div class="empty">${icon(empty?'list':'search')}<h2>${empty?'Your list is empty':'No matches found'}</h2>
  <p>${empty?'Select + on a title to keep it here.':'Try another title or change the filters.'}</p>
- <button class="ts-button" onclick="go(${empty?1:page})">${empty?'Browse Series':'Clear filters'}</button></div>`)+
+ <button class="ts-button" onclick="go(4)">${empty?'Browse':'Clear filters'}</button></div>`)+
  (more?`<button class="more" onclick="browse(false,${n+1})">Load more</button>`:'')
 }
 function offlineMatches(o){
@@ -102,8 +105,17 @@ function browse(debounce=false,n=1){
   try{
    const result=await Anime.search(opts,n)
    if(token!==generation)return
-   displayList([...new Set([...prior,...result.list])],result.more,n,result.stale?cachedNote:'')
-   if(prior.length)document.querySelectorAll('.results .card')[prior.length]?.focus({preventScroll:true})
+   if(prior.length&&more){
+    const items=[...new Set(result.list)].filter(i=>!prior.includes(i))
+    const grid=$('.results .grid')
+    grid.insertAdjacentHTML('beforeend',cards(items,false,page===4))
+    if(result.more){
+     more.disabled=false
+     more.textContent='Load more'
+     more.onclick=()=>browse(false,n+1)
+    }else more.remove()
+    grid.children[prior.length]?.querySelector('.card-open').focus()
+   }else displayList([...new Set(result.list)],result.more,n,result.stale?cachedNote:'')
   }catch(error){
    if(token!==generation)return
    displayList(prior.length?prior:offlineMatches(opts),false,n,
