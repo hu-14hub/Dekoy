@@ -8,6 +8,22 @@ function containerMatches(file,bytes){
  return bytes.toString('ascii',4,8)==='ftyp'
 }
 
+// Both providers share the same ranking. Metadata only orders probe batches.
+export function rankCandidates(releases,preferences={}){
+ const seen=new Set(),candidates=[]
+ for(const release of releases){
+  const hash=release.infoHash?.toLowerCase()
+  if(!hash||seen.has(hash))continue
+  seen.add(hash)
+  const hints=describe(release)
+  // Batch codec and size can refer to other files. Apply hard limits later.
+  const prior=scoreRelease(hints,{providerTracker:release.tracker},
+   {...preferences,maxBytes:Infinity,codecs:[hints.codec]})
+  candidates.push({release,prior:prior.score,trackerSource:prior.trackerSource})
+ }
+ return candidates.sort((a,b)=>b.prior-a.prior)
+}
+
 // One engine per service. Caller owns the winning session and must stop it.
 export async function selectRelease(engine,discovery,{
  preferences={},season,absoluteEpisode,signal,peersFor=()=>[],
@@ -24,23 +40,12 @@ export async function selectRelease(engine,discovery,{
     !(Number.isFinite(preferences.resolution??1080)&&(preferences.resolution??1080)>0))
   throw RangeError('Invalid selection request')
  signal?.throwIfAborted()
- const seen=new Set(),attempts=[]
- const candidates=[]
- for(const release of releases){
-  const hash=release.infoHash?.toLowerCase()
-  if(!hash||seen.has(hash))continue
-  seen.add(hash)
-  const hints=describe(release)
-  // A batch size or codec label may describe other files. Enforce hard limits
-  // only once the exact file is known.
-  const prior=scoreRelease(hints,{}, {...preferences,maxBytes:Infinity,codecs:[hints.codec]})
-  candidates.push({release,prior:prior.score})
- }
- candidates.sort((a,b)=>b.prior-a.prior)
- async function probe({release},cutoff,shortenWait){
+ const attempts=[]
+ const candidates=rankCandidates(releases,preferences)
+ async function probe({release,prior},cutoff,shortenWait){
   // Give competing swarms time to connect. Once we have a viable choice,
   // don't let a dead hash hold playback until the full metadata timeout.
-  const attempt={id:release.id}
+  const attempt={id:release.id,provider:release.provider,providerIds:release.providerIds,prior}
   attempts.push(attempt)
   let session,keep=false
   const deadline=new AbortController(),timeout=deadline.signal
@@ -76,19 +81,27 @@ export async function selectRelease(engine,discovery,{
    const header=await buffer(session.read(0,Math.min(file.length,65536)-1))
    if(header.length<12||!containerMatches(file,header))throw Error('Unexpected container header')
    const sampling=AbortSignal.any([timeout,...(signal?[signal]:[])])
-   while(session.stats().state!=='complete'&&performance.now()-started<sampleMs){
+   const startupMs=performance.now()-startedAt
+   let samples=0,connected=0,stats
+   for(;;){
+    stats=session.stats()
+    samples++
+    if(stats.peers>0)connected++
+    if(stats.state==='complete'||performance.now()-started>=sampleMs)break
     if(session.state!=='downloading')throw Error('Session ended')
     await wait(50,undefined,{signal:sampling})
    }
-   const stats=session.stats()
    const availability=session.availability()
    const elapsedMs=performance.now()-started
-   const live={...stats,...availability,elapsedMs,verifiedBps:availability.verified*1000/elapsedMs}
+   const live={...stats,...availability,elapsedMs,startupMs,connectedFraction:connected/samples,
+    providerTracker:release.tracker,verifiedBps:availability.verified*1000/elapsedMs}
    attempt.live=live
    if(!live.verified||(!live.peers&&live.verified!==file.length))throw Error('No active transfer')
    if(live.coverage<1)throw Error('Incomplete piece coverage')
    const ranking=scoreRelease(media,live,preferences)
    attempt.score=ranking.score
+   attempt.points=ranking.points
+   attempt.trackerSource=ranking.trackerSource
    if(stats.state==='complete'||live.verifiedBps>=512*1024)shortenWait()
    keep=true
    return {release,file,media,live,...ranking,session}

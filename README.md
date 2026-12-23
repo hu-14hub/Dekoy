@@ -138,22 +138,28 @@ try {
 }
 ~~~
 
+### Multi-provider scoring (Phase 16.4)
+
+Pass the Node result from createMultiProvider().discover(value) to selectRelease(engine, result, options) to evaluate merged candidates. Use rankCandidates(result.releases, preferences) for metadata ordering alone. Both providers use the same score. Provider IDs, initial score, tracker source and measured score breakdown are recorded on successful probes. Metadata ordering controls which group is evaluated first. Only viable torrents in that group compete on live scores. The player still requests TsukiHime releases until the playback integration phase.
+
+Startup time runs from opening the probe to receiving a verified media header. After the header, connection continuity measures the fraction of samples with connected peers. Contributors are connected wires with recent payload traffic. Only verified selected-file bytes count toward throughput. A completed file earns full delivery points even if peers leave. Tests use real loopback swarms with generated media and controlled provider entries. Set DEKOY_LIVE_METADATA=1 when running tests/release-selector.mjs to also rank live provider metadata without joining public swarms.
+
 The selector deduplicates by info hash and ranks metadata before opening at most three sessions in parallel. It considers up to 24 candidates by default, advancing only when the current group has no viable choice. At 9 seconds a probe without peers or metadata stops. Connected or metadata-ready probes get up to 27 seconds total by default (configurable via maxProbeMs). The transfer sample lasts up to 1.5 seconds. The player shows batch progress and summarizes rejection reasons. Cancel with AbortSignal. Failed and losing sessions are stopped. Keep the chosen session for the consumer and stop it on completion. Each attempt records measured values or a rejection reason.
 
 The episode matcher accepts explicit season/episode tags, filenames with episode numbers and zero-based specials. Pass season when known and absoluteEpisode only with a confirmed numbering map. Multiple matches, conflicting season markers and missing numbers in series files are rejected. Movie mode accepts a single eligible video. Filename evidence is heuristic. The probe checks verified opening bytes for an EBML or MP4 family signature. It does not decode tracks or guarantee that a filename is accurate.
 
 | Factor | Maximum points |
 | --- | ---: |
-| Verified bytes per second relative to estimated media rate | 25 |
-| Connected peers | 20 |
-| Advertised and verified piece coverage plus contiguous startup bytes | 20 |
-| Proximity to target vertical resolution | 12 |
-| Preferred audio and subtitle languages | 8 |
-| Codec compatibility | 7 |
-| Selected file size | 5 |
+| Verified bytes per second relative to estimated media rate | 30 |
+| Recent payload contributors, connection continuity, startup time and connected peers | 15 |
+| Advertised and verified piece coverage plus contiguous startup bytes | 25 |
+| Proximity to target vertical resolution | 10 |
+| Preferred audio and subtitle languages | 10 |
+| Codec compatibility | 4 |
+| Selected file size | 3 |
 | Fresh tracker seeder and leecher counts | 3 |
 
-Full observed piece coverage is required. A peer advertisement cannot guarantee eventual delivery. The selector uses tracker updates from normal announces for five minutes without additional scrapes. Unknown or stale counts add no points. The throughput reference defaults to 1 MiB/s when duration is unknown. Codec and quality hints come from filenames and release names. Language preferences use provider metadata. Use preferences.codecs for an allowed list of known codec labels and preferences.maxBytes for a hard file size limit. Unknown codec labels get a lower score.
+Full observed piece coverage is required. A peer advertisement cannot guarantee eventual delivery. The selector favors a fresh WebTorrent tracker announce, including a zero-seed report. Otherwise it uses a timestamped provider observation at 75% confidence. Confidence falls linearly to zero over five minutes. Unknown, stale, invalid or future counts add no points. Observations are never summed. No extra trackers or scrapes are enabled. The throughput reference defaults to 1 MiB/s when duration is unknown. Codec and quality hints come from filenames and release names. Language preferences use provider metadata. Use preferences.codecs for an allowed list of known codec labels and preferences.maxBytes for a hard file size limit. Unknown codec labels get a lower score.
 
 Run node --test --test-timeout=60000 tests/release-selector.mjs after the engine setup above. The test uses generated video and an isolated HTTP tracker with real TCP peers. It requires no public torrents.
 

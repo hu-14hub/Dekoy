@@ -162,7 +162,9 @@ class Session {
     available+=bytes
    }else if(t.wires.some(w=>w.peerPieces?.get(i)))available+=bytes
   }
-  return {verified,available,coverage:available/f.length,tracker:this.#tracker&&{...this.#tracker}}
+  // Only count current wires with recent payload, not idle handshakes.
+  const contributors=t.wires.filter(w=>w.downloaded>0&&w.downloadSpeed()>0).length
+  return {verified,available,contributors,coverage:available/f.length,tracker:this.#tracker&&{...this.#tracker}}
  }
  touch(){
   this.#lastUse=Date.now()

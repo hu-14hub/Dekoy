@@ -7,8 +7,9 @@ import {join,resolve} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {buffer} from 'node:stream/consumers'
 import {createTorrentEngine} from '../streaming/torrent-engine.mjs'
-import {selectRelease} from '../streaming/release-selector.mjs'
-import {describe,weights,scoreRelease} from '../streaming/release-score.mjs'
+import {createMultiProvider} from '../streaming/multi-provider.cjs'
+import {selectRelease,rankCandidates} from '../streaming/release-selector.mjs'
+import {describe,weights,scoreRelease,trackerEvidence} from '../streaming/release-score.mjs'
 import {matchEpisode} from '../streaming/episode-matcher.mjs'
 import WebTorrent from '../streaming/node_modules/webtorrent/index.js'
 import Tracker from '../streaming/node_modules/bittorrent-tracker/server.js'
@@ -45,6 +46,39 @@ test('score weights, language aliases, resolution, codec and size constraints',(
  assert.equal(scoreRelease(a,{}, {codecs:['h264']}),null)
  assert.equal(scoreRelease(b,{}, {maxBytes:100}),null)
  assert.equal(scoreRelease(a).points.tracker,0)
+})
+
+test('fresh tracker evidence is bounded, fades, and never double counts the same swarm',()=>{
+ const now=Date.now()
+ const fresh={at:now,seeders:8,leechers:1}
+ for(const invalid of [{at:now-300000},{at:now+1},{seeders:-1},{leechers:null},{at:NaN}]){
+  assert.equal(trackerEvidence({...fresh,...invalid},null,now),null)
+ }
+ assert.equal(trackerEvidence(null,fresh,now).confidence,0.75)
+ assert.equal(trackerEvidence({...fresh,at:now-150000},null,now).confidence,0.5)
+ const noSeeds={...fresh,seeders:0}
+ assert.equal(trackerEvidence(noSeeds,fresh,now).seeders,0)
+ const base={name:'Demo 1080p',infoHash:'a'.repeat(40)}
+ const indexed={...base,infoHash:'b'.repeat(40),tracker:fresh}
+ const ranked=rankCandidates([base,indexed])
+ assert.equal(ranked[0].release,indexed)
+ assert.equal(ranked[0].trackerSource,'provider')
+ assert(ranked[0].prior-ranked[1].prior<=weights.tracker)
+ const media=describe(indexed)
+ const backed=scoreRelease(media,{providerTracker:fresh})
+ assert(backed.points.tracker>0)
+ assert.equal(scoreRelease(media,{providerTracker:fresh,tracker:noSeeds}).points.tracker,0)
+ assert(scoreRelease(media,{providerTracker:{...fresh,leechers:20}}).points.tracker<backed.points.tracker)
+})
+
+test('delivering peers, continuity and faster startup outweigh idle connections',()=>{
+ const media=describe({name:'Demo 720p'})
+ const live={peers:1,contributors:1,startupMs:100,connectedFraction:1}
+ const points=sample=>scoreRelease(media,sample).points.connectivity
+ assert(points(live)>points({...live,contributors:0,peers:40}))
+ assert(points(live)>points({...live,connectedFraction:0.5}))
+ assert(points(live)>points({...live,startupMs:5000}))
+ assert.equal(points({state:'complete'}),weights.connectivity)
 })
 
 test('live tracker, two competing swarms, unresponsive torrent and batch selection',async t=>{
@@ -91,7 +125,14 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  const low=await seed(slow,128*1024)
  const high=await seed(batch,1536*1024)
  const dead={id:3,name:'Demo 02',infoHash:'c'.repeat(40)}
- const request={anime:{movie:false},episode:2,releases:[low,dead,high,high]}
+ // Inject only the catalog entries. All tracker and wire measurements come
+ // from the two real WebTorrent seeders and the loopback tracker above.
+ const catalog=releases=>({discover:async()=>({anime:{aniId:1,movie:false},
+  episode:2,releases,scanned:releases.length,truncated:false})})
+ const request=await createMultiProvider({
+  tsukihime:catalog([low,dead]),animetosho:catalog([high,{...low,id:99}])
+ }).discover({aniId:1,episode:2})
+ assert.equal(request.duplicates,1)
  const start=performance.now()
  const result=await selectRelease(engine,request,{season:1,probeMs:9000,sampleMs:1250})
  const elapsed=performance.now()-start
@@ -104,6 +145,14 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  assert(other.live.verifiedBps>0&&result.live.verifiedBps>other.live.verifiedBps)
  assert(result.score>other.score)
  assert.equal(result.live.coverage,1)
+ assert.equal(result.release.provider,'animetosho')
+ assert.deepEqual(other.providerIds,{tsukihime:low.id,animetosho:99})
+ for(const probe of [other,result]){
+  assert(probe.live.contributors>=1&&probe.live.contributors<=probe.live.peers)
+  assert(probe.live.connectedFraction>0&&probe.live.connectedFraction<=1)
+  assert(probe.live.startupMs>0)
+  assert.equal(probe.trackerSource,'announce')
+ }
  assert(result.live.tracker?.seeders>=1)
  assert.equal(result.attempts.find(a=>a.id===3).error,'Metadata grace expired')
  assert(elapsed<8000)
@@ -148,4 +197,19 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  await assert.rejects(waiting,{name:'AbortError'})
  assert.equal(engine.size,0)
  assert.deepEqual(await readdir(root),[])
+})
+
+// Only inspect provider metadata here. The tests above exercise actual isolated swarms.
+if(process.env.DEKOY_LIVE_METADATA==='1')test('rank merged live release metadata',async t=>{
+ const service=createMultiProvider()
+ for(const [aniId,episode] of [[21234,1],[21,892],[154587,1]]){
+  const result=await service.discover({aniId,episode})
+  assert.equal(result.partial,false)
+  const ranked=rankCandidates(result.releases)
+  assert.equal(ranked.length,result.total)
+  assert(ranked.length>0&&ranked.every((r,i)=>Number.isFinite(r.prior)&&(!i||r.prior<=ranked[i-1].prior)))
+  const observed=ranked.filter(r=>r.release.tracker).length
+  const fresh=ranked.filter(r=>r.trackerSource==='provider').length
+  t.diagnostic(JSON.stringify({aniId,episode,unique:ranked.length,observed,fresh}))
+ }
 })
