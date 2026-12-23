@@ -2,13 +2,13 @@
 #include <mpv/client.h>
 #include <windows.h>
 #include <atomic>
+#include "adaptive.h"
 #include <filesystem>
 #include <cstdio>
 #include <string>
 
 namespace anime4k {
-enum Preset { Off, Performance, Balanced, Quality, Ultra, Count };
-inline constexpr const wchar_t* names[] = {L"Off", L"Performance", L"Balanced", L"Quality", L"Ultra"};
+inline constexpr const wchar_t* names[] = {L"Off", L"Performance", L"Balanced", L"Quality", L"Ultra", L"Automatic"};
 inline constexpr UINT changed = WM_APP + 5;
 
 inline Preset initial() {
@@ -23,6 +23,7 @@ inline Preset initial() {
 
 // Only the client thread calls mpv while the window thread presents frames.
 inline bool apply(mpv_handle* mpv, Preset mode, bool startup) {
+    if (mode>=Automatic) return false;
     std::string chain;
     if (mode != Off) {
         std::wstring exe(32768, 0);
@@ -59,7 +60,16 @@ inline bool apply(mpv_handle* mpv, Preset mode, bool startup) {
 
 struct Controller {
     std::atomic<Preset> requested{initial()};
-    Preset active = Off;
+    Preset active = Off; // selected mode, client thread only after configuration
+    std::atomic<Preset> effective{Off};
+    std::atomic<uint64_t> surface{0};
+    std::atomic<unsigned> gpuUs{0};
+    Adaptive policy;
+    Video candidate{};
+    unsigned stable=0, samples=0, switches=0;
+    double peakMs=0;
+    bool diagnostics=false;
+    Preset limit=Ultra;
 
     void configure(mpv_handle* mpv) {
         // config=no disables mpv's default cache path. Keep D3D11 shader binaries
@@ -78,17 +88,71 @@ struct Controller {
             }
         }
         auto mode = requested.load();
-        active = mode != Off && apply(mpv, mode, true) ? mode : Off;
+        active = mode==Automatic || (mode!=Off && apply(mpv,mode,true)) ? mode : Off;
+        effective=active==Automatic ? Off : active;
+        policy={};
+        candidate={};
+        stable=0;
+        limit=Ultra;
+        gpuUs=0;
         requested = active;
     }
 
     void update(mpv_handle* mpv, HWND hwnd) {
         auto mode = requested.load();
         if (mode == active) return;
-        bool ok = apply(mpv, mode, false);
-        if (ok) active = mode;
+        bool ok = mode==Automatic || effective==mode || apply(mpv,mode,false);
+        if (ok) {
+            active=mode;
+            if (mode!=Automatic) effective=mode;
+            else {
+                candidate={};
+                policy={};
+                stable=0;
+                limit=Ultra;
+                gpuUs=0;
+            }
+        }
         else requested.compare_exchange_strong(mode, active);
         PostMessageW(hwnd, changed, active, ok);
+    }
+
+    void adapt(mpv_handle* mpv,double time) {
+        if (active!=Automatic || requested!=Automatic) return;
+        auto viewport=surface.load();
+        auto number=[&](const char* name,double fallback=0.) {
+            double value=0;
+            return mpv_get_property(mpv,name,MPV_FORMAT_DOUBLE,&value)>=0 && std::isfinite(value) ? value : fallback;
+        };
+        auto flag=[&](const char* name) {
+            int value=0;
+            return mpv_get_property(mpv,name,MPV_FORMAT_FLAG,&value)>=0 && value;
+        };
+        double fps=number("container-fps",30)*number("speed",1);
+        Video input{int(number("dwidth")),int(number("dheight")),int(viewport>>32),int(viewport&0xffffffff),
+                    std::clamp(std::round(fps),1.,240.)};
+        double ms=gpuUs.exchange(0)/1000.;
+        if (!viewport || input.width<=0 || input.height<=0) return;
+        if (candidate!=input) { candidate=input; stable=0; }
+        if (stable<2) { ++stable; return; }
+        if (policy.video!=input) policy.reset(input);
+        bool hold=flag("pause") || flag("paused-for-cache") || flag("seeking");
+        if (ms && !hold) { ++samples; peakMs=std::max(peakMs,ms); }
+        policy.observe(time,int64_t(number("frame-drop-count",-1)),ms,hold);
+        auto next=std::min(policy.target,limit);
+        if (next==effective) return;
+        while (requested==Automatic && next!=effective) {
+            if (apply(mpv,next,false)) {
+                effective=next;
+                ++switches;
+                if (diagnostics) std::printf("auto source=%dx%d surface=%dx%d fps=%.0f tier=%d gpu_ms=%.3f\n",
+                    input.width,input.height,input.outputWidth,input.outputHeight,input.fps,int(next),ms);
+                return;
+            }
+            if (next==Off) return;
+            limit=next=static_cast<Preset>(next-1);
+            policy.target=next;
+        }
     }
 };
 }

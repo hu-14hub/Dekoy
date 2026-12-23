@@ -19,6 +19,11 @@ function Get-FrameSample([string]$mode) {
 }
 $previous=$env:DEKOY_ANIME4K
 try {
+    $cxx=(Get-Item "$root/llvm/*/bin/clang++.exe").FullName
+    & $cxx -std=c++20 -static -Wall -Wextra -Werror "$PSScriptRoot/adaptive-test.cpp" -o "$root/bin/adaptive-test.exe"
+    if ($LASTEXITCODE) { throw 'Policy test build failed' }
+    & "$root/bin/adaptive-test.exe"
+    if ($LASTEXITCODE) { throw 'Policy test failed' }
     $plain=Get-FrameSample '0'
     $enhanced=Get-FrameSample '1'
     if ($plain -eq $enhanced) { throw 'Anime4K did not change D3D11 output' }
@@ -26,10 +31,16 @@ try {
     $report=& "$root/bin/DekoyPlayer.exe" --test-presets $still | Out-String
     Write-Host $report
     $frames=@([regex]::Matches($report,'preset_sample=(\d+)') | ForEach-Object { $_.Groups[1].Value })
-    if ($LASTEXITCODE -or $frames.Count -ne 6 -or $frames[0] -ne $plain -or
-        $frames[2] -ne $enhanced -or $frames[5] -ne $plain -or
+    if ($LASTEXITCODE -or $frames.Count -ne 7 -or $frames[0] -ne $plain -or
+        $frames[2] -ne $enhanced -or $frames[6] -ne $plain -or
         ($frames[0..4] | Sort-Object -Unique).Count -ne 5) {
         throw 'Preset changes did not produce distinct frames and return to the original'
+    }
+    $env:DEKOY_ANIME4K='Automatic'
+    $auto=& "$root/bin/DekoyPlayer.exe" --test $still | Out-String
+    Write-Host $auto
+    if ($LASTEXITCODE -or $auto -notmatch 'auto_samples=[1-9]\d* switches=[1-9]' -or $auto -notmatch 'tier=1 ') {
+        throw 'Missing automatic selection or GPU timing'
     }
     $env:DEKOY_ANIME4K='1'
     & "$PSScriptRoot/test.ps1" -Sample $Sample -RequireHardware

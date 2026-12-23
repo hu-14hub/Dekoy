@@ -283,8 +283,9 @@ public class Bounds {
  assert(mpvLoaded(),'Playback should load the private media runtime')
  assert(await p.evaluate(()=>typeof episodeData==='object'))
  if(process.argv.includes('--anime4k')){
-  // Open the native settings menu, select Balanced, then cycle during playback.
-  resize('[Bounds]::Check($window,'+app.pid+',71); [Bounds]::Check($window,'+app.pid+',36); [Bounds]::Check($window,'+app.pid+',40); [Bounds]::Check($window,'+app.pid+',40); [Bounds]::Check($window,'+app.pid+',13)')
+  // Open the native settings menu, select Automatic, then cycle during playback.
+  resize('[Bounds]::Check($window,'+app.pid+',71); [Bounds]::Check($window,'+app.pid+',35); [Bounds]::Check($window,'+app.pid+',13)')
+  await delay(1100)
   for(let i=0;i<5;i++){key(116); await delay(650)}
   await p.locator('.episode-playback [role=status]').filter({hasText:/892 · 0:1[0-9]/}).waitFor({timeout:5500})
   console.log('Embedded playback advanced through five Anime4K shortcuts')

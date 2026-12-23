@@ -512,7 +512,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         c.text(L"10",center(x,y+1,20,17),11);
     }
     button(Enhancement,w-257,L"Anime4K settings   G",L'\uE713');
-    if (!presets[anime4k::Off].selected) c.box(center(w-257,y+17,4,4),2);
+    if (enhancement.effective!=anime4k::Off) c.box(center(w-257,y+17,4,4),2);
     button(Audio,w-207,L"Audio tracks");
     for (int i=-2;i<=2;++i) c.box(center(w-207+i*5,y,2.8f,i==0?22:i%2?14:8),1.4f);
     button(Captions,w-157,L"Subtitles");
@@ -535,7 +535,11 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         cursor=std::clamp(cursor,0,std::max(0,count-1));
         first=std::clamp(first,std::max(0,cursor-rows+1),std::min(cursor,std::max(0,count-rows)));
         c.glass(panel,glass);
-        if (menu==Enhancement) c.text(L"Cycle   F5",RectF(right-104,top,right-10,top+42),13,false,.72f);
+        if (menu==Enhancement) {
+            std::wstring status=presets[anime4k::Automatic].selected ?
+                std::wstring(L"Auto · ")+anime4k::names[enhancement.effective.load()] : L"Cycle   F5";
+            c.text(status,RectF(right-156,top,right-9,top+42),13,false,.82f);
+        }
         bool nested=menu==Languages||menu==SubSettings;
         if (nested) {
             add(ParentMenu,RectF(left,top,right,top+42),nullptr);

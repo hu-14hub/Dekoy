@@ -118,7 +118,7 @@ For a visible check, play a file, resize while playing, minimize and restore, an
 
 This is a local development build. Review third-party notices and redistribution requirements before packaging.
 
-## Phase 17.3 — Anime4K player settings
+## Phase 17.4 — Anime4K player settings
 
 The development desktop and standalone player share the libmpv D3D11 path.
 Set DEKOY_ANIME4K=1 in the launching process before starting a fresh player.
@@ -137,7 +137,7 @@ Missing or empty files disable the entire chain before initialization.
 The nine unmodified MIT-licensed files in Anime4K retain their copyright notices.
 Source: [Anime4K v4.0.1](https://github.com/bloc97/Anime4K/releases/tag/v4.0.1),
 Anime4K_v4.0.zip SHA-256 139CD282086457C5ADC79CAF7B75B8B825091D71C9B54958C18745FEA62D7ED7.
-Each preset applies Clamp Highlights, Restore CNN and Upscale CNN x2 in order.
+Each enhancement tier applies Clamp Highlights, Restore CNN and Upscale CNN x2 in order.
 Click the gear beside Audio or press G to open the frosted Anime4K menu.
 A checkmark indicates the applied preset. A dot under the gear indicates enhancement is on.
 Choose a row with the mouse or use Up/Down, Home/End and Enter or Space.
@@ -153,6 +153,29 @@ selects a preset directly. These shortcuts also work with the menu open.
 | Ctrl+2 | Balanced | M |
 | Ctrl+3 | Quality | L |
 | Ctrl+4 | Ultra | VL |
+| Ctrl+5 | Automatic | Adaptive, including Off |
+
+Automatic is opt-in. Select it with G and End then Enter, Ctrl+5, F5 in sequence,
+or set DEKOY_ANIME4K=Automatic before launch. The checkmark stays on Automatic
+and the menu header shows the effective tier. Selecting a manual tier ends adaptation.
+
+The controller compares the video's display dimensions with the current DXGI
+surface, respecting letterboxing and waiting for stable dimensions after resizing.
+Native or downscaled playback uses Off. Upscaling starts at Performance. For
+small increases (up to 1.2x) or sources above 1080p the ceiling is Balanced.
+Larger increases below 1.5x, sources above 720p, or playback above 50 fps
+are capped at Quality. Other upscaling can reach Ultra.
+
+The native renderer samples D3D11 timestamps on alternate new video frames,
+outside the presentation wait and overlay draw. It polls completed queries
+without blocking. The client compares render time to the source frame budget
+adjusted for speed. After settling, 24 low-cost observations below 32% of
+budget allow a one-tier increase. Three accumulated high-cost observations
+above 78% or polls with new frame drops lower the tier and inhibit upgrades
+for about 30 seconds. Seeking, pausing and buffering clear the trend.
+Missing timings never promote a tier. An unavailable shader chain limits
+Automatic to lower tiers for the current selection.
+
 
 Names are case insensitive. The original environment value 1 still means Balanced.
 Changes replace the shader list on the running MPV instance. They last for that playback
@@ -168,7 +191,7 @@ The display size and source file remain unchanged.
 After build.ps1, run .\test-anime4k.ps1 -Sample <local H.264/AAC MP4 path>
 to compare D3D11 samples of a repeated frame with shaders off and on, then
 cycle the live player through every preset and check that Off restores the original frame.
-The script also exercises the playback suite with shaders enabled. Omit -Sample for generated clips.
+The script also runs adaptive policy assertions, measures real GPU samples during Automatic playback and exercises the playback suite with shaders enabled. Omit -Sample for generated clips.
 The configured flag alone cannot prove GPU execution. Frame readback runs only in test mode.
 
 To test live switching in the embedded development build, close other DEKOY instances

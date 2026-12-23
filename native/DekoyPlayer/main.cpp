@@ -187,7 +187,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                 preset = static_cast<anime4k::Preset>((preset.load()+1) % anime4k::Count);
                 return 0;
             }
-            if (w >= '0' && w <= '4' && GetKeyState(VK_CONTROL) < 0) {
+            if (w >= '0' && w <= '5' && GetKeyState(VK_CONTROL) < 0) {
                 preset = static_cast<anime4k::Preset>(w-'0');
                 return 0;
             }
@@ -317,6 +317,7 @@ struct Client {
                     double t = 0;
                     if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) >= 0) {
                         position = t;
+                        enhancement.adapt(mpv,t);
                         if (!test) {
                             mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer);
                             auto current=mailbox.snapshot();
@@ -349,7 +350,9 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("input-default-bindings", "no");
     option("vo", "libmpv");
     window.overlay.initializePresets(mpv);
-    const bool shaders = window.overlay.enhancement.active != anime4k::Off;
+    auto& enhancement=window.overlay.enhancement;
+    enhancement.diagnostics=test;
+    const bool shaders = enhancement.effective != anime4k::Off;
     if (test) std::printf("anime4k_configured=%d\n", shaders);
     option("sub-auto",window.bridge.stream.empty()?"exact":"no");
     window.overlay.prefs.configure(option);
@@ -371,6 +374,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     video::Metrics metrics;
     Client client;
     video::Renderer renderer(hwnd, mpv, test ? &metrics : nullptr);
+    renderer.enhancement=&enhancement;
     if (!test) {
         renderer.overlay=&window.overlay;
         window.overlay.canceled=&window.bridge.cues.canceled;
@@ -410,7 +414,10 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     }
     if (!test) return 0;
     std::printf("frame_hash=%llu\n", metrics.firstHash);
-    if (window.testPresets && (window.switches != anime4k::Count || metrics.presents < 146)) return 1;
+    if (window.testPresets && (window.switches != anime4k::Count || metrics.presents < 24*(anime4k::Count+1)+1)) return 1;
+    if (enhancement.active==anime4k::Automatic)
+        std::printf("auto_samples=%u switches=%u effective=%d peak_gpu_ms=%.3f\n",
+            enhancement.samples,enhancement.switches,int(enhancement.effective.load()),enhancement.peakMs);
     const bool playbackOK = client.probe.report(client.eof);
     if (window.exercise) {
         std::printf("reset_resume=%.2f transitions=%u steps=%u changing_pixels=%d\n",

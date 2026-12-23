@@ -59,6 +59,7 @@ struct Metrics {
 
 } // namespace video
 #include "overlay.h"
+#include "gpu-timer.h"
 namespace video {
 // Only the window thread touches the immediate context and the swap chain.
 class Renderer {
@@ -71,6 +72,9 @@ class Renderer {
     UINT width = 0, height = 0;
     ui::Canvas canvas;
     Metrics* metrics;
+    GpuTimer timer;
+    mpv_handle* clockSource;
+    unsigned sampleIndex=0;
 
     void resize(UINT w, UINT h) {
         if (backBuffer && width == w && height == h) return;
@@ -110,9 +114,10 @@ class Renderer {
 
 public:
     ui::Overlay* overlay = nullptr;
+    anime4k::Controller* enhancement=nullptr;
     bool checkPixels = false;
     bool testPresets = false;
-    Renderer(HWND hwnd, mpv_handle* mpv, Metrics* stats) : window(hwnd), metrics(stats) {
+    Renderer(HWND hwnd, mpv_handle* mpv, Metrics* stats) : window(hwnd), metrics(stats), clockSource(mpv) {
         // Do not use SINGLETHREADED. The hardware decoder shares this device.
         checkDX(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
             D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
@@ -167,13 +172,35 @@ public:
         int skip = IsIconic(GetAncestor(window,GA_ROOT)) || area.right <= 0 || area.bottom <= 0;
         if (skip && !frame) return;
         if (!skip) resize(area.right, area.bottom);
+        bool measuring=false;
+        mpv_render_frame_info info{};
+        if (enhancement && enhancement->requested==anime4k::Automatic) {
+            enhancement->surface=skip ? 0 : (uint64_t(width)<<32)|height;
+            if (auto us=timer.poll(immediate.Get())) enhancement->gpuUs=us;
+            if (!skip && frame && (++sampleIndex%2==0) &&
+                mpv_render_context_get_info(ctx,{MPV_RENDER_PARAM_NEXT_FRAME_INFO,&info})>=0 &&
+                (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) &&
+                !(info.flags & (MPV_RENDER_FRAME_INFO_REDRAW|MPV_RENDER_FRAME_INFO_REPEAT)) &&
+                info.target_time<=mpv_get_time_ns(clockSource)+100000000)
+                measuring=timer.begin(device.Get(),immediate.Get());
+        }
+        int block=measuring?0:1;
         mpv_d3d11_fbo target{backBuffer.Get()};
         mpv_render_param params[] = {
+            {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
             {MPV_RENDER_PARAM_SKIP_RENDERING, &skip},
             {MPV_RENDER_PARAM_D3D11_FBO, &target}, {}
         };
-        // mpv waits for the video timestamp. DXGI then synchronizes with refresh.
+        // Keep the presentation wait outside GPU timestamps on sampled frames.
         int rc = mpv_render_context_render(ctx, params);
+        if (measuring) {
+            timer.end(immediate.Get());
+            // Submit the end timestamp before sleeping, without waiting for completion.
+            immediate->Flush();
+            // Bundled mpv 0.42 returns nanoseconds here despite render.h mentioning us.
+            auto delay=info.target_time-mpv_get_time_ns(clockSource);
+            if (delay>0 && rc>=0) std::this_thread::sleep_for(std::chrono::nanoseconds(delay));
+        }
         if (rc < 0) {
             checkDX(device->GetDeviceRemovedReason(), "D3D11 device");
             throw std::runtime_error(std::string("Render: ") + mpv_error_string(rc));
@@ -181,9 +208,9 @@ public:
         if (!skip) {
             if (checkPixels && metrics->presents == 10) metrics->firstHash = sampleTexture();
             if (checkPixels && metrics->presents == 16) metrics->changingPixels = sampleTexture() != metrics->firstHash;
-            if (testPresets && metrics->presents % 24 == 0 && metrics->presents >= 24 && metrics->presents <= 144) {
+            if (testPresets && metrics->presents % 24 == 0 && metrics->presents >= 24 && metrics->presents <= 24*(anime4k::Count+1)) {
                 std::printf("preset_sample=%llu\n", sampleTexture());
-                if (metrics->presents < 144) PostMessageW(window, WM_KEYDOWN, VK_F5, 0);
+                if (metrics->presents < 24*(anime4k::Count+1)) PostMessageW(window, WM_KEYDOWN, VK_F5, 0);
             }
             if (overlay) overlay->draw(canvas,width,height);
             HRESULT status = chain->Present(1, 0);

@@ -168,11 +168,11 @@ void drive(HWND hwnd) {
         break;
     case 32:
         if (!overlay.showPresets()) return;
-        click(735,308); // Balanced
+        click(735,272); // Balanced
         break;
     case 33:
         if (overlay.showPresets() || !overlay.selectedPreset(anime4k::Balanced)) return;
-        key('G'); key(VK_END); key(VK_RETURN);
+        key('G'); key(VK_END); key(VK_UP); key(VK_RETURN);
         break;
     case 34:
         if (!overlay.selectedPreset(anime4k::Ultra)) return;
@@ -190,7 +190,7 @@ void drive(HWND hwnd) {
         if (!overlay.selectedPreset(anime4k::Quality)) return;
         key('G'); key(VK_ESCAPE);
         break;
-    case 38: case 39: case 40: case 41: case 42: {
+    case 38: case 39: case 40: case 41: case 42: case 43: {
         if (overlay.showPresets() || !s.paused || s.speed!=1.25) return;
         if (step>38 && !overlay.selectedPreset(step-39)) return;
         // Override only this test thread's keyboard state, never global input.
@@ -204,29 +204,29 @@ void drive(HWND hwnd) {
         SetKeyboardState(keys);
         break;
     }
-    case 43:
-        if (!overlay.selectedPreset(anime4k::Ultra)) return;
+    case 44:
+        if (!overlay.selectedPreset(anime4k::Automatic)) return;
         key('G'); key(VK_HOME); key(VK_RETURN);
         break;
-    case 44:
+    case 45:
         if (!overlay.selectedPreset(anime4k::Off)) return;
         click(917,492);
         break;
-    case 45:
+    case 46:
         if (!window.fullscreen) return;
         key(VK_ESCAPE);
         break;
-    case 46:
+    case 47:
         if (window.fullscreen) return;
         SetWindowPos(hwnd,nullptr,0,0,560,350,SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOZORDER);
         key('G');
         break;
-    case 47: if (!overlay.showPresets()) return; key(VK_ESCAPE); key(VK_SPACE); break;
-    case 48:
+    case 48: if (!overlay.showPresets()) return; key(VK_ESCAPE); key(VK_SPACE); break;
+    case 49:
         if (s.paused || !overlay.hidden()) return;
         PostMessageW(hwnd,WM_MOUSEMOVE,0,MAKELPARAM(230,100));
         break;
-    case 49:
+    case 50:
         if (overlay.hidden()) return;
         key(VK_TAB); key(VK_RETURN);
         break;
@@ -302,5 +302,5 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
-    return failed || step!=50;
+    return failed || step!=51;
 }
