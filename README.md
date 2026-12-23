@@ -30,6 +30,18 @@ The player bridge accepts an episode identity via torrent or torrent-prepare (pa
 
 For a source checkout, restore streaming dependencies as described below. Installer builds also require npm, Windows x64 Node.js, curl and tar. Run node --test tests/one-click.mjs with playwright-core, Edge, the native test player and FFmpeg installed. It uses controlled TsukiHime replies, a deliberately broken MP4 and a generated video on a private TCP swarm. Run node tests/tsukihime.cjs --live separately for production API validation.
 
+## Multi-provider discovery (Phase 16.3)
+
+The session-checked POST /player action **releases** runs TsukiHime discovery in parallel with AniZip mapping followed by an AnimeTosho episode lookup. The request body is {"v":1,"action":"releases","value":{"aniId":21234,"episode":1}}. This explicit metadata lookup is separate from torrent and torrent-prepare, which retain the existing TsukiHime playback path.
+
+Node callers can reuse createMultiProvider() from streaming/multi-provider.cjs and call discover({aniId,episode},{signal}). streaming/animetosho-discovery.cjs requests up to 100 episode records and checks both AniDB IDs. Only v1 hashes are supported. Season-zero releases explicitly labeled S00E are excluded for positive regular episodes. Provider labels and reported tracker counts do not establish playability.
+
+Results preserve TsukiHime order followed by unique AnimeTosho candidates. The service merges matching lowercase info hashes, retains providerIds and fills missing group, size and file count. Tracker timestamps are in milliseconds. The HTTP response omits hashes and raw provider links. The anime object can lack TsukiHime fields when only AnimeTosho succeeds.
+
+Each entry in providers reports status and either scanned, accepted and truncated or retryAt. The combined total counts unique candidates returned. duplicates counts repeated hashes among accepted inputs. scanned counts raw input rows. truncated signals that more rows may exist. The aggregate waits up to 25 seconds for both providers. A single failure sets partial and retains the successful response, even if empty. If both fail, the endpoint returns an error and forwards applicable retry timing. Caller cancellation stops both lookups.
+
+Run node tests/multi-provider.cjs offline or node tests/multi-provider.cjs --live to check public metadata through the local endpoint. No swarm or playback is started by these checks.
+
 ## Episode mapping (Phase 16.2)
 
 The standalone Node service in streaming/episode-mapping.cjs resolves an AniList media ID through [AniZip](https://api.ani.zip/mappings?anilist_id=21234). Reuse one mapper to share the bounded JSON cache, retries, rate limits and concurrent requests across episodes of a title. The cached index contains identifiers and numbering only. No API key or new package is required.

@@ -2,6 +2,7 @@ const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 const path=require('node:path')
 
+const {createMultiProvider}=require('./streaming/multi-provider.cjs')
 const {createDiscovery}=require('./streaming/release-discovery.cjs')
 const {createResolver,episodeKey}=require('./media-sources.cjs')
 const binary=path.join(__dirname,'native','DekoyPlayer','build','bin','DekoyPlayer.exe')
@@ -58,7 +59,9 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
   throw error
  }
 }
-function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=createDiscovery(),prepareStream=prepareTorrent){
+function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent){
+ const playbackDiscovery=discovery??createDiscovery()
+ const releaseLookup=discovery??createMultiProvider({tsukihime:playbackDiscovery})
  let torrent=null
  async function releaseTorrent(job){
   if(!job)return
@@ -81,7 +84,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
   job.attempt++
   stage('Finding best release')
   try{
-   const stream=job.stream=await prepareStream(discovery,job.value,signal,{excluded:job.excluded,stage})
+   const stream=job.stream=await prepareStream(playbackDiscovery,job.value,signal,{excluded:job.excluded,stage})
    signal.throwIfAborted()
    stream.session.done.then(()=>{
     if(torrent===job&&job.stream===stream&&!signal.aborted&&processHandle&&state.state!=='stopping'){
@@ -238,14 +241,14 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
    const controller=new AbortController()
    res.once('close',()=>controller.abort())
    try{
-    const result=await discovery.discover(value,{signal:controller.signal})
+    const result=await releaseLookup.discover(value,{signal:controller.signal})
     // Release metadata is not a playback source. Keep hashes on the Node side.
     return reply(200,{...result,releases:result.releases.map(({infoHash,...metadata})=>metadata)})
    }catch(error){
     if(res.destroyed)return
     if(error.retryAt)res.setHeader('Retry-After',Math.max(1,Math.ceil((error.retryAt-Date.now())/1000)))
     const code=error.name==='TimeoutError'?504:[404,429,503,504].includes(error.status)?error.status:502
-    return reply(code,{message:code===404?'No TsukiHime mapping.':'Release discovery unavailable.'})
+    return reply(code,{message:code===404?'No episode mapping.':'Release discovery unavailable.'})
    }
   }
   if(action==='torrent'||action==='torrent-prepare'){
