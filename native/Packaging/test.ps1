@@ -1,14 +1,36 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.14.0',[switch]$Live)
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.17.6',[switch]$Live,[switch]$VerifyOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $setup="$root/dist/DEKOY-$Version-windows-x64-setup.exe"
 $install=Join-Path $env:LOCALAPPDATA 'Programs\DEKOY Desktop'
 $link=Join-Path ([Environment]::GetFolderPath('Programs')) 'DEKOY Desktop.lnk'
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DEKOY.Desktop'
+if ((Get-FileHash $setup).Hash -ne ((Get-Content "$setup.sha256") -split ' ')[0]) { throw 'Setup checksum mismatch' }
+function Confirm-InstalledFiles {
+    $entry=Get-ItemProperty $key
+    if ($entry.InstallLocation -ne $install -or $entry.DisplayVersion -ne $Version) { throw 'Invalid Apps registration' }
+    $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    if ($shortcut.TargetPath -ne "$install\DEKOY.exe") { throw 'Invalid shortcut' }
+    $stage="$root/native/DekoyPlayer/build/package/app"
+    $manifest=@(Get-Content "$root/native/DekoyPlayer/build/package/remove.nsh" | Where-Object { $_.StartsWith('Delete "$INSTDIR\') })
+    if (!$manifest.Count) { throw 'Missing package manifest' }
+    $shaders=@(Get-ChildItem "$root/native/DekoyPlayer/Anime4K" -File -Filter '*.glsl')
+    if ($shaders.Count -ne 9) { throw 'Unexpected Anime4K source set' }
+    foreach ($shader in $shaders) {
+        if ((Get-FileHash "$install/Anime4K/$($shader.Name)").Hash -ne (Get-FileHash $shader.FullName).Hash) {
+            throw "Incorrect shader $($shader.Name)"
+        }
+    }
+    foreach ($line in $manifest) {
+        $file=$line.Substring('Delete "$INSTDIR\'.Length).TrimEnd('"')
+        if ((Get-FileHash "$install\$file").Hash -ne (Get-FileHash "$stage/$file").Hash) { throw "Mismatch: $file" }
+    }
+    Write-Host "Nine Anime4K shaders, shortcut, registration and $($manifest.Count) file hashes passed"
+}
+if ($VerifyOnly) { Confirm-InstalledFiles; return }
 if ((Test-Path $install) -or (Test-Path $key) -or (Test-Path $link) -or (Get-Process DEKOY -ErrorAction SilentlyContinue)) {
     throw 'Run on a clean test account with DEKOY closed and no existing DEKOY Desktop installation.'
 }
-if ((Get-FileHash $setup).Hash -ne ((Get-Content "$setup.sha256") -split ' ')[0]) { throw 'Setup checksum mismatch' }
 function Invoke-SetupTest($file) {
     $p=Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "Setup failed with status $($p.ExitCode)" }
@@ -16,17 +38,7 @@ function Invoke-SetupTest($file) {
 $previous=$env:DEKOY_TEST_INSTALL
 try {
     Invoke-SetupTest $setup
-    $entry=Get-ItemProperty $key
-    if ($entry.InstallLocation -ne $install -or $entry.DisplayVersion -ne $Version) { throw 'Invalid Apps registration' }
-    $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
-    if ($shortcut.TargetPath -ne "$install\DEKOY.exe") { throw 'Invalid shortcut' }
-    $stage="$root/native/DekoyPlayer/build/package/app"
-    $manifest=Get-Content "$root/native/DekoyPlayer/build/package/remove.nsh"
-    foreach ($line in $manifest) {
-        $file=$line.Substring('Delete "$INSTDIR\'.Length).TrimEnd('"')
-        if ((Get-FileHash "$install\$file").Hash -ne (Get-FileHash "$stage/$file").Hash) { throw "Mismatch: $file" }
-    }
-    Write-Host "Install, shortcut, registration and $($manifest.Count) file hashes passed"
+    Confirm-InstalledFiles
     $marker=Join-Path $install "test-$([guid]::NewGuid()).txt"
     Set-Content -LiteralPath $marker -Value 'preserve'
     Set-Content -LiteralPath "$install\app.js" -Value 'repair test'
@@ -34,7 +46,7 @@ try {
     if ((Get-FileHash "$install\app.js").Hash -ne (Get-FileHash "$stage/app.js").Hash) { throw 'Repair failed' }
     Write-Host 'Reinstall and repair passed'
     $env:DEKOY_TEST_INSTALL=$install
-    $options=@()
+    $options=@('--anime4k')
     if ($Live) { $options+='--live' }
     & node "$root/tests/desktop.cjs" @options
     if ($LASTEXITCODE) { throw 'Installed application test failed' }

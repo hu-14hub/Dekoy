@@ -131,7 +131,7 @@ $env:DEKOY_ANIME4K='1'
 
 Unset the variable or use 0 to retain original rendering. No global mpv configuration is loaded.
 The desktop development build reads native/DekoyPlayer/Anime4K relative to DEKOY.exe.
-The standalone build copies Anime4K beside the player. Installer distribution is deferred.
+The standalone build copies Anime4K beside the player. Starting with 0.17.6 the installer also copies Anime4K beside DEKOY.exe.
 Missing or empty files disable the entire chain before initialization.
 
 The nine unmodified MIT-licensed files in Anime4K retain their copyright notices.

@@ -2,9 +2,11 @@
 
 ## Install
 
-Run DEKOY-0.14.0-windows-x64-setup.exe as your Windows user on Windows 10 or 11 x64. Open **DEKOY Desktop** from Start. Installation uses %LOCALAPPDATA%\Programs\DEKOY Desktop. Close DEKOY before running setup again to repair or update the installed files. The application uses the same desktop profile, library configuration and port 4180 as the development shell.
+Run DEKOY-0.17.6-windows-x64-setup.exe as your Windows user on Windows 10 or 11 x64. Open **DEKOY Desktop** from Start. Installation uses %LOCALAPPDATA%\Programs\DEKOY Desktop. Close DEKOY before running setup again to repair or update the installed files. The application uses the same desktop profile, library configuration and port 4180 as the development shell.
 
-The package includes the Windows shell, the Direct3D player and libmpv 0.42.0 LGPL, WebView2Loader, the Microsoft [offline Evergreen WebView2 installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution), a private Node.js 26.14.0 runtime and the application assets. It reuses a registered WebView2 runtime when present. Installation and local playback require no separate dependency downloads. Online discovery, remote streams and trailers still require connectivity. No episodes or private source configuration are distributed.
+The package includes all nine Anime4K GLSL files with their original MIT notices, the Windows shell, the Direct3D player and libmpv 0.42.0 LGPL, WebView2Loader, the Microsoft [offline Evergreen WebView2 installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution), a private Node.js 26.14.0 runtime and the application assets. It reuses a registered WebView2 runtime when present. Installation and local playback require no separate dependency downloads. Online discovery, remote streams and trailers still require connectivity. No episodes or private source configuration are distributed.
+
+Press G during playback for Anime4K settings. Ctrl+5 enables Automatic and Ctrl+0 returns to Off. Press D for statistics. Shaders are installed under Anime4K beside DEKOY.exe. No separate shader download is needed.
 
 Remove **DEKOY** through Settings → Apps. The uninstaller leaves shared WebView2, personal media, subtitle preferences, library and WebView profile data intact. Silent installation and removal accept /S.
 
@@ -13,7 +15,7 @@ Remove **DEKOY** through Settings → Apps. The uninstaller leaves shared WebVie
 From a Git checkout on Windows x64 with PowerShell, Git, curl.exe and tar.exe, run the following command.
 
 ~~~powershell
-.\native\Packaging\build.ps1 -Version 0.14.0
+.\native\Packaging\build.ps1 -Version 0.17.6
 ~~~
 
 The first build requires internet access. The script verifies pinned downloads, builds a dedicated executable that launches runtime\node.exe by absolute path, and creates the NSIS installer and SHA-256 checksum under dist. Each build packages tracked application files from the working tree. Review local changes first. The build cache is under native\DekoyPlayer\build. Update the pinned runtime versions, URLs and checksums together when refreshing dependencies.
@@ -21,6 +23,8 @@ The first build requires internet access. The script verifies pinned downloads, 
 The current build is unsigned. For public releases, review asset redistribution permissions and third-party notices, sign the application and installer with the publisher's certificate and regenerate the checksum after signing.
 
 ## Verification
+
+For an existing installation, run .\native\Packaging\test.ps1 -VerifyOnly with the matching build artifacts. This checks the registered version, shortcut, installed manifest and shader hashes without installing or uninstalling. Set DEKOY_TEST_INSTALL to the installed directory and DEKOY_TEST_SAMPLE to a local video with audio to run node tests/desktop.cjs --anime4k with a temporary profile.
 
 Use a clean test account without an existing DEKOY Desktop installation. Node.js and playwright-core are required on the build machine for the test harness. Run the player dependency script with -Tests for FFmpeg.
 

@@ -10,6 +10,7 @@ const root=path.resolve(__dirname,'..')
 const packaged=process.env.DEKOY_TEST_INSTALL
 const exe=path.join(packaged||root,'DEKOY.exe')
 const environment={...process.env}
+if(process.env.DEKOY_TEST_SAMPLE)environment.DEKOY_ANIME4K='Balanced'
 if(packaged){
  for(const key of Object.keys(environment))if(/^(path|node_path|node_options)$/i.test(key))delete environment[key]
  environment.PATH=path.join(process.env.SystemRoot,'System32')
@@ -156,9 +157,11 @@ async function test(){
  if(process.argv.includes('--public-erased'))return publicStream()
  if(process.argv.includes('--benchmark'))return benchmark()
  fs.mkdirSync(path.join(library,'21'),{recursive:true})
+ const sample=process.env.DEKOY_TEST_SAMPLE
+ const video=sample?['-stream_loop','-1','-i',path.resolve(sample),'-map','0:v:0','-map','0:a:0','-c:a','aac']:
+  ['-f','lavfi','-i','testsrc2=size=480x270:rate=24']
  execFileSync(path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'),
- ['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24','-t','30','-c:v','libx264',
- '-preset','ultrafast',path.join(library,'21/892.mp4')],{windowsHide:true})
+ ['-nostdin','-v','error',...video,'-t','30','-c:v','libx264','-preset','ultrafast',path.join(library,'21/892.mp4')],{windowsHide:true})
  execFileSync(path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'),
  ['-nostdin','-v','error','-i',path.join(library,'21/892.mp4'),'-c','copy',path.join(library,'21/893.mkv')],{windowsHide:true})
  await start()

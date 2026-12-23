@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.14.0')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.17.6')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $build="$root/native/DekoyPlayer/build"
@@ -39,6 +39,18 @@ $files+=@(git -C $root ls-files 'streaming/*.cjs' 'streaming/*.mjs' 'streaming/p
 foreach ($file in $files) {
     New-Item -Type Directory -Force (Split-Path "$app/$file") | Out-Null
     Copy-Item -LiteralPath "$root/$file" -Destination "$app/$file" -Force
+}
+# The packaged player resolves the nine licensed shaders beside DEKOY.exe.
+$shaders=@('Anime4K_Clamp_Highlights.glsl')
+foreach ($size in 'S','M','L','VL') {
+    $shaders+="Anime4K_Restore_CNN_$size.glsl","Anime4K_Upscale_CNN_x2_$size.glsl"
+}
+New-Item -ItemType Directory -Force "$app/Anime4K" | Out-Null
+foreach ($name in $shaders) {
+    $source="$root/native/DekoyPlayer/Anime4K/$name"
+    if (!(Select-String -LiteralPath $source -Pattern '^//!HOOK ' -Quiet)) { throw "Invalid shader $name" }
+    Copy-Item -LiteralPath $source -Destination "$app/Anime4K/$name" -Force
+    $files+="Anime4K/$name"
 }
 # Restore only the locked runtime tree in the staging area, never the developer's node_modules.
 Copy-Item "$root/streaming/dependencies.ps1" "$app/streaming" -Force
