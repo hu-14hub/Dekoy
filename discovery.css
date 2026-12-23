@@ -61,10 +61,32 @@ dialog:has(.title-preview){
  --preview-height:min(43vw,79dvh,940px);
  --inset:clamp(30px,3.2vw,76px);
  width:min(84vw,1780px);max-height:88dvh;overflow:hidden;
- background:#101114;border-radius:clamp(18px,1.5vw,32px);
- box-shadow:0 24px 110px #000b
+ isolation:isolate;background:#111b2cbb;backdrop-filter:blur(36px);border-radius:clamp(18px,1.5vw,32px);
+ box-shadow:0 28px 110px #0009,0 0 0 1px #ffffff38
 }
-dialog:has(.title-preview)::backdrop{background:#0304079e;backdrop-filter:blur(5px)}
+dialog:has(.title-preview)::backdrop{background:#04091575;backdrop-filter:blur(14px) saturate(120%)}
+.title-frost,dialog:has(.title-preview):after{position:absolute;pointer-events:none}
+.title-frost{
+ inset:-12%;z-index:-2;background:center/cover no-repeat;
+ filter:blur(61px) saturate(145%)
+}
+dialog:has(.title-preview):after{
+ content:'';inset:0;z-index:-1;
+ background:linear-gradient(135deg,#10182c99,#121827b8 55%,#0b1021ab)
+}
+.title-preview :is(.show-info,.trailer-action,.actions .round),dialog:has(.title-preview) .close{
+ background:linear-gradient(155deg,#ffffff1b,#ffffff05),#17213565;
+ backdrop-filter:blur(32px) saturate(140%);
+ box-shadow:inset 0 0 0 1px #ffffff36,0 6px 18px #0001
+}
+.title-preview :is(.show-info,.trailer-action,.actions .round):hover,dialog:has(.title-preview) .close:hover{
+ background-color:#61748c99
+}
+@media(forced-colors:active),(prefers-reduced-transparency:reduce){
+ .title-frost,dialog:has(.title-preview):after{display:none}
+ dialog:has(.title-preview){background:#101522;backdrop-filter:none}
+ dialog:has(.title-preview)::backdrop{background:#050810dc;backdrop-filter:none}
+}
 dialog:has(.title-preview) .close{inset:clamp(16px,1.6vw,32px) clamp(16px,1.6vw,32px) auto auto}
 dialog .title-preview{
  position:relative;padding:0;height:clamp(min(490px,85dvh),var(--preview-height),88dvh);
@@ -73,13 +95,12 @@ dialog .title-preview{
 .title-hero,.title-info{scroll-snap-align:start;outline:0;box-shadow:none;min-height:100%}
 .title-hero{
  display:flex;flex-direction:column;justify-content:flex-end;isolation:isolate;
- position:relative;padding:70px var(--inset) var(--inset);background:#08090c
+ position:relative;padding:70px var(--inset) var(--inset)
 }
-.title-hero .image{z-index:-2}
+.title-hero .image{z-index:-2;mask-image:linear-gradient(black 35%,#000a 60%,transparent 94%)}
 .title-hero:before{
  content:'';position:absolute;inset:0;z-index:-1;
- background:linear-gradient(0deg,#060709fa,#07080ace 12%,#08090b40 52%,transparent 80%),
- linear-gradient(55deg,#040608e0 2%,#04060878 37%,transparent 68%)
+ background:linear-gradient(55deg,#0207168c,transparent 66%),linear-gradient(transparent 35%,#05081540 70%,transparent)
 }
 .title-copy{width:min(59%,850px);text-shadow:0 2px 9px #0008}
 .title-copy h2{font-weight:750;font-size:clamp(32px,3.3vw,70px);line-height:1.04;letter-spacing:-.045em;text-wrap:balance;overflow-wrap:anywhere}
@@ -95,13 +116,36 @@ dialog .title-preview{
 .title-preview .actions{flex-wrap:nowrap}
 .title-preview .ts-button{min-height:clamp(50px,3.7vw,72px);padding:0 clamp(26px,2.4vw,52px);font-size:clamp(17px,1.2vw,24px)}
 .title-preview .actions .round{width:clamp(50px,3.7vw,72px);height:clamp(50px,3.7vw,72px)}
-.show-info{gap:6px;color:#f3f3f6;font-size:clamp(15px,1.05vw,20px);padding:12px 0}
+.show-info{border-radius:32px;gap:10px;color:#f3f3f6;font-size:clamp(15px,1.05vw,20px);padding:12px 21px}
 .show-info svg{transform:rotate(90deg);width:18px}
 .show-info:hover{color:white;text-decoration:underline;text-underline-offset:4px}
-.title-info{padding:20px var(--inset) var(--inset);background:linear-gradient(#060709,#141519 320px)}
+.title-info{padding:20px var(--inset) var(--inset);border-top:1px solid #ffffff24;--muted:#d5dcec}
+.title-story{min-width:0;overflow-wrap:anywhere}
+.title-info .overview{
+ padding:clamp(14px,1.25vw,20px);border-radius:20px;background:#ffffff0e;
+ box-shadow:inset 0 0 0 1px #fff2;backdrop-filter:blur(20px)
+}
+.title-info .overview dt{color:#d0d6e4}
+.title-info .overview dl{min-width:0;gap:7px 16px}
+.title-info .overview dd{min-width:0;overflow-wrap:anywhere}
+@media(min-width:1001px){
+ .title-info:has(#facts .overview){
+  display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);
+  column-gap:clamp(24px,2.75vw,44px);align-items:start;align-content:start
+ }
+ .title-info .show-info{grid-column:1/-1;justify-self:start}
+ .title-info #facts:has(.overview){display:contents}
+ .title-info #facts>*{grid-column:1/-1;min-width:0}
+ .title-info #facts .overview{grid-column:2;grid-row:2;margin-top:24px;font-size:15px}
+}
+@media(max-width:560px){
+ .title-info .overview{flex-direction:column}
+ .title-info .overview img{width:42%}
+ .title-info .overview dl{grid-template-columns:auto minmax(0,1fr);gap:7px 10px;width:100%}
+}
 .title-info .show-info svg{transform:rotate(-90deg)}
 .title-info h3{letter-spacing:-.025em;font-size:clamp(24px,2vw,40px);margin:24px 0 12px}
-.full-story{white-space:pre-line;max-width:76ch;margin:0;line-height:1.6;font-size:clamp(16px,1.1vw,21px)}
+.full-story{color:#e5e9f1;white-space:pre-line;max-width:76ch;margin:0;line-height:1.6;font-size:clamp(16px,1.1vw,21px)}
 .title-preview .overview img{max-width:215px}
 .title-preview .feedback:not(:empty){position:fixed;left:50%;transform:translateX(-50%);top:8%;color:white;background:#161719ed;padding:10px 18px;border-radius:40px;pointer-events:none;animation:hide-feedback .25s 2s forwards}
 @keyframes hide-feedback{to{opacity:0}}
@@ -119,7 +163,7 @@ dialog .title-preview{
  dialog:has(.title-preview){--inset:20px;--preview-height:min(74dvh,650px)}
  .title-copy{width:100%}
  .title-hero{padding-top:175px}
- .title-hero:before{background:linear-gradient(transparent 12%,#0607099c 42%,#060709f5 74%,#060709)}
+ .title-hero:before{background:linear-gradient(transparent 12%,#06070999 42%,#06070940 74%,transparent)}
  .title-hero .image{height:66%;mask-image:linear-gradient(black 65%,transparent)}
  .title-copy .meta{font-size:13px;gap:7px}
  .title-copy .meta span+span:before{margin-right:7px}
@@ -129,7 +173,8 @@ dialog .title-preview{
  .title-preview .actions .round{width:42px;height:42px}
  .title-preview .actions .round svg{width:20px}
  .title-preview .ts-button{padding:0 15px;font-size:15px;min-height:44px;white-space:nowrap}
- .preview-controls .show-info{font-size:14px;gap:2px}
+ .preview-controls{flex-wrap:wrap}
+ .preview-controls .show-info{font-size:14px;gap:2px;padding:9px 12px}
  .title-info{padding-top:12px}
 }
 @media(max-width:400px){

@@ -84,14 +84,18 @@ function externalAction(i){
 function actions(i,detail=false){
  const has=saved.includes(i)
  const resume=!detail&&recent.includes(i)&&catalog[i].url&&!WatchHistory.latest(i)
- return `<div class="actions"><button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
+ return `<div class="actions">
+ ${detail?'':`<button class="hero-details" aria-label="More info" onclick="details(${i})">${icon('info')} Details</button>`}
+ <button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
  ${detail?`<button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>`:''}
  ${detail?externalAction(i):''}
- ${round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)}
- ${detail?'':round('info','More info',`details(${i})`)}</div>`
+ ${round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)}</div>`
 }
 function metadata(i){
- return `<div class="meta">${catalog[i].genres.slice(0,3).map(g=>`<span>${esc(g)}</span>`).join('')}<small>${isWano(i)?'Ep. 892':catalog[i].type}</small></div>`
+ const {year,genres,type}=catalog[i]
+ const fields=[year,...genres.slice(0,2)].filter(Boolean)
+ if(!fields.length)fields.push(type)
+ return '<div class="meta">'+fields.map(value=>'<span>'+esc(String(value))+'</span>').join('')+'</div>'
 }
 function setFeatures(list){
  const lineup=list.length?list:offlineFeatures
@@ -124,6 +128,16 @@ function feature(n,refresh=false){
  const previous=panel.querySelector('.scene:last-of-type')
  panel.innerHTML=`<div class="scene scene${i}">${media(i,true,features!==offlineFeatures)}</div>
  <article><h1 aria-label="${esc(heroName)}" class="${arc?'wano':heroName.length>35?'long-title':''}">${arc?'ONE PIECE':title}${subtitle?` <span>${subtitle}</span>`:''}</h1>${metadata(i)}<p>${esc(teaser(i))}</p>${actions(i)}</article>`
+ // Use the image that actually loaded, including local fallback artwork.
+ const artwork=panel.querySelector('.scene img')
+ artwork.addEventListener('load',()=>{
+  if(artwork.isConnected&&!artwork.closest('[aria-hidden="true"]')){
+   main.style.setProperty('--backdrop','url('+JSON.stringify(artwork.currentSrc)+')')
+  }
+ },{once:true})
+ artwork.addEventListener('error',()=>{
+  if(artwork.hidden&&artwork.isConnected&&!artwork.closest('[aria-hidden="true"]'))main.style.removeProperty('--backdrop')
+ })
  applyLogo(i,panel.querySelector('h1'))
  if(previous){
   previous.setAttribute('aria-hidden','true')
@@ -320,7 +334,8 @@ function movePreview(toInfo){
 }
 function details(i){
  const c=catalog[i],text=esc(c.description||'')
- show(`<article class="title-preview">
+ show(`<div class="title-frost" aria-hidden="true"></div>
+ <article class="title-preview">
  <div class="title-hero" tabindex="-1">
   ${media(i,true)}
   <div class="title-copy">
@@ -335,10 +350,18 @@ function details(i){
  </div>
  <div class="title-info" id="title-info" tabindex="-1">
   <button class="show-info" onclick="movePreview(false)">${icon('right')} Back to preview</button>
-  <h3>About ${esc(c.name)}</h3><p class="full-story">${text}</p>
+  <div class="title-story">
+  <h3>About ${esc(c.name)}</h3><p class="full-story">${text.replace(/\n\s*\n/g,'\n\n')}</p>
   ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
+  </div>
   <div id="facts" aria-live="polite"></div>
  </div></article>`)
+ // Reuse the resolved banner, including any fallback, only for this dialog.
+ const frost=modal.querySelector('.title-frost')
+ const banner=modal.querySelector('.title-hero img')
+ banner.addEventListener('load',()=>{
+  frost.style.backgroundImage='url('+JSON.stringify(banner.currentSrc)+')'
+ },{once:true})
  applyLogo(i,modal.querySelector('#dialog-title'))
  syncTrailer(i)
  loadFacts(i)

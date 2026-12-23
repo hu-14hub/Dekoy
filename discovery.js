@@ -132,7 +132,7 @@ async function loadFacts(i){
   if(!box.isConnected)return
   syncTrailer(i)
   $('.synopsis').textContent=c.description||desc[i]||'No synopsis available.'
-  $('.full-story').textContent=$('.synopsis').textContent
+  $('.full-story').textContent=$('.synopsis').textContent.replace(/\n\s*\n/g,'\n\n')
   const heading=$('#dialog-title')
   heading.setAttribute('aria-label',c.name)
   if(!heading.querySelector('img'))heading.textContent=c.name
