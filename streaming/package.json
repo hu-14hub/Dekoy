@@ -10,5 +10,10 @@
   },
   "devDependencies": {
     "bittorrent-tracker": "11.2.3"
+  },
+  "overrides": {
+    "bittorrent-tracker@11.2.3": {
+      "ip": "file:../../tracker-ipv4"
+    }
   }
 }

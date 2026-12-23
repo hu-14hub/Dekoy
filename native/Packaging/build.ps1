@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.17.6')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.17.8')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $build="$root/native/DekoyPlayer/build"
@@ -35,7 +35,9 @@ $files=git -C $root ls-files
 if ($LASTEXITCODE) { throw 'Build from a Git checkout' }
 $files=@($files | Where-Object { $_ -cmatch '^(index\.html|OFL\.txt|[\w-]+\.(c?js|css)|anilist/[\w-]+\.js|(art|logos)/[\w.-]+\.(jpg|svg|png|webp|md))$' })
 $files+='Manrope.ttf'
-$files+=@(git -C $root ls-files 'streaming/*.cjs' 'streaming/*.mjs' 'streaming/package*.json')
+$files+=@(git -C $root ls-files ':(glob)streaming/*.cjs' ':(glob)streaming/*.mjs' ':(glob)streaming/package*.json')
+# The tracker override is a local package. Install a copy instead of a junction.
+$files+='streaming/.npmrc','streaming/tracker-ipv4/package.json','streaming/tracker-ipv4/index.cjs'
 foreach ($file in $files) {
     New-Item -Type Directory -Force (Split-Path "$app/$file") | Out-Null
     Copy-Item -LiteralPath "$root/$file" -Destination "$app/$file" -Force

@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.17.6',[switch]$Live,[switch]$VerifyOnly)
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.17.8',[switch]$Live,[switch]$VerifyOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $setup="$root/dist/DEKOY-$Version-windows-x64-setup.exe"
@@ -9,6 +9,7 @@ if ((Get-FileHash $setup).Hash -ne ((Get-Content "$setup.sha256") -split ' ')[0]
 function Confirm-InstalledFiles {
     $entry=Get-ItemProperty $key
     if ($entry.InstallLocation -ne $install -or $entry.DisplayVersion -ne $Version) { throw 'Invalid Apps registration' }
+    if (Test-Path "$install/streaming/node_modules/ip/lib/ip.js") { throw 'Obsolete tracker dependency remains' }
     $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
     if ($shortcut.TargetPath -ne "$install\DEKOY.exe") { throw 'Invalid shortcut' }
     $stage="$root/native/DekoyPlayer/build/package/app"

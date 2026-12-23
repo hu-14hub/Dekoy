@@ -84,6 +84,13 @@ Section
       !insertmacro Fail "WebView2 installation failed. Check Windows setup permissions and retry."
     ${EndIf}
   ${EndIf}
+  ; Remove only obsolete ip@2.0.1 files left by earlier packages.
+  Delete "$INSTDIR\streaming\node_modules\ip\lib\ip.js"
+  Delete "$INSTDIR\streaming\node_modules\ip\README.md"
+  RMDir "$INSTDIR\streaming\node_modules\ip\lib"
+  IfFileExists "$INSTDIR\streaming\node_modules\ip\lib\ip.js" 0 trackerClean
+    !insertmacro Fail "Could not remove the obsolete tracker dependency."
+  trackerClean:
   SetOverwrite on
   !include "${CACHE}\install.nsh"
   SetOutPath "$INSTDIR"
