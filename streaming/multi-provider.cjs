@@ -30,9 +30,10 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
   const deadline=AbortSignal.timeout(25000)
   const combined=signal?AbortSignal.any([signal,deadline]):deadline
   // Await both independently. Process results in stable priority order regardless of arrival.
+  let numbering
   const results=await Promise.all(Object.entries(sources).map(async ([source,provider])=>{
    try{
-    const data=await provider.discover(value,{signal:combined})
+    const data=await provider.discover(value,{signal:combined,onMapping:ids=>{numbering=ids}})
     return {source,data}
    }catch(error){return {source,error:failure(error)}}
   }))
@@ -40,6 +41,7 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
   const providers={},unique=new Map(),anime={aniId:value.aniId}
   let scanned=0,truncated=false,duplicates=0,eid
   const errors=[]
+  const extra=/(?:^|[\s._\[\]()-])(?:ova|oad|specials?|recap|bonus|ncop|nced|s0{1,2}[ ._-]*e)\d*(?=$|[\s._\[\]()-])/i
   for(const {source,data,error} of results){
    if(error){
     errors.push(error)
@@ -53,7 +55,7 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
    let accepted=0
    for(const row of data.releases){
     // Some regular episode buckets contain mislabeled season-zero recaps.
-    if(value.episode>0&&/(?:^|[^a-z0-9])s0{1,2}[ ._-]*e\d+/i.test(row.name))continue
+    if(value.episode>0&&extra.test(row.name))continue
     accepted++
     const before=unique.size
     merge(unique,source,row)
@@ -66,7 +68,7 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
    const status=errors.some(e=>e.status===429)?429:errors.find(e=>e.status!==404)?.status??404
    throw Object.assign(new ProviderError('Release discovery unavailable.',status,retryAt),{providers})
   }
-  return {anime,episode:value.episode,eid,providers,partial:errors.length>0,
+  return {anime,episode:value.episode,eid,numbering,providers,partial:errors.length>0,
    total:unique.size,scanned,truncated,duplicates,releases:[...unique.values()]}
  }
  return {discover}

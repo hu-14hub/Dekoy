@@ -58,6 +58,17 @@ test('ignore invalid hashes, mismatched IDs, adult entries, failed rows and seas
  assert.equal(r.partial,true)
  assert.equal(r.providers.tsukihime.status,404)
 })
+test('keep mapped numbering during a feed outage and exclude unrelated specials',async()=>{
+ const mapping={...ids,season:1,seasonEpisode:12,absoluteEpisode:12}
+ const animetosho=createAnimeToshoDiscovery({mapping:{mapEpisode:async()=>mapping},
+  client:{episode:async()=>{throw Object.assign(Error('timeout'),{status:504})}}})
+ const releases=['Show OVA01','Show - Special 1','Show - OAD','Show S01E12'].map((name,i)=>({
+  ...primary.releases[0],name,infoHash:String(i+1).repeat(40)}))
+ const tsukihime={discover:async()=>({...primary,releases})}
+ const r=await createMultiProvider({tsukihime,animetosho}).discover(value)
+ assert.deepEqual(r.numbering,mapping)
+ assert.deepEqual(r.releases.map(x=>x.name),['Show S01E12'])
+})
 test('isolate outages, retain cooldown and reject malformed requests',async()=>{
  const a=createMultiProvider({tsukihime:fail(429),animetosho:secondary([row])})
  const r=await a.discover(value)

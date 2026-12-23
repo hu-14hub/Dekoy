@@ -18,9 +18,10 @@ function candidate(row,{aid,eid}){
 }
 
 function createAnimeToshoDiscovery({client=createClient(),mapping=createEpisodeMapping()}={}){
- async function discover(value,{signal}={}){
+ async function discover(value,{signal,onMapping}={}){
   if(!episodeKey(value))throw RangeError('Invalid episode')
   const ids=await mapping.mapEpisode(value,{signal})
+  onMapping?.(ids)
   const rows=await client.episode(ids.eid,{limit:100,signal})
   return {anime:{aniId:value.aniId,aid:ids.aid},episode:value.episode,eid:ids.eid,
    scanned:rows.length,truncated:rows.length===100,

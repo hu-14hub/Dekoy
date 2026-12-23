@@ -32,6 +32,14 @@ test('episode identity, seasons, ambiguity and extras',()=>{
  assert.equal(pick(['Show Season 2 - 11.mkv','Show S01E11.S01E12.mkv'],{season:1}),undefined)
  assert.equal(pick(['Show Season 2 - 11.mkv'],{season:2}),0)
  assert.equal(pick(['Show 111.mkv','Show - 10-12.mkv','Sample - 11.mp4','Show.mkv']),undefined)
+ const split={episode:1,season:1,seasonEpisode:12,absoluteEpisode:12}
+ assert.equal(pick(['Show Part 2 - 01 [1080p].mkv'],split),0)
+ assert.equal(pick(['Show S01E12 - 1080p WEB.mkv'],split),0)
+ assert.equal(pick(['Show S01E01.mkv','Show S01E12.mkv'],split),1)
+ assert.equal(pick(['Show - 01.mkv','Show - 12.mkv'],split),1)
+ assert.equal(pick(['Show - 12.mkv','Show - 12v2.mkv'],split),undefined)
+ assert.equal(pick(['Show S02E12.mkv','Show S01E12-13.mkv','Show OVA01.mkv','Show - 01-12.mkv'],split),undefined)
+ assert.equal(pick(['Show Part 2 - 01.mkv','Show Part 2 - 12.mkv'],split),0)
  assert.equal(pick(['Film [2024].mp4'],{movie:true,episode:1}),0)
 })
 
@@ -202,6 +210,13 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  await recovered.session.stop()
  t.diagnostic('Third probe group succeeded after six unreachable hashes')
  await writeFile(bad,Buffer.alloc(70000))
+ const offlineBatch=Array.from({length:24},(_,i)=>({...unreachable[0],id:i+50,infoHash:(i+1).toString(16).padStart(40,'0')}))
+ const extended=await selectRelease(engine,{...request,releases:[...offlineBatch,high]},
+  {probeMs:500,maxProbeMs:5000,sampleMs:400})
+ await extended.session.stop()
+ assert.equal(extended.attempts.length,25)
+ assert.equal(extended.release.id,high.id)
+ assert.equal(engine.size,0)
  const invalid=await seed(bad,512*1024)
  await assert.rejects(selectRelease(engine,{...request,releases:[invalid]}),
   e=>e.summary==='1 invalid media'&&e.attempts[0].error==='Unexpected container header')

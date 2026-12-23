@@ -1,6 +1,6 @@
 // Match numbers in the file itself. Never pick the largest file in a batch.
 const video=/\.(mkv|mp4|m4v|webm)$/i
-const extra=/(?:^|[\s._/\\\[-])(?:samples?|trailers?|extras?|creditless|ncop|nced|op|ed|pv|specials?|ova|oad|bonus|menu)(?:\d+)?(?=$|[\s._/\\\]-])/i
+const extra=/(?:^|[\s._/\\\[-])(?:samples?|trailers?|extras?|creditless|ncop|nced|op|ed|pv|recap|s0{1,2}[ ._-]*e|specials?|ova|oad|bonus|menu)(?:\d+)?(?=$|[\s._/\\\]-])/i
 function identify(file){
  const name=file.name.replace(video,'').replace(/_/g,' ')
  const stem=name.replace(/\[((?:s\d{1,2})?e\d{1,5}(?:v\d+)?)\]/gi,' $1 ').replace(/\[[^\]]*\]|\([^)]*(?:\d{3,4}p|\d{3,4}\s*x\s*\d{3,4}|x26[45]|bit|audio|\b(?:hevc|aac|multi[- ._]?(?:s?ubs?|dub))\b)[^)]*\)/gi,' ').trim()
@@ -13,12 +13,12 @@ function identify(file){
  if(markers.length>1)return null
  const explicit=markers[0]
  if(explicit){
-  const after=stem.slice(explicit.index+explicit[0].length)
+  const after=stem.slice(explicit.index+explicit[0].length).replace(/^[ .-]+\d{3,4}p\b/i,'')
   if(/^(?:e\d|[ .]*[-+&][ .]*(?:s\d+)?e?\d|\.\d(?!\d{2,3}p))/i.test(after))return null
   if(season&&(explicit[1]||explicit[2])&&+season!==Number(explicit[1]||explicit[2]))return null
   return {episode:+explicit[3],season:Number(explicit[1]||explicit[2]||season),explicit:true}
  }
- const clean=stem.replace(tagged?.[0]||'',' ').replace(/\b(?:\d{3,4}p|[xh][ .]?26[45]|av1|hevc|aac|flac|opus|blu[ .-]?ray|web[ .-]?dl|\d+bit)\b/gi,' ').trim()
+ const clean=stem.replace(/\b(?:part|cour)\s*\d{1,2}\b/gi,' ').replace(tagged?.[0]||'',' ').replace(/\b(?:\d{3,4}p|[xh][ .]?26[45]|av1|hevc|aac|flac|opus|blu[ .-]?ray|web[ .-]?dl|\d+bit)\b/gi,' ').trim()
  if(/\d\s*[-+&]\s*\d|\d\.\d/.test(clean))return null
  const number=clean.match(/\s-\s*(\d{1,5})(?:v\d+)?(?=\s+-\s+|[ .-]*$)/i)||
   clean.match(/(?:^|\s|\.)(\d{1,5})(?:v\d+)?[ .-]*$/i)
@@ -27,19 +27,23 @@ function identify(file){
  return {episode:value===undefined?null:+value,season:Number(season)}
 }
 
-export function matchEpisode(files,{episode,season,movie=false,absoluteEpisode}){
+export function matchEpisode(files,{episode,season,movie=false,absoluteEpisode,seasonEpisode}){
  const eligible=files.filter(f=>f.length>0&&video.test(f.name)&&!extra.test(f.path||f.name))
  const matches=[]
+ const offset=absoluteEpisode!=null&&absoluteEpisode!==episode
+ const part=/\b(?:part|cour)[ ._-]*\d+\b/i
  for(const file of eligible){
   const parsed=identify(file)
   if(!parsed)continue
   if(season!=null&&Number.isFinite(parsed.season)&&season!==parsed.season)continue
   if(movie){
    if(eligible.length===1&&episode===1&&(!parsed.explicit||parsed.episode===1))matches.push(file)
-  }else if(parsed.episode===episode||
-    (absoluteEpisode!=null&&!Number.isFinite(parsed.season)&&parsed.episode===absoluteEpisode)){
-   matches.push(file)
-  }
+  }else if(Number.isFinite(parsed.season)&&seasonEpisode!=null){
+   if(parsed.episode===seasonEpisode)matches.push(file)
+  }else if(offset&&!Number.isFinite(parsed.season)&&!part.test(file.path||file.name)){
+   // A whole-series batch can contain both 01 and 12. Never pick its 01 for Part 2.
+   if(parsed.episode===absoluteEpisode||eligible.length===1&&parsed.episode===episode)matches.push(file)
+  }else if(parsed.episode===episode)matches.push(file)
  }
  return matches.length===1?matches[0]:null
 }

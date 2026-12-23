@@ -25,7 +25,7 @@ function indexAnime(raw,aniId){
   if(!record(row))continue
   const eid=positive(row.anidbEid)
   const absoluteEpisode=special(key)?null:positive(row.absoluteEpisodeNumber)
-  const entry={key,eid,absoluteEpisode,conflict:row.episode!=null&&String(row.episode)!==key}
+  const entry={key,eid,absoluteEpisode,season:positive(row.seasonNumber),seasonEpisode:positive(row.episodeNumber),conflict:row.episode!=null&&String(row.episode)!==key}
   entries.set(key,entry)
   if(eid){
    const previous=seen.get(eid)
@@ -57,7 +57,8 @@ function createEpisodeMapping(options){
   const entry=numbering==='absolute'?absolute.get(episode):entries.get(key)
   if(entry===null||entry?.conflict)throw new ProviderError('Ambiguous AniZip episode mapping.',409)
   if(!entry?.eid)throw missing('episode')
-  return {aniId,episode,aid,eid:entry.eid,key:entry.key,absoluteEpisode:entry.absoluteEpisode}
+  return {aniId,episode,aid,eid:entry.eid,key:entry.key,absoluteEpisode:entry.absoluteEpisode&&absolute.get(entry.absoluteEpisode)===entry?entry.absoluteEpisode:null,
+   ...(entry.season&&entry.seasonEpisode?{season:entry.season,seasonEpisode:entry.seasonEpisode}:{})}
  }
  return {mapAnime,mapEpisode}
 }

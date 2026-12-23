@@ -20,6 +20,8 @@ const profile=fs.mkdtempSync(path.join(build,'desktop-test-'))
 const library=path.join(profile,'library')
 const origin='http://127.0.0.1:4180/'
 const errors=[]
+const mushoku=process.argv.includes('--public-mushoku')
+const publicTest=mushoku||process.argv.includes('--public-erased')
 const live=process.argv.includes('--live')
 let app,p
 async function start(){
@@ -89,9 +91,10 @@ async function publicStream(){
  const added=()=>sessions().filter(n=>!before.has(n))
  await start()
  await p.click('nav [data-route=browse]')
- await p.fill('input[type=search]','ERASED')
- await p.waitForFunction(()=>catalog[MediaModel.key(21234)]?.aniId===21234)
- await p.evaluate(()=>showEpisodes(MediaModel.key(21234)))
+ const aniId=mushoku?127720:21234
+ await p.fill('input[type=search]',mushoku?'Mushoku Tensei':'ERASED')
+ await p.waitForFunction(id=>catalog[MediaModel.key(id)]?.aniId===id,aniId)
+ await p.evaluate(id=>showEpisodes(MediaModel.key(id)),aniId)
  const source=p.locator('.episode-playback select')
  await source.locator('option[value=torrent]').waitFor({state:'attached'})
  await source.selectOption('torrent',{force:true})
@@ -129,8 +132,8 @@ async function publicStream(){
   throw Error('Timed out during '+previous)
  }
  try{
-  assert.deepEqual(req.postDataJSON().value,{aniId:21234,episode:1})
-  const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,180000)
+  assert.deepEqual(req.postDataJSON().value,{aniId,episode:1})
+  const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,300000)
   assert(first.duration>600&&first.transfer.provider&&first.transfer.downloaded<first.transfer.length)
   const modules=execFileSync('powershell.exe',['-NoProfile','-Command',
    '(Get-Process -Id '+app.pid+').Modules.ModuleName'],{windowsHide:true}).toString()
@@ -154,7 +157,7 @@ async function publicStream(){
 }
 
 async function test(){
- if(process.argv.includes('--public-erased'))return publicStream()
+ if(publicTest)return publicStream()
  if(process.argv.includes('--benchmark'))return benchmark()
  fs.mkdirSync(path.join(library,'21'),{recursive:true})
  const sample=process.env.DEKOY_TEST_SAMPLE
@@ -344,6 +347,6 @@ public class Bounds {
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(process.argv.includes('--public-erased'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest)await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })
