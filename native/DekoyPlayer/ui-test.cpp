@@ -35,6 +35,8 @@ void drive(HWND hwnd) {
         break;
     case 1:
         if (!overlay.statistics || !s.paused || std::string_view(s.prompt.kind)!="intro") return;
+        if (s.stats.width<=0 || s.stats.height!=s.height || s.stats.fps<=0 || s.stats.drops<0 ||
+            s.stats.codec.empty() || s.stats.decoder.empty() || !overlay.mailbox.statsEnabled) return;
         click(880,42);
         click(852,359);
         break;
@@ -227,7 +229,19 @@ void drive(HWND hwnd) {
         PostMessageW(hwnd,WM_MOUSEMOVE,0,MAKELPARAM(230,100));
         break;
     case 50:
-        if (overlay.hidden()) return;
+        if (overlay.hidden() || overlay.mailbox.statsEnabled || s.stats.width) return;
+        key('D');
+        break;
+    case 51:
+        if (!overlay.statistics || !s.stats.width || !std::isfinite(s.stats.syncMs) ||
+            overlay.timing.gpuMs<=0 || overlay.timing.fps<=0) return;
+        std::printf("stats source=%dx%d fps=%.2f presented=%.2f gpu=%.3f drops=%lld decoder=%s codec=%s sync_ms=%.2f\n",
+            s.stats.width,s.stats.height,s.stats.fps,overlay.timing.fps,overlay.timing.gpuMs,
+            static_cast<long long>(s.stats.drops),s.stats.decoder.c_str(),s.stats.codec.c_str(),s.stats.syncMs);
+        key(VK_ESCAPE);
+        break;
+    case 52:
+        if (overlay.statistics || overlay.mailbox.statsEnabled || s.stats.width) return;
         key(VK_TAB); key(VK_RETURN);
         break;
     default: return;
@@ -302,5 +316,5 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
-    return failed || step!=51;
+    return failed || step!=53;
 }

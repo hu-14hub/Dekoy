@@ -7,6 +7,37 @@ namespace ui {
 enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Enhancement, Audio, Captions, Speed, SubSettings, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
+// Render-thread measurements. Exclude redraws, repeats and occluded presents.
+struct PlaybackTiming {
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point start{},last{},sampled{};
+    unsigned frames=0;
+    double fps=0,gpuMs=0;
+    void present() {
+        auto now=Clock::now();
+        if (now-last>std::chrono::milliseconds(500)) {
+            start=last=now;
+            frames=0;
+            fps=0;
+            return;
+        }
+        last=now;
+        ++frames;
+        double elapsed=std::chrono::duration<double>(now-start).count();
+        if (elapsed>=1) {
+            fps=frames/elapsed;
+            frames=0;
+            start=now;
+        }
+    }
+    void sample(unsigned us) {
+        auto now=Clock::now();
+        gpuMs=now-sampled>std::chrono::seconds(1) ? us*.001 : .8*gpuMs+.2*us*.001;
+        sampled=now;
+    }
+    bool recent(Clock::time_point t) const { return Clock::now()-t<std::chrono::seconds(1); }
+};
+
 class Overlay {
     std::vector<Hit> hits;
     std::vector<Choice> rates, captions, settings, languageList, presets;
@@ -133,7 +164,11 @@ private:
     }
     void activate(HWND hwnd,Control id) {
         switch(id) {
-        case Stats: statistics=!statistics; break;
+        case Stats:
+            statistics=!statistics;
+            mailbox.statsEnabled=statistics;
+            timing={};
+            break;
         case Skip:
             if (available(Skip)) change("time-pos",data.prompt.target);
             focus=None;
@@ -191,8 +226,8 @@ public:
     std::atomic<bool>* canceled=nullptr;
     const char* destination=nullptr;
     bool statistics=false;
+    PlaybackTiming timing;
     bool available(Control id) const {
-        if (id==Stats) return data.transfer.peers>=0;
         if (id==Skip) return data.prompt.target>data.time;
         if (id==CancelNext) return canceled && !*canceled && data.prompt.countdown>0;
         if (id!=Previous && id!=Next) return true;
@@ -247,7 +282,7 @@ public:
             else if (code==VK_HOME||code==VK_END) cursor=code==VK_HOME?0:std::max(0,count-1);
             else return false;
         } else if (code=='D' && available(Stats)) activate(hwnd,Stats);
-        else if (code==VK_ESCAPE && statistics) statistics=false;
+        else if (code==VK_ESCAPE && statistics) activate(hwnd,Stats);
         else if (code==VK_TAB) {
             constexpr Control order[]={Back,Stats,Skip,CancelNext,Previous,Next,Seek,Mute,Volume,Rewind,Play,Forward,Enhancement,Audio,Captions,Speed,Full};
             constexpr int n=int(std::size(order));
@@ -331,7 +366,7 @@ public:
 };
 
 inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
-    data=mailbox.snapshot();
+    mailbox.refresh(data);
     if (menu==Captions) updateCaptions();
     for (size_t n=0;n<languageList.size();++n)
         languageList[n].selected=int(n)==prefs.value[SubtitlePrefs::LanguageRow];
@@ -353,29 +388,62 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     float y=h-48,bar=h-109,mid=w/2;
     auto drawStats=[&]{
         if (!showStats) return;
+        const auto& v=data.stats;
         const auto& t=data.transfer;
+        auto number=[](double n) {
+            wchar_t buf[48]{};
+            swprintf(buf,48,L"%.1f",n);
+            return std::wstring(buf);
+        };
+        auto size=[](UINT x,UINT y) { return std::to_wstring(x)+L"×"+std::to_wstring(y); };
+        const std::wstring missing=L"—";
+        bool running=!data.paused && !data.buffering;
+        auto source=v.width && v.height ? size(v.width,v.height) : missing;
+        auto fps=v.fps>0 ? number(v.fps) : missing;
+        auto shown=running && timing.fps && timing.recent(timing.last) ? number(timing.fps) : missing;
+        auto gpu=running && timing.gpuMs && timing.recent(timing.sampled) ? number(timing.gpuMs)+L" ms" : missing;
+        auto decoder=v.decoder=="no" ? L"Software" : wide(v.decoder);
+        auto codec=wide(v.codec);
+        auto mode=std::wstring(presets[anime4k::Automatic].selected?L"Auto · ":L"")+anime4k::names[enhancement.effective.load()];
+        c.begin(scale,1,w,h,false);
+        auto panel=RectF(29,74,345,218);
+        c.box(panel,17,.88f,0x10141e);
+        c.border(panel,17,.2f);
+        c.text(L"Anime4K",RectF(45,80,145,105),15,true);
+        c.text(mode,RectF(154,80,334,105),14,false,.93f);
+        c.line(45,108,329,108,1,.16f);
+        c.text(source+L"  →  "+size(pixelsX,pixelsY),RectF(45,111,332,131),13,true);
+        c.text(L"FPS   "+fps+L" source  /  "+shown+L" presented",RectF(45,131,332,151),13,true,.9f);
+        c.text(L"GPU   "+gpu+L"      Dropped   "+(v.drops<0?missing:std::to_wstring(v.drops)),
+               RectF(45,151,332,171),13,true,.9f);
+        c.text((codec.empty()?missing:codec)+L"  ·  "+(decoder.empty()?missing:decoder),
+               RectF(45,171,332,191),13,true,.9f);
+        c.text(L"A/V sync   "+(running && std::isfinite(v.syncMs)?number(v.syncMs)+L" ms":missing),
+               RectF(45,191,332,211),13,true,.9f);
+        if (t.peers<0 || (h<375 && (skip || countdown))) { c.end(); return; }
         const auto speed=std::to_wstring(t.kib)+L" KiB/s";
         const auto peers=std::to_wstring(t.peers)+(t.peers==1?L" peer":L" peers");
         const auto cache=data.cache>=0?std::to_wstring(int(data.cache))+L"s buffered":L"";
         const auto quality=data.height>0?std::to_wstring(data.height)+L"p":L"";
         const auto group=wide(t.group);
-        c.begin(scale,1,w,h,false);
-        const auto panel=RectF(29,74,315,t.providers?204:174);
-        c.box(panel,17,.86f,0x101116);
-        c.border(panel,17,.18f);
-        c.text(group.empty()?L"Smart stream":group,RectF(46,83,234,108),16,true);
-        c.text(quality,RectF(237,83,303,108),14,false,.85f);
-        c.text(peers+L"   ·   "+speed,RectF(46,108,300,132),14,true,.9f);
+        // Keep the prompt lane clear before the timeline on compact players.
+        const float x=h>=500?29:357, top=h>=500?228:74;
+        auto box=RectF(x,top,x+300,top+(t.providers?130:100));
+        c.box(box,17,.88f,0x10141e);
+        c.border(box,17,.18f);
+        c.text(group.empty()?L"Smart stream":group,RectF(x+17,top+9,x+218,top+34),16,true);
+        c.text(quality,RectF(x+218,top+9,x+291,top+34),14,false,.85f);
+        c.text(peers+L"   ·   "+speed,RectF(x+17,top+34,x+284,top+58),14,true,.9f);
         c.text(std::to_wstring(t.percent)+L"% downloaded"+(cache.empty()?L"":L"   ·   "+cache),
-               RectF(46,132,300,155),13,true,.78f);
-        c.box(RectF(46,159,298,162),1.5f,.25f);
-        if (t.percent) c.box(RectF(46,159,46+2.52f*t.percent,162),1.5f);
+               RectF(x+17,top+58,x+284,top+81),13,true,.78f);
+        c.box(RectF(x+17,top+85,x+283,top+88),1.5f,.25f);
+        if (t.percent) c.box(RectF(x+17,top+85,x+17+2.66f*t.percent,top+88),1.5f);
         if (t.providers) {
             std::wstring source=t.providers==3?L"TsukiHime + AnimeTosho":
                                 t.providers==2?L"AnimeTosho":L"TsukiHime";
             if (t.attempt>1) source+=L"  #"+std::to_wstring(t.attempt);
-            if (t.seeds>=0) source+=L"  \u00b7  "+std::to_wstring(t.seeds)+(t.seeds==1?L" seed":L" seeds");
-            c.text(source,RectF(46,168,305,194),13,true,.86f);
+            if (t.seeds>=0) source+=L"  ·  "+std::to_wstring(t.seeds)+(t.seeds==1?L" seed":L" seeds");
+            c.text(source,RectF(x+17,top+94,x+288,top+120),13,true,.86f);
         }
         c.end();
     };
@@ -384,6 +452,8 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         if ((!skip && !countdown) || menu!=None || drag!=None) return;
         c.begin(scale,1,w,h,false);
         float right=w-34,cy=h-181;
+        if (showStats && h>=375 && h<500 && data.transfer.peers>=0) cy=std::max(cy,228.f);
+
         if (countdown) {
             auto panel=RectF(right-216,cy-22,right,cy+22);
             c.box(panel,22,.92f,0x15151a);
@@ -460,13 +530,14 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         c.text(next?L"Next episode":L"Previous episode",RectF(edge-114,23,edge-5,61),13);
         edge-=158;
     }
-    c.text(available(Stats)?L"Smart stream":title,RectF(81,20,edge-9,64),19,true);
+    c.text(data.transfer.peers>=0?L"Smart stream":title,RectF(81,20,edge-9,64),19,true);
     std::wstring notice=data.error.empty() && data.buffering?L"Buffering…":data.error;
-    if (data.error.empty() && data.buffering && available(Stats))
+    if (data.error.empty() && data.buffering && data.transfer.peers>=0)
         notice=data.transfer.peers?L"Buffering   ·   "+std::to_wstring(data.transfer.kib)+L" KiB/s":L"Reconnecting to peers…";
     if (notice.empty() && GetTickCount64()<messageUntil) notice=message;
     if (!notice.empty()) {
-        auto r=center(mid,h*.42f,350,42);
+        auto r=center(showStats ? std::max(mid,536.f) : mid,
+                      showStats && data.transfer.peers>=0 && h<500 ? h-158 : h*.42f,350,42);
         c.box(r,21,.82f,0x17171b);
         c.text(notice,r,15);
     }

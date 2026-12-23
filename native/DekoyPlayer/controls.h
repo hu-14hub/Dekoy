@@ -11,7 +11,15 @@ struct Choice {
     std::string value;
     bool selected = false;
 };
+struct PlaybackStats {
+    int width=0,height=0;
+    double fps=0, syncMs=NAN;
+    int64_t drops=-1;
+    std::string decoder,codec;
+};
 struct Snapshot {
+    PlaybackStats stats;
+
     EpisodeCues::Prompt prompt;
     Bridge::Transfer transfer;
     int height=0;
@@ -45,6 +53,8 @@ class Mailbox {
     std::mutex lock;
     std::deque<Action> pending;
     Snapshot latest, client;
+    bool unread=false;
+    ULONGLONG nextStats=0;
     bool tracksDirty = true;
     int preferred=0;
     std::map<std::wstring,std::string> external;
@@ -108,6 +118,14 @@ public:
             pending.pop_back();
         pending.push_back({std::move(key),std::move(value)});
     }
+    std::atomic<bool> statsEnabled{false};
+    void refresh(Snapshot& out) {
+        std::lock_guard guard(lock);
+        if (unread) {
+            out=latest;
+            unread=false;
+        }
+    }
     Snapshot snapshot() {
         std::lock_guard guard(lock);
         return latest;
@@ -168,7 +186,7 @@ public:
         return !work.empty();
     }
 
-    void publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next,const Bridge::Transfer& transfer) {
+    const Snapshot& publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next,const Bridge::Transfer& transfer) {
         auto number = [&](const char* key, double fallback) {
             double v{};
             return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v) >= 0 && std::isfinite(v) ? v : fallback;
@@ -181,6 +199,21 @@ public:
         if (transfer.peers>=0) {
             client.cache=number("demuxer-cache-duration",-1);
             client.height=int(std::clamp(number("height",0),0.,65536.));
+        }
+        if (!statsEnabled) {
+            nextStats=0;
+            client.stats={};
+        } else if (GetTickCount64()>=nextStats) {
+            nextStats=GetTickCount64()+450;
+            auto& v=client.stats;
+            v.width=int(std::clamp(number("width",0),0.,65536.));
+            v.height=int(std::clamp(number("height",0),0.,65536.));
+            v.fps=number("container-fps",0);
+            v.syncMs=number("avsync",NAN)*1000;
+            v.drops=-1;
+            mpv_get_property(mpv,"frame-drop-count",MPV_FORMAT_INT64,&v.drops);
+            v.decoder=property(mpv,"hwdec-current");
+            v.codec=property(mpv,"video-format");
         }
         client.time = time;
         client.duration = flag("seekable") ? number("duration",0) : 0;
@@ -201,6 +234,8 @@ public:
         if (GetTickCount64() >= errorUntil) client.error.clear();
         std::lock_guard guard(lock);
         latest = client;
+        unread=true;
+        return client;
     }
 };
 } // namespace ui

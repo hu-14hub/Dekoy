@@ -74,7 +74,8 @@ class Renderer {
     Metrics* metrics;
     GpuTimer timer;
     mpv_handle* clockSource;
-    unsigned sampleIndex=0;
+    Clock::time_point nextQuery{};
+    bool pendingAuto=false;
 
     void resize(UINT w, UINT h) {
         if (backBuffer && width == w && height == h) return;
@@ -115,6 +116,7 @@ class Renderer {
 public:
     ui::Overlay* overlay = nullptr;
     anime4k::Controller* enhancement=nullptr;
+    unsigned queryCount=0;
     bool checkPixels = false;
     bool testPresets = false;
     Renderer(HWND hwnd, mpv_handle* mpv, Metrics* stats) : window(hwnd), metrics(stats), clockSource(mpv) {
@@ -174,15 +176,30 @@ public:
         if (!skip) resize(area.right, area.bottom);
         bool measuring=false;
         mpv_render_frame_info info{};
-        if (enhancement && enhancement->requested==anime4k::Automatic) {
-            enhancement->surface=skip ? 0 : (uint64_t(width)<<32)|height;
-            if (auto us=timer.poll(immediate.Get())) enhancement->gpuUs=us;
-            if (!skip && frame && (++sampleIndex%2==0) &&
+        const bool automatic=enhancement && enhancement->requested==anime4k::Automatic;
+        const bool stats=overlay && overlay->statistics;
+        if (automatic) enhancement->surface=skip ? 0 : (uint64_t(width)<<32)|height;
+        const bool adaptive=automatic && enhancement->needsTiming;
+        bool fresh=false;
+        if (stats || adaptive) {
+            auto now=Clock::now();
+            if (auto us=timer.poll(immediate.Get())) {
+                if (adaptive && pendingAuto) enhancement->gpuUs=us;
+                if (stats) overlay->timing.sample(us);
+            }
+            if (!skip && frame && (stats || now>=nextQuery) &&
                 mpv_render_context_get_info(ctx,{MPV_RENDER_PARAM_NEXT_FRAME_INFO,&info})>=0 &&
                 (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) &&
-                !(info.flags & (MPV_RENDER_FRAME_INFO_REDRAW|MPV_RENDER_FRAME_INFO_REPEAT)) &&
-                info.target_time<=mpv_get_time_ns(clockSource)+100000000)
-                measuring=timer.begin(device.Get(),immediate.Get());
+                !(info.flags & (MPV_RENDER_FRAME_INFO_REDRAW|MPV_RENDER_FRAME_INFO_REPEAT))) {
+                fresh=true;
+                if (now>=nextQuery && info.target_time<=mpv_get_time_ns(clockSource)+100000000 &&
+                    timer.begin(device.Get(),immediate.Get())) {
+                    measuring=true;
+                    pendingAuto=adaptive;
+                    ++queryCount;
+                    nextQuery=now+std::chrono::milliseconds(adaptive?70:200);
+                }
+            }
         }
         int block=measuring?0:1;
         mpv_d3d11_fbo target{backBuffer.Get()};
@@ -215,6 +232,7 @@ public:
             if (overlay) overlay->draw(canvas,width,height);
             HRESULT status = chain->Present(1, 0);
             checkDX(status, "Present");
+            if (stats && fresh && status==S_OK) overlay->timing.present();
             if (metrics) metrics->presented(status, frame);
         }
         mpv_render_context_report_swap(ctx);

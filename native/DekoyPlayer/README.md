@@ -166,7 +166,7 @@ small increases (up to 1.2x) or sources above 1080p the ceiling is Balanced.
 Larger increases below 1.5x, sources above 720p, or playback above 50 fps
 are capped at Quality. Other upscaling can reach Ultra.
 
-The native renderer samples D3D11 timestamps on alternate new video frames,
+When enhancement can apply, Automatic samples new frames at most once per 70 ms,
 outside the presentation wait and overlay draw. It polls completed queries
 without blocking. The client compares render time to the source frame budget
 adjusted for speed. After settling, 24 low-cost observations below 32% of
@@ -202,3 +202,29 @@ Run .\test-ui.ps1 from native/DekoyPlayer for the native control tests, includin
 paused selection and keyboard shortcuts. The Direct2D menu samples only its own
 backdrop before drawing the controls. If the blur resources cannot be created,
 a dark panel keeps the menu readable.
+
+## Phase 17.5 — playback statistics
+
+Click Stats or press D during local or streamed playback. D toggles the panel
+and Escape dismisses it. Opening a settings menu temporarily hides the panel.
+
+- The first row shows the effective Anime4K tier, including the choice made by Automatic.
+- Dimensions show encoded video size and DXGI output surface size in pixels.
+- Source FPS comes from mpv. Presented FPS counts new successful video presentations
+  over approximately one second, excluding redraws, repeats and occluded presents.
+  Playback speed can make the two rates differ.
+- GPU time is a smoothed D3D11 render sample in milliseconds before the overlay
+  and presentation wait. Dropped frames use mpv's frame-drop-count.
+- Codec, current hardware decoder or software decoding, and signed A/V sync
+  in milliseconds come from mpv. A dash means unavailable or inactive.
+- Smart Stream also displays release, peer, speed, buffer and provider information.
+  In very short windows a skip or countdown prompt takes priority over this second panel.
+
+Stats-only GPU timing is limited to one query per 200 ms. Automatic and Stats share
+the timer. Without Stats, manual modes and Automatic at native or smaller output
+skip timestamp queries. Extra mpv statistics are read at most once per 450 ms
+while enabled. The renderer refreshes its track snapshot only after publication.
+
+Run test-ui.ps1 for native Stats checks, test-anime4k.ps1 for playback and adaptive
+tests, and node tests/desktop.cjs --anime4k for embedded switching with Stats open.
+The native UI test uses a controlled transfer fixture alongside real video playback.

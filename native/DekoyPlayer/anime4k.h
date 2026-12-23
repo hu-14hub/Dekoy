@@ -64,6 +64,7 @@ struct Controller {
     std::atomic<Preset> effective{Off};
     std::atomic<uint64_t> surface{0};
     std::atomic<unsigned> gpuUs{0};
+    std::atomic<bool> needsTiming{false};
     Adaptive policy;
     Video candidate{};
     unsigned stable=0, samples=0, switches=0;
@@ -95,6 +96,7 @@ struct Controller {
         stable=0;
         limit=Ultra;
         gpuUs=0;
+        needsTiming=false;
         requested = active;
     }
 
@@ -104,6 +106,7 @@ struct Controller {
         bool ok = mode==Automatic || effective==mode || apply(mpv,mode,false);
         if (ok) {
             active=mode;
+            needsTiming=false;
             if (mode!=Automatic) effective=mode;
             else {
                 candidate={};
@@ -136,6 +139,7 @@ struct Controller {
         if (candidate!=input) { candidate=input; stable=0; }
         if (stable<2) { ++stable; return; }
         if (policy.video!=input) policy.reset(input);
+        needsTiming=input.ceiling()!=Off;
         bool hold=flag("pause") || flag("paused-for-cache") || flag("seeking");
         if (ms && !hold) { ++samples; peakMs=std::max(peakMs,ms); }
         policy.observe(time,int64_t(number("frame-drop-count",-1)),ms,hold);

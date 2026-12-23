@@ -319,8 +319,7 @@ struct Client {
                         position = t;
                         enhancement.adapt(mpv,t);
                         if (!test) {
-                            mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer);
-                            auto current=mailbox.snapshot();
+                            const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer);
                             if (bridge.enabled) bridge.publish(mpv,position,current.prompt);
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
@@ -425,6 +424,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
         if (window.step != 5 || window.transitions != 2 || metrics.resizes < 3 ||
             !metrics.changingPixels || resumeAtStart <= 0) return 1;
     }
+    std::printf("gpu_queries=%u\n",renderer.queryCount);
     return metrics.report(client.fps) && playbackOK ? 0 : 1;
 }
 } // namespace
