@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s), main=$('main'), modal=$('dialog')
 const paths={
+ pause:'M8 5v14M16 5v14',
  more:'M4 12h.5M12 12h.5M20 12h.5',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
  trailer:'M3 9h18v10q0 2-2 2H5q-2 0-2-2ZM3 9L2 5l18-3 1 4ZM8 4l3 3M14 3l3 3M10 12l5 3-5 3Z',
  home:'M3 10L12 3l9 7v10H15v-7H9v7H3Z',
@@ -97,6 +98,41 @@ function metadata(i){
  if(!fields.length)fields.push(type)
  return '<div class="meta">'+fields.map(value=>'<span>'+esc(String(value))+'</span>').join('')+'</div>'
 }
+// The fill animation is also the slide clock, so pause and resume never drift.
+let rotation,heroVisible=false,paused=matchMedia('(prefers-reduced-motion: reduce)').matches
+function syncRotation(){
+ if(!rotation)return
+ const hold=paused||!heroVisible||document.hidden||modal.open||$('#feature').contains(document.activeElement)
+ $('#feature').setAttribute('aria-live',hold?'polite':'off')
+ if(hold)rotation.pause()
+ else rotation.play()
+}
+const heroObserver=new IntersectionObserver(entries=>{
+ for(const entry of entries)if(entry.target===$('#hero')){
+  heroVisible=entry.isIntersecting
+  syncRotation()
+ }
+})
+document.addEventListener('visibilitychange',syncRotation)
+new MutationObserver(syncRotation).observe(modal,{attributes:true,attributeFilter:['open']})
+function toggleRotation(btn){
+ paused=!paused
+ btn.innerHTML=icon(paused?'play':'pause')
+ btn.dataset.tip=paused?'Resume carousel':'Pause carousel'
+ btn.setAttribute('aria-label',btn.dataset.tip)
+ syncRotation()
+}
+function startRotation(){
+ rotation?.cancel()
+ rotation=null
+ if(features.length<2)return
+ const fill=$('#hero .dots [aria-pressed=true] span')
+ rotation=fill.animate([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:8000,fill:'both'})
+ rotation.onfinish=()=>{
+  if(rotation?.playState==='finished')feature(slide+1)
+ }
+ syncRotation()
+}
 function setFeatures(list){
  const lineup=list.length?list:offlineFeatures
  const dots=$('#hero .dots')
@@ -107,7 +143,7 @@ function setFeatures(list){
  const current=features[slide]
  features=lineup
  slide=Math.max(0,features.indexOf(current))
- dots.innerHTML=features.map((i,j)=>`<button aria-label="Feature ${esc(isWano(i)?names[0]:catalog[i].name)}, ${j+1} of ${features.length}" aria-controls="feature" onclick="feature(${j})"></button>`).join('')
+ dots.innerHTML=features.map((i,j)=>`<button aria-label="Feature ${esc(isWano(i)?names[0]:catalog[i].name)}, ${j+1} of ${features.length}" aria-controls="feature" onclick="feature(${j})"><span></span></button>`).join('')
  dots.hidden=$('#hero .arrows').hidden=features.length<2
  $('#feature').removeAttribute('aria-busy')
  feature(slide,true)
@@ -148,14 +184,22 @@ function feature(n,refresh=false){
   btn.setAttribute('aria-pressed',slide===j)
   btn.tabIndex=slide===j?0:-1
  })
+ startRotation()
  if(actionIndex>=0)panel.querySelectorAll('button')[actionIndex].focus({preventScroll:true})
 }
 function home(){
  main.innerHTML=`<div id="hero" role="region" aria-label="Featured anime">
- <div id="feature" aria-live="polite" aria-busy="true"><article><p role="status">Loading featured anime…</p></article></div>
+ <div id="feature" aria-live="off" aria-busy="true"><article><p role="status">Loading featured anime…</p></article></div>
+ <div class="arrows" hidden>
+ ${round('left','Previous','feature(slide-1)')}
  <div class="dots" role="group" aria-label="Choose a feature" aria-keyshortcuts="ArrowLeft ArrowRight Home End" hidden></div>
- <div class="arrows" hidden>${round('left','Previous','feature(slide-1)')}${round('right','Next','feature(slide+1)')}</div></div>
+ ${round('right','Next','feature(slide+1)')}
+ ${round(paused?'play':'pause',paused?'Resume carousel':'Pause carousel','toggleRotation(this)','rotation')}
+ </div></div>
  <div id="personal"></div><div id="discover"></div>`
+ heroObserver.observe($('#hero'))
+ $('#feature').onfocusin=syncRotation
+ $('#feature').onfocusout=()=>queueMicrotask(syncRotation)
  if(features.length)setFeatures(features)
  collections()
  discover()
@@ -224,17 +268,16 @@ function cards(list,continuing=false,wide=false){
 }
 function row(label,list,continuing=false){
  if(!list.length)return ''
- return `<section class="collection"><div class="heading"><h2><button aria-expanded="false" onclick="expandRow(this)">${label} ${icon('right')}</button></h2>
- <div class="paging">${round('left','Scroll left','shiftRail(this,-1)')}${round('right','Scroll right','shiftRail(this,1)')}</div></div>
+ return `<section class="collection"><div class="heading"><h2><button aria-expanded="false" onclick="expandRow(this)">${label}</button></h2>
+ <div class="row-actions">
+ <div class="paging">${round('left','Scroll left','shiftRail(this,-1)')}${round('right','Scroll right','shiftRail(this,1)')}</div>
+ <button class="see-all" aria-label="See All ${label}" aria-expanded="false" onclick="expandRow(this)"><span>See All</span>${icon('right')}</button></div></div>
  <div class="rail${continuing?' resume-grid':''}" onscroll="paging(this)">${cards(list,continuing)}</div></section>`
 }
 function paging(rail){
  const controls=rail.previousElementSibling.querySelector('.paging')
  const max=rail.scrollWidth-rail.clientWidth
  controls.hidden=max<2
- const heading=rail.previousElementSibling.querySelector('h2 button')
- const staticRow=max<2&&!rail.classList.contains('grid')
- heading.disabled=staticRow
  controls.firstElementChild.disabled=rail.scrollLeft<2
  controls.lastElementChild.disabled=rail.scrollLeft>=max-2
 }
@@ -245,7 +288,14 @@ function shiftRail(btn,dir){
 }
 function expandRow(btn){
  const rail=btn.closest('section').lastElementChild
- btn.setAttribute('aria-expanded',rail.classList.toggle('grid'))
+ const expanded=rail.classList.toggle('grid')
+ const heading=rail.previousElementSibling.querySelector('h2 button')
+ const toggle=rail.previousElementSibling.querySelector('.see-all')
+ const label=expanded?'Show Less':'See All'
+ heading.setAttribute('aria-expanded',expanded)
+ toggle.setAttribute('aria-expanded',expanded)
+ toggle.setAttribute('aria-label',label+' '+heading.textContent)
+ toggle.firstElementChild.textContent=label
  paging(rail)
 }
 function collections(){
@@ -295,6 +345,10 @@ function alignNav(){
  nav.style.setProperty('--active-w',active.offsetWidth+'px')
 }
 function render(){
+ heroObserver.disconnect()
+ heroVisible=false
+ rotation?.cancel()
+ rotation=null
  cancelBrowse()
  if(modal.open)modal.close()
  const route=location.hash.slice(1)

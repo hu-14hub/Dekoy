@@ -64,7 +64,7 @@ p{font-size:clamp(16px,1.22vw,22px);line-height:1.52;color:#efeff2;max-width:31e
 /* Floating navigation */
 header{position:absolute;inset:26px var(--edge) auto;z-index:5;justify-content:space-between;height:56px}
 #brand{filter:drop-shadow(0 2px 8px #0007);font-size:31px;font-weight:820;letter-spacing:-1.7px;gap:8px;text-shadow:0 1px 8px #0004}
-nav,.dots{position:absolute;left:50%;transform:translateX(-50%)}
+nav{position:absolute;left:50%;transform:translateX(-50%)}
 nav{
  --nav-inset:6px;padding:var(--nav-inset);gap:4px;white-space:nowrap;border-radius:var(--pill);
  background:#10111772;backdrop-filter:blur(27px) saturate(145%);
@@ -127,11 +127,8 @@ main .card{--muted:#e0e4ef}
 .hero-details:hover{background-color:#555966ad}
 #personal,#discover{position:relative}
 #personal .heading h2 button{font-size:clamp(21px,1.5vw,32px);gap:12px}
-#personal .heading h2 svg{transform:rotate(90deg);color:white}
-#personal .heading [aria-expanded=true] svg{transform:rotate(-90deg)}
 @media(min-width:761px) and (hover:hover) and (pointer:fine){
- #hero .arrows{transition:opacity var(--ease)}
- #hero:not(:hover,:focus-within) :is(.arrows,.actions .round,.actions .ts-button){opacity:0}
+ #hero:not(:hover,:focus-within) :is(.actions .round,.actions .ts-button){opacity:0}
 }
 #hero .wano{font-size:clamp(64px,min(6.8vw,16cqh),152px);font-weight:900;letter-spacing:-.067em;margin-left:-.04em}
 .wano span{display:flex;align-items:center;gap:.72em;font-size:.25em;letter-spacing:.32em;font-weight:640;margin:10px 0 0 .25em;text-transform:uppercase}
@@ -139,14 +136,21 @@ main .card{--muted:#e0e4ef}
 .meta{margin-top:25px;font-size:15px;font-weight:570;flex-wrap:wrap;gap:12px}
 .meta span+span:before{content:'';display:inline-block;width:4px;height:4px;border-radius:100%;background:#ffffff9e;margin:0 12px 3px 0}
 small{border-radius:5px;padding:1px 6px;border:1px solid #ffffff73;font-size:12px;font-weight:600}
-.arrows{position:absolute;right:var(--edge);bottom:14%}
-.dots{bottom:14%;gap:0}
-.dots button{height:44px;width:26px;border-radius:12px;transition:width var(--ease)}
-.dots button:after{content:'';height:7px;width:7px;border-radius:10px;background:#ffffff80;transition:width var(--ease),background var(--ease)}
-.dots [aria-pressed=true]{width:42px}
-.dots [aria-pressed=true]:after{width:28px;background:white}
-.dots button:hover:after{background:white}
-.arrows button:hover svg,.paging button:not(:disabled):hover svg{transform:translateX(2px)}
+.arrows{position:absolute;right:var(--edge);bottom:22%;z-index:2}
+.arrows .round,.heading .paging .round{background:linear-gradient(135deg,#ffffff20,#ffffff09),#141a2540;backdrop-filter:blur(18px);border:1px solid #ffffff25;box-shadow:0 3px 14px #0001}
+.arrows .round{width:40px;height:40px}
+.rotation svg{width:18px}
+.rotation svg[fill="none"]{stroke-width:3}
+.dots{gap:5px}
+.dots button{position:relative;width:28px;height:40px;border-radius:10px;transition:width var(--ease)}
+.dots button:before,.dots span{height:5px;border-radius:5px;width:100%}
+.dots button:before{content:'';background:#ffffff52}
+.dots button:hover:before{background:#ffffff94}
+.dots [aria-pressed=true]{width:52px}
+.dots [aria-pressed=true]:before{background:linear-gradient(to right,white 5px,#ffffff52 5px)}
+.dots span{position:absolute;background:white;transform-origin:left}
+.dots [aria-pressed=false] span{display:none}
+.arrows button:not(.rotation):hover svg,.paging button:not(:disabled):hover svg{transform:translateX(2px)}
 .arrows button:first-child:hover svg,.paging button:first-child:not(:disabled):hover svg{transform:translateX(-2px)}
 .arrows svg,.paging svg{transition:transform var(--ease)}
 @container (max-height:680px){
@@ -157,12 +161,14 @@ small{border-radius:5px;padding:1px 6px;border:1px solid #ffffff73;font-size:12p
 .collection{margin-bottom:clamp(26px,2.3vw,42px)}
 .heading{margin:0 var(--edge);justify-content:space-between;min-height:36px}
 .heading button{letter-spacing:inherit;font-weight:inherit;gap:6px}
-.heading h2 svg{width:.84em;color:var(--muted);transition:transform var(--ease)}
-.heading [aria-expanded=true] svg{transform:rotate(90deg)}
+.row-actions{display:flex;align-items:center;gap:18px;flex:none}
+.heading .see-all{font-size:16px;font-weight:700;color:#ffffffe6;gap:5px;letter-spacing:-.02em;min-height:36px}
+.see-all svg{width:18px;transition:transform var(--ease)}
+.see-all[aria-expanded=true] svg{transform:rotate(-90deg)}
 .paging{gap:8px}
 .paging button{width:34px;height:34px}
 .paging svg{width:17px}
-.paging :disabled{opacity:.38;cursor:default}
+.paging :disabled{visibility:hidden}
 .rail,.grid{display:grid;gap:30px var(--gap);padding:15px var(--edge) 10px;scroll-padding-inline:var(--edge)}
 .rail:not(.grid){grid-auto-flow:column;grid-auto-columns:calc((100% - (var(--cols) - 1)*var(--gap))/var(--cols));overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity;scroll-behavior:smooth}
 .grid{grid-template-columns:repeat(var(--cols),minmax(0,1fr))}
@@ -285,6 +291,7 @@ dialog:has(> .profile) .close:not(:hover,:focus-visible){background:#eff6ff1f;bo
  .scene0 img{object-position:18% center}
 }
 @media(max-width:940px){
+ .arrows{bottom:14%}
  nav svg{display:none}
  #hero .meta{font-size:14px;gap:8px}
  .scene0 img{object-position:21% center}
@@ -321,10 +328,11 @@ dialog:has(> .profile) .close:not(:hover,:focus-visible){background:#eff6ff1f;bo
  .meta{margin-top:17px;font-size:14px;gap:7px}
  .meta span+span:before{margin-right:7px}
  p{font-size:15px;margin:14px auto 20px}
- .arrows{display:none}
- .dots{bottom:14%}
- .dots button{width:32px}
- .dots button[aria-pressed=true]{width:46px}
+ .arrows{bottom:14%;gap:6px;max-width:90vw}
+ .arrows .round{width:36px;height:36px;flex:none}
+ .dots{gap:4px;min-width:0}
+ .dots button{min-width:0}
+ .heading .see-all{font-size:14px;gap:2px}
  .paging{display:none}
  .collection{margin-bottom:20px}
  .library{padding-top:147px}
@@ -339,8 +347,6 @@ dialog:has(> .profile) .close:not(:hover,:focus-visible){background:#eff6ff1f;bo
 @media(max-width:360px){.actions{gap:7px}.ts-button{padding:0 15px}.meta small{font-size:10px}dialog article{padding:18px}dialog a svg:last-child{display:none}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
-.heading button:disabled{cursor:default;color:inherit;transform:none}
-.heading button:disabled svg{display:none}
 .feedback:not(:empty){margin-top:16px;color:#d3d7de;font-size:14px}
 .close:focus-visible:not(:hover):after{opacity:0}
 @media(min-width:761px){.scene.scene5 img{object-position:31% center}}

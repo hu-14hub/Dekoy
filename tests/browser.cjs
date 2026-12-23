@@ -62,16 +62,25 @@ const assert=require('node:assert/strict')
   await offline.keyboard.press('Escape')
  }
  await offline.close()
- await click('.dots button')
- await click('#hero [aria-label="More info"]')
- await p.waitForSelector('#facts dl')
- assert(await p.locator('.cast img').count())
- assert.equal(await p.getAttribute('dialog a.provider-action','href'),'https://anilist.co/anime/'+live[0].aniId)
- assert.equal(await p.locator('dialog a[href*="crunchyroll.com"]').count(),0)
- assert(await p.locator('.suggestions .card').count())
- await click('.suggestions .card')
- await p.waitForSelector('#facts dl')
- await click('.close')
+ // Live featured titles can have a cast but no recommendations, or vice versa.
+ let foundCast=false,followedRecommendation=false
+ for(const [j,c] of live.entries()){
+  await p.locator('.dots button').nth(j).click()
+  await click('#hero [aria-label="More info"]')
+  await p.waitForSelector('#facts dl')
+  assert.equal(await p.getAttribute('dialog a.provider-action','href'),'https://anilist.co/anime/'+c.aniId)
+  assert.equal(await p.locator('dialog a[href*="crunchyroll.com"]').count(),0)
+  if(await p.locator('.cast img').count())foundCast=true
+  if(!followedRecommendation&&await p.locator('.suggestions .card').count()){
+   await click('.suggestions .card')
+   await p.waitForSelector('#facts dl')
+   followedRecommendation=true
+  }
+  await click('.close')
+  if(foundCast&&followedRecommendation)break
+ }
+ assert(foundCast,'Expected cast artwork among the live features')
+ assert(followedRecommendation,'Expected recommendations among the live features')
  await click('#discover .collection:nth-child(5) .card')
  await click('dialog .ts-button')
  await p.waitForSelector('.ep-message p:not([role])')

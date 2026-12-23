@@ -26,6 +26,16 @@ const {createDekoyServer}=require('../serve.cjs')
    }
   })
   assert.deepEqual(await p.locator('#personal .collection').evaluateAll(rows=>rows.map(row=>row.dataset.row)),['Continue Watching','Picked for You'])
+  await p.waitForSelector('.rotation[aria-label="Resume carousel"]')
+  for(const section of await p.locator('.collection').all()){
+   const toggle=section.locator('.see-all')
+   await toggle.click()
+   assert.equal(await section.locator('.rail.grid').count(),1)
+   assert.equal(await toggle.innerText(),'Show Less')
+   await section.locator('h2 button').click()
+   assert.equal(await toggle.getAttribute('aria-expanded'),'false')
+   assert.equal(await toggle.innerText(),'See All')
+  }
   const card=p.locator('.continuing[data-id="5"]')
   await card.scrollIntoViewIfNeeded()
   await p.waitForFunction(()=>document.querySelector('.continuing[data-id="5"]').context)
