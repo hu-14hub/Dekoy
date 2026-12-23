@@ -11,7 +11,7 @@ function containerMatches(file,bytes){
 // One engine per service. Caller owns the winning session and must stop it.
 export async function selectRelease(engine,discovery,{
  preferences={},season,absoluteEpisode,signal,peersFor=()=>[],
- probeMs=9000,sampleMs=1500,maxCandidates=6
+ probeMs=9000,maxProbeMs=Math.min(60000,probeMs*3),sampleMs=1500,maxCandidates=24,onBatch=()=>{}
 }={}){
  const {episode,anime,releases}=discovery
  if([season,absoluteEpisode].some(v=>v!=null&&(!Number.isSafeInteger(v)||v<0))||
@@ -19,7 +19,7 @@ export async function selectRelease(engine,discovery,{
     [preferences.audio,preferences.subtitles].some(v=>v!=null&&typeof v!=='string')||
     (preferences.codecs!=null&&!Array.isArray(preferences.codecs))||
     !Number.isSafeInteger(episode)||episode<0||!Number.isSafeInteger(maxCandidates)||maxCandidates<1||
-    maxCandidates>12||!Number.isSafeInteger(probeMs)||probeMs<100||probeMs>60000||
+    maxCandidates>60||!Number.isSafeInteger(maxProbeMs)||maxProbeMs<probeMs||maxProbeMs>60000||!Number.isSafeInteger(probeMs)||probeMs<100||probeMs>60000||
     !Number.isSafeInteger(sampleMs)||sampleMs<1||sampleMs>=probeMs||
     !(Number.isFinite(preferences.resolution??1080)&&(preferences.resolution??1080)>0))
   throw RangeError('Invalid selection request')
@@ -43,17 +43,30 @@ export async function selectRelease(engine,discovery,{
   const attempt={id:release.id}
   attempts.push(attempt)
   let session,keep=false
-  const timeout=AbortSignal.timeout(probeMs)
-  const stop=()=>session?.stop(timeout.reason)
+  const deadline=new AbortController(),timeout=deadline.signal
+  const startedAt=performance.now()
+  let timer,metadata=false
+  function checkDeadline(){
+   const {peers,downloaded}=session.stats()
+   const remaining=maxProbeMs-(performance.now()-startedAt)
+   if(remaining>0&&(metadata||peers||downloaded)){
+    timer=setTimeout(checkDeadline,Math.ceil(remaining))
+    return
+   }
+   attempt.reason=metadata||peers||downloaded?'timed out':'no peers connected'
+   deadline.abort(Error('Probe timeout'))
+   session.stop(timeout.reason)
+  }
   try{
    signal?.throwIfAborted()
    session=engine.open(release,{signal,peers:peersFor(release)})
-   timeout.addEventListener('abort',stop,{once:true})
+   timer=setTimeout(checkDeadline,probeMs)
    const skip=()=>session.stop(cutoff.signal.reason)
    cutoff.signal.addEventListener('abort',skip,{once:true})
    let files
    try{files=await session.ready}
    finally{cutoff.signal.removeEventListener('abort',skip)}
+   metadata=true
    const file=matchEpisode(files,{episode,season,absoluteEpisode,movie:anime.movie})
    if(!file)throw Error('Missing or ambiguous episode')
    const media=describe(release,file)
@@ -80,10 +93,19 @@ export async function selectRelease(engine,discovery,{
    keep=true
    return {release,file,media,live,...ranking,session}
   }catch(error){
+   const reasons=new Map([
+    ['Missing or ambiguous episode','no exact episode match'],
+    ['Incompatible codec or size','incompatible codec or size'],
+    ['Unexpected container header','invalid media'],
+    ['No active transfer','transfer stalled'],
+    ['Incomplete piece coverage','incomplete file availability'],
+    ['Metadata timeout','timed out']
+   ])
+   attempt.reason??=reasons.get(error.message)||'connection failed'
    attempt.error=timeout.aborted?'Probe timeout':error.message
    return null
   }finally{
-   timeout.removeEventListener('abort',stop)
+   clearTimeout(timer)
    if(session&&!keep)await session.stop()
   }
  }
@@ -92,6 +114,7 @@ export async function selectRelease(engine,discovery,{
   signal?.throwIfAborted()
   const cutoff=new AbortController()
   const batch=candidates.slice(i,Math.min(limit,i+3))
+  onBatch(i+1,i+batch.length,limit)
   let timer
   const shortenWait=()=>{
    timer??=setTimeout(()=>cutoff.abort(Error('Metadata grace expired')),750)
@@ -114,5 +137,8 @@ export async function selectRelease(engine,discovery,{
   signal?.throwIfAborted()
   if(winner)return {...winner,attempts}
  }
- throw Object.assign(Error('No suitable release'),{attempts})
+ const counts=new Map()
+ for(const {reason='lost connection'} of attempts)counts.set(reason,(counts.get(reason)||0)+1)
+ const summary=[...counts].map(([reason,n])=>n+' '+reason).join(', ')
+ throw Object.assign(Error('No suitable release'),{attempts,summary})
 }

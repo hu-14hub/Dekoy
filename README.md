@@ -77,7 +77,7 @@ try {
 }
 ~~~
 
-The selector deduplicates by info hash and ranks metadata before opening at most three sessions in parallel. It considers six candidates by default. It tries another group only when the first yields no viable choice. Default limits are 9 seconds per probe and a 1.5-second sample, ending early for completed files. Cancel with AbortSignal. Failed and losing sessions are stopped. Keep the chosen session for the consumer and stop it on completion. Each attempt records measured values or a rejection reason.
+The selector deduplicates by info hash and ranks metadata before opening at most three sessions in parallel. It considers up to 24 candidates by default, advancing only when the current group has no viable choice. At 9 seconds a probe without peers or metadata stops. Connected or metadata-ready probes get up to 27 seconds total by default (configurable via maxProbeMs). The transfer sample lasts up to 1.5 seconds. The player shows batch progress and summarizes rejection reasons. Cancel with AbortSignal. Failed and losing sessions are stopped. Keep the chosen session for the consumer and stop it on completion. Each attempt records measured values or a rejection reason.
 
 The episode matcher accepts explicit season/episode tags, filenames with episode numbers and zero-based specials. Pass season when known and absoluteEpisode only with a confirmed numbering map. Multiple matches, conflicting season markers and missing numbers in series files are rejected. Movie mode accepts a single eligible video. Filename evidence is heuristic. The probe checks verified opening bytes for an EBML or MP4 family signature. It does not decode tracks or guarantee that a filename is accurate.
 

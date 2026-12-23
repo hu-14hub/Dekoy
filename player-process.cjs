@@ -37,11 +37,13 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
  ])
  const result=await discovery.discover(value,{signal})
  const releases=result.releases.filter(r=>!excluded.has(r.infoHash))
- if(!releases.length)throw Error('No remaining releases')
+ if(!releases.length)throw Object.assign(Error('No remaining releases'),{code:excluded.size?'EXHAUSTED':'NO_RELEASES'})
  stage('Connecting to peers')
  const engine=createTorrentEngine(engineOptions)
  try{
-  const choice=await selectRelease(engine,{...result,releases},{...selectionOptions,signal})
+  const choice=await selectRelease(engine,{...result,releases},{...selectionOptions,signal,
+   onBatch(first,last,total){stage('Connecting to peers ('+first+'-'+last+' of '+total+')')}
+  })
   excluded.add(choice.release.infoHash)
   stage('Buffering')
   const group=choice.release.group?.replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim().slice(0,48)
@@ -95,6 +97,11 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery=cre
    if(!signal.aborted)job.message=error.status===429?'Release discovery is rate limited. Try again later.':
     error.status===404?'No TsukiHime mapping for this title.':
     error.code==='ERR_MODULE_NOT_FOUND'?'Streaming dependencies are missing.':
+    error.code==='NO_RELEASES'?'No playable releases listed for this episode.':
+    error.code==='EXHAUSTED'?'All selected releases failed to start. Try another source.':
+    error.summary?'No playable release found. '+error.summary+'.':
+    error.name==='TimeoutError'||error.cause?.name==='TimeoutError'||error.status===504?
+     (job.excluded.size>before?'Stream buffering timed out. Try another source.':'Release discovery timed out. Retry later.'):
     error.status?'Release discovery unavailable. Try again later.':
     'No playable release found. Retry or choose another source.'
   }

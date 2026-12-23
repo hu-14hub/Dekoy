@@ -3,7 +3,7 @@ const video=/\.(mkv|mp4|m4v|webm)$/i
 const extra=/(?:^|[\s._/\\\[-])(?:samples?|trailers?|extras?|creditless|ncop|nced|op|ed|pv|specials?|ova|oad|bonus|menu)(?:\d+)?(?=$|[\s._/\\\]-])/i
 function identify(file){
  const name=file.name.replace(video,'').replace(/_/g,' ')
- const stem=name.replace(/\[((?:s\d{1,2})?e\d{1,5}(?:v\d+)?)\]/gi,' $1 ').replace(/\[[^\]]*\]|\([^)]*(?:\d{3,4}p|x26[45]|bit|audio)[^)]*\)/gi,' ').trim()
+ const stem=name.replace(/\[((?:s\d{1,2})?e\d{1,5}(?:v\d+)?)\]/gi,' $1 ').replace(/\[[^\]]*\]|\([^)]*(?:\d{3,4}p|\d{3,4}\s*x\s*\d{3,4}|x26[45]|bit|audio|\b(?:hevc|aac|multi[- ._]?(?:s?ubs?|dub))\b)[^)]*\)/gi,' ').trim()
  const dir=file.path?.slice(0,-file.name.length)||''
  const folder=dir.match(/(?:^|[\\/])(?:season[ ._-]*|s)(\d{1,2})(?=[\\/])/i)
  const tagged=stem.match(/(?:^|[\s.-])(?:season\s*|s)(\d{1,2})(?=$|[\s.-])/i)

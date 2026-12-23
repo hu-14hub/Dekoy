@@ -17,6 +17,9 @@ test('episode identity, seasons, ambiguity and extras',()=>{
  const pick=(names,options={})=>matchEpisode(names.map((path,index)=>({
   index,name:path.split('/').at(-1),path,length:100
  })),{episode:11,...options})?.index
+ assert.equal(pick(['[AnimeRG] ERASED 01 - (Multiub) 1080p [Phr0stY].mkv'],{episode:1}),0)
+ assert.equal(pick(['Boku Dake ga Inai Machi - 01 (1280x720 HEVC AAC).mkv'],{episode:1}),0)
+ assert.equal(pick(['Show - 02 (1280x720 HEVC AAC).mkv','Show - 01-02 (Multiub).mkv'],{episode:1}),undefined)
  assert.equal(pick(['Show.S01E11.1080p.mkv','Show.S02E11.mkv'],{season:2}),1)
  assert.equal(pick(['Show.S01E11.1080p.mkv','Show.S02E11.mkv']),undefined)
  assert.equal(pick(['Season 1/11.mp4','Season 2/11.mkv'],{season:1}),0)
@@ -113,25 +116,27 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  assert.deepEqual(await buffer(result.session.read(0,65535)),bytes.subarray(0,65536))
  await result.session.stop()
  assert.equal(engine.size,0)
- await assert.rejects(selectRelease(engine,{...request,episode:9,releases:[high,low]}),/No suitable/)
+ await assert.rejects(selectRelease(engine,{...request,episode:9,releases:[high,low]}),
+  e=>e.message==='No suitable release'&&e.summary==='2 no exact episode match')
  assert.equal(engine.size,0)
- const unreachable=['a','b','c'].map((c,i)=>({id:i+10,name:'Demo 1080p H264',infoHash:c.repeat(40)}))
+ const unreachable=['a','b','c','d','e','f'].map((c,i)=>({id:i+10,name:'Demo 1080p H264',infoHash:c.repeat(40)}))
  const recovered=await selectRelease(engine,{...request,releases:[...unreachable,high]},
   {probeMs:1600,sampleMs:400})
- assert.equal(recovered.attempts.length,4)
+ assert.equal(recovered.attempts.length,7)
+ assert.ok(recovered.attempts.slice(0,6).every(a=>a.reason==='no peers connected'))
  assert.equal(recovered.release.id,high.id)
  await recovered.session.stop()
- t.diagnostic('Second probe group succeeded after three unreachable hashes')
+ t.diagnostic('Third probe group succeeded after six unreachable hashes')
  await writeFile(bad,Buffer.alloc(70000))
  const invalid=await seed(bad,512*1024)
  await assert.rejects(selectRelease(engine,{...request,releases:[invalid]}),
-  e=>e.attempts[0].error==='Unexpected container header')
+  e=>e.summary==='1 invalid media'&&e.attempts[0].error==='Unexpected container header')
  execFileSync(ffmpeg,['-nostdin','-v','error','-i',fast,'-t','2','-vf','scale=854:480',
   '-c:v','libx265','-preset','ultrafast','-x265-params','log-level=error',hevc],{windowsHide:true})
  const alternate=await seed(hevc,1024*1024)
  const alternateRequest={...request,releases:[alternate]}
  await assert.rejects(selectRelease(engine,alternateRequest,{preferences:{codecs:['h264']}}),
-  e=>e.attempts[0].error==='Incompatible codec or size')
+  e=>e.summary==='1 incompatible codec or size'&&e.attempts[0].error==='Incompatible codec or size')
  const accepted=await selectRelease(engine,alternateRequest)
  assert.equal(accepted.media.codec,'hevc')
  assert.equal(accepted.media.resolution,480)
