@@ -240,11 +240,10 @@ function collections(){
  const suggested=seeds.flatMap(i=>catalog[i].recommendations||[])
  const picks=[...new Set([...suggested.filter(i=>!seeds.includes(i)),...ids.filter(i=>!seeds.includes(i)&&score(i)).sort((a,b)=>score(b)-score(a))])].slice(0,10)
  const personal=$('#personal')
- personal.classList.toggle('paired',Boolean(recent.length&&saved.length&&recent.length<=2&&saved.length<=2))
  // Keep unchanged rails mounted so focus, expansion and horizontal scroll survive saves.
  const existing=new Map([...personal.children].map(el=>[el.dataset.row,el]))
  let previous=null
- for(const [label,list,continuing] of [['Continue Watching',recent,true],['My List',saved],['Picked for You',picks]]){
+ for(const [label,list,continuing] of [['Continue Watching',recent,true],['Picked for You',picks]]){
   let section=existing.get(label)
   if(!list.length){section?.remove();continue}
   const markup=row(label,list,continuing)

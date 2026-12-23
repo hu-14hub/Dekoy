@@ -1,18 +1,11 @@
 .advanced,.links,.statusline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .advanced,.statusline{margin:0 var(--edge) 24px}
-.more,.links>*{
+.links>*{
  font:inherit;color:var(--text);background:#24252a;border:none;box-shadow:var(--rim);
  padding:10px 16px;border-radius:24px;font-size:14px;cursor:pointer
 }
 .library>label,.advanced{
  max-width:920px
-}
-.library>label,.advanced :is(select,button){
- --frost:linear-gradient(165deg,#ffffff11,transparent 78%);
- background:var(--frost),rgba(48,58,76,.52);
- backdrop-filter:blur(36px) saturate(125%) brightness(1.14);
- box-shadow:0 6px 18px #04091524,inset 0 0 0 1px #ffffff30;
- color:#f4f6fb;border:none;border-radius:32px
 }
 .library>label{margin-bottom:16px;padding-inline:22px;gap:13px}
 .library>label svg{color:#e2e7f1}
@@ -30,8 +23,9 @@
 @media(forced-colors:active){
  .advanced select{appearance:auto;background-image:none}
 }
-.more:hover,.links>*:hover{background:#41424b}
-.more{margin:24px auto}
+.links>*:hover{background:#41424b}
+.more{margin:24px auto;padding:0 20px;min-height:42px;font-size:14px}
+.more:disabled{opacity:.6;cursor:wait}
 .statusline,#facts{font-size:14px;color:var(--muted)}
 .statusline button{color:white;text-decoration:underline}
 #facts{margin-top:24px;overflow-wrap:anywhere}
@@ -100,8 +94,7 @@ dialog .title-preview{
 .preview-controls{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:clamp(22px,2.1vw,44px)}
 .title-preview .actions{flex-wrap:nowrap}
 .title-preview .ts-button{min-height:clamp(50px,3.7vw,72px);padding:0 clamp(26px,2.4vw,52px);font-size:clamp(17px,1.2vw,24px)}
-.title-preview .actions .round{width:clamp(50px,3.7vw,72px);height:clamp(50px,3.7vw,72px);background-color:#ffffff24}
-.title-preview .actions .round:hover{background-color:#ffffff49}
+.title-preview .actions .round{width:clamp(50px,3.7vw,72px);height:clamp(50px,3.7vw,72px)}
 .show-info{gap:6px;color:#f3f3f6;font-size:clamp(15px,1.05vw,20px);padding:12px 0}
 .show-info svg{transform:rotate(90deg);width:18px}
 .show-info:hover{color:white;text-decoration:underline;text-underline-offset:4px}

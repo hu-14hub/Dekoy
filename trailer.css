@@ -1,11 +1,10 @@
 .trailer-action{
  display:inline-flex;gap:9px;min-height:clamp(50px,3.7vw,72px);
  padding:0 clamp(20px,1.9vw,42px);border-radius:var(--pill);
- color:white;background:#ffffff25;backdrop-filter:blur(24px) saturate(140%);
- box-shadow:var(--rim),var(--shadow);white-space:nowrap;
+ white-space:nowrap;
  font-size:clamp(16px,1.1vw,22px);letter-spacing:-.02em
 }
-.trailer-action:hover{background:#ffffff40;transform:scale(1.035)}
+.trailer-action:hover{transform:scale(1.035)}
 .trailer-action svg{width:1.25em;height:1.25em}
 dialog:has(.trailer-stage){width:min(92vw,148dvh,1780px);max-height:95dvh;background:#000}
 .trailer-stage p{padding:40px;line-height:1.5}

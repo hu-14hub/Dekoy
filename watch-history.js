@@ -222,7 +222,7 @@ const ContinueRow=(()=>{
   trigger=btn
   const card=btn.closest('.card'),i=Number(card.dataset.id)
   const p=WatchHistory.latest(i)
-  const options=[['info','Go to details',()=>details(i)]]
+  const options=[['info','Go to details',()=>showEpisodes(i,WatchHistory.latest(i)?.arc)]]
   if(p)options.push(['check','Mark as watched',async()=>{
    if(LocalPlayer.playing(catalog[i].aniId)!=null)return notify('Stop playback before marking as watched')
    if(!card.context)await hydrate(card)
