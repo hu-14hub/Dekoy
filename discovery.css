@@ -1,12 +1,36 @@
 .advanced,.links,.statusline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .advanced,.statusline{margin:0 var(--edge) 24px}
-.advanced select,.advanced button,.more,.links>*{
+.more,.links>*{
  font:inherit;color:var(--text);background:#24252a;border:none;box-shadow:var(--rim);
  padding:10px 16px;border-radius:24px;font-size:14px;cursor:pointer
 }
-.advanced select{max-width:100%;color-scheme:dark}
-.advanced button:hover,.more:hover,.links>*:hover{background:#41424b}
+.library>label,.advanced{
+ max-width:920px
+}
+.library>label,.advanced :is(select,button){
+ --frost:linear-gradient(165deg,#ffffff11,transparent 78%);
+ background:var(--frost),rgba(48,58,76,.52);
+ backdrop-filter:blur(36px) saturate(125%) brightness(1.14);
+ box-shadow:0 6px 18px #04091524,inset 0 0 0 1px #ffffff30;
+ color:#f4f6fb;border:none;border-radius:32px
+}
+.library>label{margin-bottom:16px;padding-inline:22px;gap:13px}
+.library>label svg{color:#e2e7f1}
+.library>label input::placeholder{color:#c5cad5}
+.library>label:focus-within{outline:2px solid #dfeaffbb;outline-offset:2px}
+.advanced :is(select,button){font:inherit;font-size:14px;height:42px;cursor:pointer}
+.advanced select{
+ flex:1 0 auto;max-width:100%;color-scheme:dark;appearance:none;padding:0 36px 0 17px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23dce1ef' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),var(--frost);
+ background-position:right 14px center,center;background-repeat:no-repeat
+}
+.advanced button{padding:0 18px;background-color:#eaf1ff24}
+.advanced :is(select:has(option:checked:not([value=""])),button:hover,select:hover){background-color:#ecf2ff3b}
 .advanced select:focus-visible{outline:2px solid white}
+@media(forced-colors:active){
+ .advanced select{appearance:auto;background-image:none}
+}
+.more:hover,.links>*:hover{background:#41424b}
 .more{margin:24px auto}
 .statusline,#facts{font-size:14px;color:var(--muted)}
 .statusline button{color:white;text-decoration:underline}
@@ -30,7 +54,7 @@
 .filters button{flex:none}
 @media(max-width:760px){
  .advanced{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
- .advanced select{padding:10px}
+ .advanced select{min-width:0;padding:0 27px 0 12px;background-position:right 9px center,center}
  .overview{display:block}
  .overview img{width:38%;margin-bottom:14px}
  .cast{grid-template-columns:repeat(3,minmax(0,1fr))}

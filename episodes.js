@@ -101,7 +101,14 @@ async function showEpisodes(i,arc=false){
   nav.firstElementChild.onclick=()=>chooseEpisode(selected-1,true)
   nav.lastElementChild.onclick=()=>chooseEpisode(selected+1,true)
  }
- if(select)select.onchange=()=>chooseEpisode(Number(select.value),true)
+ if(select)select.onchange=()=>{
+  const index=Number(select.value)
+  chooseEpisode(index,true)
+  // The browser can restore focus to the picker after dispatching change.
+  requestAnimationFrame(()=>{
+   if(document.activeElement===select&&selected===index)buttons[index].focus({preventScroll:true})
+  })
+ }
  buttons.forEach((btn,n)=>{
   if(WatchHistory.entry(i,episodeNumber(n)))WatchHistory.paint(i,episodeNumber(n))
   if(playback.stream)btn.title='Play with Smart stream (P2P). Peers can see your IP and receive pieces.'

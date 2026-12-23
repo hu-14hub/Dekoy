@@ -249,7 +249,6 @@ const LocalPlayer=(()=>{
    <button class="episode-control restart" hidden>Start over</button>
    <button class="episode-control previous" hidden>Previous</button>
    <button class="episode-control next" hidden>Next</button>
-   <label class="auto-next"><input type="checkbox"> Autoplay next</label>
    <button class="source-stop" hidden>Stop</button>
    <button class="source-refresh" hidden>Refresh sources</button>
    <span role="status"></span>
@@ -272,14 +271,6 @@ const LocalPlayer=(()=>{
    nowPlaying.cancelNext=true
    countdown.hidden=true
    send('cancel-next',true)
-  }
-  const toggle=row.querySelector('input')
-  toggle.closest('label').hidden=context.numbers.length<2
-  toggle.checked=autoplay
-  toggle.onchange=()=>{
-   autoplay=toggle.checked
-   if(active(current.state)&&(nowPlaying?.mask&2))send('countdown',autoplay)
-   persist('dekoy:autoplay',autoplay)
   }
   previous.onclick=()=>stop(-1)
   next.onclick=()=>stop(1)
