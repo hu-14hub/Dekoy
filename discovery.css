@@ -38,7 +38,7 @@
 .links>*{text-align:left}
 .synopsis{white-space:pre-line;max-height:11em;overflow:auto;padding-right:5px}
 #hero .meta{max-height:3.4em}
-.library .filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:5px;scroll-padding:6px}
+.library .filters{flex-wrap:nowrap;overflow-x:auto;padding:5px;scroll-padding:6px}
 .filters button{flex:none}
 @media(max-width:760px){
  .advanced{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -84,7 +84,7 @@ dialog:has(.title-preview):after{
 dialog:has(.title-preview) .close{inset:clamp(16px,1.6vw,32px) clamp(16px,1.6vw,32px) auto auto}
 dialog .title-preview{
  position:relative;padding:0;height:clamp(min(490px,85dvh),var(--preview-height),88dvh);
- overflow:auto;scrollbar-width:none;overscroll-behavior:contain;scroll-snap-type:y proximity
+ overflow:auto;overscroll-behavior:contain;scroll-snap-type:y proximity
 }
 .title-hero,.title-info{scroll-snap-align:start;outline:0;box-shadow:none;min-height:100%}
 .title-hero{

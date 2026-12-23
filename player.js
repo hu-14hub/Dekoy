@@ -242,7 +242,7 @@ const LocalPlayer=(()=>{
   if(!supported)return ()=>{}
   const row=document.createElement('div')
   row.className='episode-playback'
-  row.innerHTML=`<button class="ts-button" data-play></button>
+  row.innerHTML=`<button class="ts-button" data-play>${icon('play')}${icon('pause')}<span></span></button>
    <select aria-label="Playback source" hidden></select>
    <button class="episode-control skip" hidden></button>
    <button class="episode-control countdown" hidden></button>
@@ -258,6 +258,7 @@ const LocalPlayer=(()=>{
    </div>`
   root.querySelector('.ep-copy').append(row)
   const play=row.querySelector('[data-play]'),stopButton=row.querySelector('.source-stop')
+  const caption=play.querySelector('span')
   const select=row.querySelector('select'),status=row.querySelector('[role=status]')
   const meter=row.querySelector('.stream-meter'),track=meter.firstElementChild
   const refresh=row.querySelector('.source-refresh')
@@ -279,13 +280,19 @@ const LocalPlayer=(()=>{
    const n=context.numbers.indexOf(ep.episode)
    if(n>=0)context.choose(n)
   }
-  let target,delay,loading,warning,lookup
+  let target,displayNumber,delay,loading,warning,lookup
+  // WatchHistory refreshes its cache first when another tab updates this title.
+  function progressChanged(event){
+   if(event.key==='dekoy:progress:'+aniId)draw()
+  }
+  window.addEventListener('storage',progressChanged)
   const dialog=root.closest('dialog')
   dialog.addEventListener('close',function cleanup(){
    // A queued close from the previous title can arrive after this dialog reopens.
    if(dialog.open&&root.isConnected)return
    if(renderEpisode===draw&&nowPlaying?.torrent&&current.state==='loading')stop()
    dialog.removeEventListener('close',cleanup)
+   window.removeEventListener('storage',progressChanged)
    clearTimeout(delay)
    lookup?.abort()
    if(renderEpisode===draw){renderEpisode=null;selectPlaying=null}
@@ -316,7 +323,9 @@ const LocalPlayer=(()=>{
    countdown.textContent='Next in '+(current.countdown||0)+'s · Cancel'
    previous.hidden=!controlling||!(nowPlaying.mask&1)
    next.hidden=!controlling||!(nowPlaying.mask&2)
-   const at=WatchHistory.entry(context.i,target.episode)?.position
+   const progress=WatchHistory.entry(context.i,target.episode)
+   const at=progress?.position
+   const nextUp=!progress&&WatchHistory.latest(context.i)?.episode===target.episode
    restart.hidden=busy||loading||!at||Boolean(transition)
    refresh.hidden=busy||loading||!(warning||(same&&current.message))
    stopButton.hidden=!busy&&!transition
@@ -324,10 +333,12 @@ const LocalPlayer=(()=>{
    select.hidden=busy||loading||select.length<2
    play.hidden=busy&&!controlling
    play.disabled=Boolean(transition)||loading&&!controlling
-   play.textContent=controlling?(s==='playing'?'Pause':'Resume'):
+   play.classList.toggle('pausing',controlling&&s==='playing')
+   const text=controlling?(s==='playing'?'Pause':'Resume'):
     transition?'Opening '+transition.label+'…':loading?'Finding sources…':
     select.value==='picker'?'Choose local file'+(at?' · '+clock(at):''):
-    at?'Resume '+target.label+' · '+clock(at):'Play '+target.label
+    at?'Resume '+displayNumber+' · '+clock(at):(nextUp?'Next Up • ':'Play ')+displayNumber
+   if(caption.textContent!==text)caption.textContent=text
    if(busy){
     const title=nowPlaying?.title||'Local video'
     status.setAttribute('aria-live',active(s)?'off':'polite')
@@ -368,6 +379,7 @@ const LocalPlayer=(()=>{
    clearTimeout(delay)
    lookup?.abort()
    target={aniId,episode,label}
+   displayNumber=context.displayNumber(context.numbers.indexOf(episode))
    warning=''
    loading=true
    select.replaceChildren()

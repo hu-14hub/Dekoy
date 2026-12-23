@@ -125,7 +125,6 @@ const WatchHistory=(()=>{
 // Episode stills and actions share the episode browser's numbering and playback history.
 const ContinueRow=(()=>{
  const loads=new Map()
- let popup,trigger
  function load(i,arc){
   const key=i+':'+arc
   for(const [k,v] of loads)if(v.until<=Date.now())loads.delete(k)
@@ -174,7 +173,6 @@ const ContinueRow=(()=>{
    if(index<0)return
    const ep=rows[index]
    card.episode=ep
-   card.context={i,aniId:catalog[i].aniId,arc:p.arc,index,numbers,episode:p.episode}
    paint(i)
    const frame=card.querySelector('.image')
    const img=frame.querySelector('img')
@@ -202,77 +200,25 @@ const ContinueRow=(()=>{
   }
  },{rootMargin:'500px'})
  function mount(root){
-  if(trigger&&!trigger.isConnected)close()
   WatchHistory.checkReleases()
   observer.disconnect()
   for(const card of root.querySelectorAll('.continuing')){
    paint(Number(card.dataset.id))
-   if(!card.context)observer.observe(card)
+   if(!card.episode)observer.observe(card)
   }
  }
- function close(focus=false){
-  popup?.remove()
-  trigger?.setAttribute('aria-expanded','false')
-  if(focus)trigger?.focus({preventScroll:true})
-  popup=trigger=null
- }
- function menu(btn){
-  if(btn===trigger)return close(true)
-  close()
-  trigger=btn
-  const card=btn.closest('.card'),i=Number(card.dataset.id)
-  const p=WatchHistory.latest(i)
-  const options=[['info','Go to details',()=>showEpisodes(i,WatchHistory.latest(i)?.arc)]]
-  if(p)options.push(['check','Mark as watched',async()=>{
-   if(LocalPlayer.playing(catalog[i].aniId)!=null)return notify('Stop playback before marking as watched')
-   if(!card.context)await hydrate(card)
-   if(!card.isConnected||WatchHistory.latest(i)?.episode!==p.episode)return
-   if(!card.context)return notify('Episode data unavailable. Try again later.')
-   if(LocalPlayer.playing(catalog[i].aniId)!=null)return notify('Stop playback before marking as watched')
-   WatchHistory.save(card.context,0,p.duration||0,true)
-   notify('Marked as watched')
-   restore()
-  }])
+ function remove(i){
   const index=recent.indexOf(i)
-  function restore(){
-   const buttons=document.querySelectorAll('[data-continue]')
-   ;(buttons[Math.min(index,buttons.length-1)]||$('#feature .ts-button')||$('#brand')).focus({preventScroll:true})
-  }
-  options.push(['trash','Remove',()=>{finish(i);restore()}])
-  popup=document.createElement('div')
-  popup.className='resume-menu'
-  popup.setAttribute('role','menu')
-  popup.setAttribute('aria-label',catalog[i].name)
-  for(const [glyph,text,run] of options){
-   const action=document.createElement('button')
-   action.setAttribute('role','menuitem')
-   action.innerHTML=icon(glyph)+text
-   action.onclick=()=>{close(true);run()}
-   popup.append(action)
-  }
-  document.body.append(popup)
-  btn.setAttribute('aria-expanded','true')
-  const rect=card.getBoundingClientRect()
-  popup.style.left=Math.max(8,Math.min(rect.left+rect.width*.68,innerWidth-popup.offsetWidth-18))+'px'
-  popup.style.top=Math.max(8,Math.min(rect.top+rect.height*.5,innerHeight-popup.offsetHeight-12))+'px'
-  popup.firstChild.focus({preventScroll:true})
-  popup.onkeydown=e=>{
-   if(e.key==='Tab'){close(true);return}
-   if(e.key==='Escape'){e.preventDefault();close(true);return}
-   const items=[...popup.children]
-   const step={ArrowDown:1,ArrowUp:-1}[e.key]
-   if(step){
-    e.preventDefault()
-    items[(items.indexOf(e.target)+step+items.length)%items.length].focus()
-   }
-  }
+  if(index<0)return
+  const offset=$('.resume-grid')?.scrollLeft||0
+  finish(i)
+  const rail=$('.resume-grid')
+  if(rail)rail.scrollTo({left:offset,behavior:'instant'})
+  const cards=document.querySelectorAll('[data-continue]')
+  const next=cards[Math.min(index,cards.length-1)]
+  const focus=next||$('#personal .heading button')||$('#discover .heading button')||$('#brand')
+  focus.focus({preventScroll:true})
+  if(next)next.scrollIntoView({block:'nearest',inline:'nearest'})
  }
- function outside(e){
-  if(popup&&!popup.contains(e.target)&&!trigger.contains(e.target))close()
- }
- document.addEventListener('pointerdown',outside)
- document.addEventListener('focusin',outside)
- window.addEventListener('resize',()=>close())
- document.addEventListener('scroll',()=>{if(popup)close(true)},true)
- return {mount,paint,menu}
+ return {mount,paint,remove}
 })()

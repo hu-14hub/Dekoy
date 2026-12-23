@@ -1,7 +1,6 @@
 const $=s=>document.querySelector(s), main=$('main'), modal=$('dialog')
 const paths={
  pause:'M8 5v14M16 5v14',
- more:'M4 12h.5M12 12h.5M20 12h.5',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
  trailer:'M3 9h18v10q0 2-2 2H5q-2 0-2-2ZM3 9L2 5l18-3 1 4ZM8 4l3 3M14 3l3 3M10 12l5 3-5 3Z',
  home:'M3 10L12 3l9 7v10H15v-7H9v7H3Z',
  series:'M3 5h18v13H3ZM9 21h6',
@@ -242,7 +241,7 @@ function continueCard(i){
     <span class="watch-line"></span>
    </span>
   </button>
-  <button class="resume-more" aria-label="More options for ${title}" aria-expanded="false" aria-haspopup="menu" onclick="ContinueRow.menu(this)">${icon('more')}</button>
+  <button class="resume-remove" aria-label="Remove ${title} from Continue Watching" onclick="ContinueRow.remove(${i})">${icon('close')}</button>
  </div>`
 }
 function cards(list,continuing=false,wide=false){
@@ -272,7 +271,30 @@ function row(label,list,continuing=false){
  <div class="row-actions">
  <div class="paging">${round('left','Scroll left','shiftRail(this,-1)')}${round('right','Scroll right','shiftRail(this,1)')}</div>
  <button class="see-all" aria-label="See All ${label}" aria-expanded="false" onclick="expandRow(this)"><span>See All</span>${icon('right')}</button></div></div>
- <div class="rail${continuing?' resume-grid':''}" onscroll="paging(this)">${cards(list,continuing)}</div></section>`
+ <div class="rail${continuing?' resume-grid':''}" onscroll="paging(this)" onwheel="scrollCards(event)">${cards(list,continuing)}</div></section>`
+}
+// Accumulate quick wheel steps against the destination while smooth scrolling catches up.
+const wheelTargets=new WeakMap()
+function scrollCards(event){
+ const rail=event.currentTarget
+ if(event.defaultPrevented||!event.cancelable||event.ctrlKey||event.metaKey||event.shiftKey||
+    event.altKey||Math.abs(event.deltaY)<=Math.abs(event.deltaX)||
+    rail.classList.contains('grid')||rail.children.length<2)return
+ const direction=Math.sign(event.deltaY)
+ const max=rail.scrollWidth-rail.clientWidth
+ const left=rail.scrollLeft
+ // Leave outward wheel events native so the surrounding page or dialog can scroll.
+ if(direction>0?left>=max-1:left<=1){
+  wheelTargets.delete(rail)
+  return
+ }
+ event.preventDefault()
+ const step=rail.children[1].offsetLeft-rail.children[0].offsetLeft
+ const last=wheelTargets.get(rail)
+ const base=last&&event.timeStamp-last.time<250&&last.direction===direction?last.target:left
+ const target=Math.max(0,Math.min(max,base+direction*step))
+ wheelTargets.set(rail,{target,direction,time:event.timeStamp})
+ rail.scrollTo({left:target,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
 }
 function paging(rail){
  const controls=rail.previousElementSibling.querySelector('.paging')
@@ -482,7 +504,7 @@ document.addEventListener('keydown',e=>{
   e.preventDefault()
   const step=dir||vertical*getComputedStyle(parent).gridTemplateColumns.split(' ').length
   const next=parent.children[[...parent.children].indexOf(card)+step]
-  const control=e.target.matches('.resume-more')?'.resume-more':e.target.matches('.card-save')?'.card-save':e.target.matches('.resume-art')?'.resume-art':'.card-open'
+  const control=e.target.matches('.resume-remove')?'.resume-remove':e.target.matches('.card-save')?'.card-save':e.target.matches('.resume-art')?'.resume-art':'.card-open'
   next?.querySelector(control)?.focus()
  }else if(dir&&!page&&features.length&&(e.target.closest('#hero')||(e.target===document.body&&scrollY<$('#hero').offsetHeight))){
   e.preventDefault()

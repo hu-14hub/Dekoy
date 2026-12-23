@@ -7,7 +7,14 @@
 .local-player [data-player=controls] .local-row{margin-top:10px}
 
 .episode-playback{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
-.episode-playback .ts-button{min-height:44px;font-size:16px;padding:0 22px}
+.episode-playback .ts-button{
+ width:min(374px,100%);min-height:66px;padding:8px 16px;gap:10px;
+ font-size:20px;font-weight:700;letter-spacing:-.025em;color:black;box-shadow:0 4px 18px #0002
+}
+.episode-playback [data-play] svg{width:21px;height:21px}
+.episode-playback [data-play] svg+svg{stroke-width:3}
+.episode-playback [data-play]:not(.pausing) svg+svg,.episode-playback .pausing svg:first-child,
+.episode-playback [data-play]:disabled svg{display:none}
 .episode-playback select{
  color:white;background:#292a30df;box-shadow:var(--rim);border:0;border-radius:var(--pill);
  font:inherit
@@ -19,7 +26,8 @@
 .episode-playback [role=status]{font-size:14px;color:#ddd;overflow-wrap:anywhere}
 @media(max-width:760px){
  .episode-playback{gap:8px}
- .episode-playback .ts-button,.episode-playback select{font-size:14px;padding:0 12px}
+ .episode-playback .ts-button{min-height:54px;font-size:clamp(16px,4.5vw,20px)}
+ .episode-playback select{font-size:14px;padding:0 12px}
  .episode-playback select{flex:1;min-width:125px}
 }
 

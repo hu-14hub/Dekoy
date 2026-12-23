@@ -54,13 +54,17 @@ async function showEpisodes(i,arc=false){
  const root=modal.querySelector('.episode-list')
  if(local)root.querySelector('.ep-art').style.backgroundImage='url('+JSON.stringify(local)+')'
  const rail=root.querySelector('ol'),buttons=[...rail.querySelectorAll('button')]
+ rail.onwheel=scrollCards
  const select=root.querySelector('select'),nav=root.querySelector('.ep-nav')
  const label=root.querySelector('h2')
  if(arc)label.innerHTML='ONE PIECE <span>Land of Wano</span>'
  if(!arc&&i===0)label.textContent='One Piece'
  applyLogo(i,label)
  const numbers=episodes.map((_,n)=>episodeNumber(n))
- const playback=LocalPlayer.episodes(root,c.aniId,{i,arc,numbers,choose:n=>chooseEpisode(n,true)})
+ const playback=LocalPlayer.episodes(root,c.aniId,{
+  i,arc,numbers,choose:n=>chooseEpisode(n,true),
+  displayNumber:n=>EpisodeSource.displayNumber(c,episodes[n],numbers[n])
+ })
  let selected=0
  function chooseEpisode(n,focus=false){
   if(n<0||n>=buttons.length)return

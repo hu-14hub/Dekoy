@@ -20,7 +20,7 @@ dialog .episode-list{
 .ep-meta{margin:clamp(16px,2.5vh,36px) 0 10px;font-size:clamp(14px,1.12vw,22px);font-weight:600;white-space:pre-wrap}
 .episode-list h3{margin:0;letter-spacing:-.035em;line-height:1.13;font-size:clamp(22px,1.85vw,40px)}
 .ep-copy h3{font-size:clamp(25px,2.35vw,54px);text-wrap:balance}
-.ep-copy p{color:#efeff1;margin:12px 0 0;font-size:clamp(15px,1.18vw,23px);max-width:43em;line-height:1.45;height:4.35em;overflow:auto;scrollbar-width:thin}
+.ep-copy p{color:#efeff1;margin:12px 0 0;font-size:clamp(15px,1.18vw,23px);max-width:43em;line-height:1.45;height:4.35em;overflow:auto}
 .ep-heading,.ep-nav{display:flex;align-items:center;gap:10px}
 .ep-heading{margin:clamp(20px,4vh,64px) var(--edge) 0}
 .episode-list :is(.episode-playback,.ep-heading) select{
@@ -38,7 +38,7 @@ dialog .episode-list{
 .ep-nav{margin-left:auto}
 .ep-nav button{width:38px;height:38px}
 .ep-nav button:disabled{opacity:.4;cursor:default}
-.episode-list ol{display:flex;list-style:none;margin:0;gap:var(--gap);padding:18px var(--edge);overflow-x:auto;scroll-padding-inline:var(--edge);scroll-snap-type:x proximity;scrollbar-width:none}
+.episode-list ol{display:flex;list-style:none;margin:0;gap:var(--gap);padding:18px var(--edge);overflow-x:auto;scroll-padding-inline:var(--edge);scroll-snap-type:x proximity}
 .episode-list li{flex:0 0 max(275px,var(--tile));scroll-snap-align:start}
 .episode-list li button{position:relative;isolation:isolate;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:var(--radius);background:#1e2024;text-align:left;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:5px;padding:var(--inset);transition:transform var(--ease),box-shadow var(--ease)}
 .episode-list li img,.episode-list li button:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}

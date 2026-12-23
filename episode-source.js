@@ -24,7 +24,7 @@ const EpisodeSource=(()=>{
  const day=86400000
  async function query(url,normalize){
   const host=new URL(url).host
-  const {data}=await cache.run('episodes-v4:'+url,6*3600000,async()=>{
+  const {data}=await cache.run('episodes-v5:'+url,6*3600000,async()=>{
    if(until.get(host)>Date.now())throw new AniError('Cooling down',429)
    const res=await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(6500)})
    if(res.status===429)until.set(host,AniError.reset(res.headers))
@@ -54,7 +54,8 @@ const EpisodeSource=(()=>{
     minutes:Number(e.runtime||e.length)||undefined,
     date:/^\d{4}-\d\d-\d\d$/.test(date)?date:undefined,
     rating:Number(e.rating)>0&&Number(e.rating)<=10?Number(e.rating):undefined,
-    season:Number(e.seasonNumber)||undefined,absolute:Number(e.absoluteEpisodeNumber)||undefined,
+    season:Number(e.seasonNumber)||undefined,seasonEpisode:Number(e.episodeNumber)||undefined,
+    absolute:Number(e.absoluteEpisodeNumber)||undefined,
     conflict:e.airdate&&e.airDate&&Math.abs(Date.parse(e.airdate)-Date.parse(e.airDate))>2*day
    }
   }
@@ -88,7 +89,7 @@ const EpisodeSource=(()=>{
    return data.id
   })
   return query('https://api.tvmaze.com/shows/'+show+'/episodes',data=>data.map(e=>({
-   name:englishTitle(clean(e.name)),summary:clean(e.summary),season:e.season,date:e.airdate,still:safeURL(e.image?.original),
+   name:englishTitle(clean(e.name)),summary:clean(e.summary),season:e.season,seasonEpisode:e.number,date:e.airdate,still:safeURL(e.image?.original),
    minutes:e.runtime,rating:e.rating?.average
   })))
  }
@@ -100,10 +101,32 @@ const EpisodeSource=(()=>{
    const matches=exact.length?exact:others.filter(ep=>row.date&&Math.abs(Date.parse(row.date)-Date.parse(ep.date))<=day)
    if(matches.length!==1||(!exact.length&&row.conflict))continue
    const match=matches[0]
-   for(const key of ['name','summary','still','minutes','rating','season'])row[key]||=match[key]
+   if(match.season&&match.seasonEpisode&&(row.conflict||!row.seasonEpisode)){
+    row.season=match.season
+    row.seasonEpisode=match.seasonEpisode
+   }
+   for(const key of ['name','summary','still','minutes','rating'])row[key]||=match[key]
    if(row.conflict&&match.still)row.alternate=match.still
    row.maze=true
   }
+ }
+ // Verified AniZip broadcast ranges for bundled rows without season fields.
+ // Display only. Source lookup, progress and navigation keep the AniList-local key.
+ const broadcastRanges={
+  21:[[892,1085,21],[1086,1088,22]],
+  101922:[[1,26,1]],151807:[[1,12,1]],154587:[[1,28,1]],205909:[[1,11,1]],
+  113415:[[1,24,1]],16498:[[1,25,1]]
+ }
+ function displayNumber(c,ep,n){
+  if(c.type==='Movie')return 'Movie'
+  if(n>0&&!ep?.conflict){
+   const season=ep?.season,number=ep?.seasonEpisode
+   if(Number.isSafeInteger(season)&&season>0&&Number.isSafeInteger(number)&&number>0)
+    return 'S'+season+' E'+number
+   const range=broadcastRanges[c.aniId]?.find(([first,last])=>n>=first&&n<=last)
+   if(range)return 'S'+range[2]+' E'+(n-range[0]+1)
+  }
+  return 'Episode '+n
  }
  function merge(c,mapping,arc){
   const known=localRows(c.aniId)||[]
@@ -135,7 +158,8 @@ const EpisodeSource=(()=>{
     (norm(candidate?.name)===norm(entry.name)||(!entry.still&&!entry.absolute&&streams.size===total))?candidate:
     entry.absolute>total?streams.get(entry.absolute):null
    return {
-    num:idx+base,season:entry?.season,conflict:entry?.conflict,name:englishTitle(stream?.name)||entry?.name,
+    num:idx+base,season:entry?.conflict?undefined:entry?.season,
+    seasonEpisode:entry?.conflict?undefined:entry?.seasonEpisode,conflict:entry?.conflict,name:englishTitle(stream?.name)||entry?.name,
     originalName:stream?.name||entry?.originalName,summary:entry?.summary,
     still:stream?.still||entry?.still,alternate:stream?.still?entry?.still:null,
     minutes:entry?.minutes||c.duration,date:entry?.date,rating:entry?.rating
@@ -176,5 +200,5 @@ const EpisodeSource=(()=>{
   }
   return cues
  }
- return {hasLocal:id=>bundled.has(id),load,normalize,merge,fillGaps,timings,logos:async id=>(await lookup(id)).logoUrls||[]}
+ return {displayNumber,hasLocal:id=>bundled.has(id),load,normalize,merge,fillGaps,timings,logos:async id=>(await lookup(id)).logoUrls||[]}
 })()
