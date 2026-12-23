@@ -4,13 +4,20 @@ const {writeFileSync}=require('node:fs')
 const player=require('../player-process.cjs')
 const {createPlayer,prepareTorrent}=player
 const {createMultiProvider}=require('../streaming/multi-provider.cjs')
-const {name,infoHash,port,root,marker}=JSON.parse(process.env.DEKOY_SWARM_FIXTURE)
+const {name,infoHash,port,root,marker,backup}=JSON.parse(process.env.DEKOY_SWARM_FIXTURE)
 player.createPlayer=(launch,resolve)=>{
  const available={discover:async value=>({episode:value.episode,anime:{aniId:value.aniId},
   scanned:1,truncated:false,releases:[{id:1,name,infoHash}]})}
  const offline={discover:async()=>{throw Object.assign(Error('Provider offline'),{status:503})}}
+ // The provider missing at startup recovers on the retry after a peer disconnect.
+ let first=true
+ const recovering={async discover(value){
+  if(first){first=false;return offline.discover(value)}
+  return {episode:value.episode,anime:{aniId:value.aniId},scanned:1,truncated:false,
+   releases:[{id:2,...backup}]}
+ }}
  const discovery=createMultiProvider(name.endsWith('.mp4')?
-  {tsukihime:offline,animetosho:available}:{tsukihime:available,animetosho:offline})
+  {tsukihime:recovering,animetosho:available}:{tsukihime:available,animetosho:recovering})
  const prepare=(provider,value,signal,options)=>prepareTorrent(provider,value,signal,{...options,
   engineOptions:{discovery:false,root,downloadLimit:1024*1024},
   selectionOptions:{peersFor:()=>['127.0.0.1:'+port],sampleMs:350}

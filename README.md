@@ -8,6 +8,16 @@ Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build 
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
 
+## Desktop playback verification (Phase 16.6)
+
+Close DEKOY Desktop and use a checkout with the desktop build, streaming dependencies, FFmpeg and playwright-core available. Run these tests separately because the shell uses a single instance.
+
+- Run node --test tests/release-selector.mjs to exercise verified headers and the 750 ms grace period. Once a strong candidate is ready, pending metadata and slow initial reads stop after that grace period. Competitors already sampling verified data finish normally.
+- Set DEKOY_EMBEDDED_TEST=1 for node --test tests/progressive.mjs to run private MP4 and MKV swarms. One provider starts offline. After forward and backward seeks, the test disconnects the active seeder and makes the alternate provider available for automatic recovery. It checks the provider change, playback position, pause, stop and empty session directory.
+- Only with permission to share ERASED Episode 1, run node tests/desktop.cjs --public-erased. This explicit public P2P test exposes your IP and can upload pieces. It opens a temporary WebView2 profile, starts the episode from the UI, reports startup and transfer measurements, verifies libmpv in the desktop process, seeks to 90 and 5 seconds, then checks for new session directories after Stop. The normal desktop test and --live do not enable public P2P.
+
+The public run depends on current peer availability. Its times include discovery and buffering, and seek measurements include at least half a second of playback beyond the target. A provider label indicates where the torrent was indexed. Outages and peer loss are exercised separately on private swarms.
+
 ## Smart Stream playback integration (Phase 16.5)
 
 Smart Stream uses the same combined lookup for new episodes, retries, resume and episode navigation. If one provider is unavailable, selection continues with the remaining results. With multiple providers and room in the first probe group, the selector includes a candidate from each when possible. Verified delivery determines the winning release. After a buffering failure, player rejection or transfer interruption, up to two replacement attempts exclude the previously selected torrent hashes across both indexes.

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {existsSync} from 'node:fs'
-import {mkdtemp,readdir,readFile,unlink,rmdir} from 'node:fs/promises'
+import {mkdtemp,readdir,readFile,unlink,rmdir,copyFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {execFileSync,spawn} from 'node:child_process'
@@ -30,7 +30,8 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  const desktop=process.env.DEKOY_EMBEDDED_TEST==='1'
  const dir=await mkdtemp(join(tmpdir(),'dekoy-mpv-'))
  const marker=join(dir,'ready')
- let app
+ let app,profile
+ const alternate=join(dir,"Backup.S01E02.360p.H264."+ext)
  const file=join(dir,'Test.S01E02.360p.H264.'+ext)
  const root=join(dir,'cache')
  const seeder=new WebTorrent({dht:false,tracker:false,lsd:false,utp:false,natUpnp:false,natPmp:false,
@@ -46,6 +47,7 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
    clearTimeout(timer)
    if(code!==0)t.diagnostic('Shell exited with '+code)
   }
+  if(profile)await rm(profile,{recursive:true,force:true,maxRetries:6})
   if(existsSync(marker))await unlink(marker)
   bridge?.stop()
   if(child&&child.exitCode==null)child.kill()
@@ -53,6 +55,7 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
   server?.close()
   await new Promise(r=>seeder.destroy(r))
   await unlink(file)
+  if(existsSync(alternate))await unlink(alternate)
   if(existsSync(root)){
    assert.deepEqual(await readdir(root),[])
    await rmdir(root)
@@ -75,10 +78,15 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  if(desktop){
   origin='http://127.0.0.1:4180'
   assert(!await fetch(origin).catch(()=>null),'Close the running DEKOY shell before testing')
-  const profile=await mkdtemp(join(build,'desktop-torrent-'))
+  profile=await mkdtemp(join(build,'desktop-torrent-'))
+  await copyFile(file,alternate)
+  const other=seeder.seed(alternate,{private:true,announce:[],pieceLength:65536})
+  await once(other,'seed')
+  assert.notEqual(other.infoHash,seed.infoHash)
+  const backup={name:other.name,infoHash:other.infoHash}
   app=spawn(resolve('DEKOY.exe'),[],{env:{...process.env,
    WEBVIEW2_USER_DATA_FOLDER:profile,NODE_OPTIONS:'--require=./tests/torrent-fixture.cjs',
-   DEKOY_SWARM_FIXTURE:JSON.stringify({name:seed.name,infoHash:seed.infoHash,port:seeder.address().port,root,marker})}})
+   DEKOY_SWARM_FIXTURE:JSON.stringify({backup,name:seed.name,infoHash:seed.infoHash,port:seeder.address().port,root,marker})}})
   for(let i=0;i<100;i++){
    assert.equal(app.exitCode,null)
    if(existsSync(marker)&&await fetch(origin).catch(()=>null))break
@@ -138,6 +146,15 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  const back=await until(s=>s.position>=12.5&&s.position<16)
  assert(back.transfer.downloaded<data.length)
  t.diagnostic('Backward seek reached '+back.position+' seconds before completion')
+ if(desktop){
+  const began=performance.now()
+  await new Promise((resolve,reject)=>seeder.remove(seed.infoHash,e=>e?reject(e):resolve()))
+  const retry=await until(s=>s.attempt===2&&s.state==='playing'&&s.position>=0.6)
+  assert.equal(retry.transfer.provider,ext==='mp4'?'TsukiHime':'AnimeTosho')
+  assert.equal(retry.transfer.partial,false)
+  assert(retry.transfer.downloaded<retry.transfer.length&&retry.transfer.peers>0)
+  t.diagnostic(initial.provider+' -> '+retry.transfer.provider+' after peer loss: '+Math.round(performance.now()-began)+' ms')
+ }
  await post('pause',true)
  await until(s=>s.state==='paused')
  if(desktop){

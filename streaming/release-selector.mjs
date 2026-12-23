@@ -59,6 +59,11 @@ export async function selectRelease(engine,discovery,{
   const deadline=new AbortController(),timeout=deadline.signal
   const startedAt=performance.now()
   let timer,metadata=false
+  const skip=()=>{
+   attempt.reason='faster release available'
+   attempt.error=metadata?'Header grace expired':'Metadata grace expired'
+   session.stop(cutoff.signal.reason)
+  }
   function checkDeadline(){
    const {peers,downloaded}=session.stats()
    const remaining=maxProbeMs-(performance.now()-startedAt)
@@ -74,11 +79,10 @@ export async function selectRelease(engine,discovery,{
    signal?.throwIfAborted()
    session=engine.open(release,{signal,peers:peersFor(release)})
    timer=setTimeout(checkDeadline,probeMs)
-   const skip=()=>session.stop(cutoff.signal.reason)
+   // Metadata alone is not a usable stream. Keep the grace deadline active
+   // until verified opening bytes arrive, then let the transfer sample finish.
    cutoff.signal.addEventListener('abort',skip,{once:true})
-   let files
-   try{files=await session.ready}
-   finally{cutoff.signal.removeEventListener('abort',skip)}
+   const files=await session.ready
    metadata=true
    const file=matchEpisode(files,{episode,season,absoluteEpisode,movie:anime.movie})
    if(!file)throw Error('Missing or ambiguous episode')
@@ -87,6 +91,7 @@ export async function selectRelease(engine,discovery,{
    const started=performance.now()
    session.select(file.index)
    const header=await buffer(session.read(0,Math.min(file.length,65536)-1))
+   cutoff.signal.removeEventListener('abort',skip)
    if(header.length<12||!containerMatches(file,header))throw Error('Unexpected container header')
    const sampling=AbortSignal.any([timeout,...(signal?[signal]:[])])
    const startupMs=performance.now()-startedAt
@@ -123,10 +128,11 @@ export async function selectRelease(engine,discovery,{
     ['Metadata timeout','timed out']
    ])
    attempt.reason??=reasons.get(error.message)||'connection failed'
-   attempt.error=timeout.aborted?'Probe timeout':error.message
+   attempt.error??=timeout.aborted?'Probe timeout':error.message
    return null
   }finally{
    clearTimeout(timer)
+   cutoff.signal.removeEventListener('abort',skip)
    if(session&&!keep)await session.stop()
   }
  }

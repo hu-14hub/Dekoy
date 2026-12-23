@@ -79,7 +79,81 @@ async function benchmark(){
   await close()
  }
 }
+// Explicit opt-in only. Uses the actual WebView episode action and public swarm.
+async function publicStream(){
+ // Let Windows background services keep their normal temp directory.
+ const cache=path.join(require('node:os').tmpdir(),'Dekoy-Torrents')
+ const sessions=()=>fs.existsSync(cache)?fs.readdirSync(cache).filter(n=>/^session-/.test(n)):[]
+ const before=new Set(sessions())
+ const added=()=>sessions().filter(n=>!before.has(n))
+ await start()
+ await p.click('nav [data-route=browse]')
+ await p.fill('input[type=search]','ERASED')
+ await p.waitForFunction(()=>catalog[MediaModel.key(21234)]?.aniId===21234)
+ await p.evaluate(()=>showEpisodes(MediaModel.key(21234)))
+ const source=p.locator('.episode-playback select')
+ await source.locator('option[value=torrent]').waitFor({state:'attached'})
+ await source.selectOption('torrent',{force:true})
+ const play=p.locator('.episode-playback [data-play]')
+ assert.match(await play.innerText(),/^Play Episode 1$/)
+ const pending=p.waitForRequest(r=>r.url()===origin+'player'&&r.postDataJSON()?.action==='torrent')
+ const startTime=performance.now()
+ await play.click()
+ const req=await pending
+ const token=req.headers()['x-dekoy-session']
+ async function command(action,value){
+  const res=await fetch(origin+'player',{method:'POST',headers:{origin:origin.slice(0,-1),
+   'content-type':'application/json','x-dekoy-session':token},
+   body:JSON.stringify({v:1,action,value}),signal:AbortSignal.timeout(5000)})
+  assert.equal(res.status,200)
+  return res.json()
+ }
+ let previous='',buffered=false,observed=false
+ async function until(predicate,ms){
+  const end=performance.now()+ms
+  while(performance.now()<end){
+   const s=await command('state'),t=s.transfer
+   if(s.state==='error')throw Error(s.message)
+   const phase=s.phase||s.state
+   if(t?.target>0&&t.buffered>0)buffered=true
+   if(!observed&&added().length)observed=true
+   const done=predicate(s)
+   if(previous!==phase||done){
+    console.log(Math.round(performance.now()-startTime)+'ms',phase,s.position??'',t??'')
+    previous=phase
+   }
+   if(done)return s
+   await delay(200)
+  }
+  throw Error('Timed out during '+previous)
+ }
+ try{
+  assert.deepEqual(req.postDataJSON().value,{aniId:21234,episode:1})
+  const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,180000)
+  assert(first.duration>600&&first.transfer.provider&&first.transfer.downloaded<first.transfer.length)
+  const modules=execFileSync('powershell.exe',['-NoProfile','-Command',
+   '(Get-Process -Id '+app.pid+').Modules.ModuleName'],{windowsHide:true}).toString()
+  assert.match(modules,/libmpv-2.dll/i)
+  for(const target of [90,5]){
+   const start=performance.now()
+   await command('seek',target)
+   const reached=await until(s=>s.state==='playing'&&s.position>=target+0.5&&s.position<target+8&&s.transfer,35000)
+   assert(reached.transfer.downloaded<reached.transfer.length)
+   console.log('Seek',target,'advanced in',Math.round(performance.now()-start),'ms')
+  }
+  console.log('Observed startup buffer:',buffered)
+  assert.deepEqual(errors,[])
+ }finally{
+  await command('stop')
+  await until(s=>s.state==='stopped'||s.state==='idle',10000)
+  assert(observed,'Did not observe new torrent sessions')
+  assert.deepEqual(added(),[])
+  console.log('No new torrent sessions remain before desktop shutdown')
+ }
+}
+
 async function test(){
+ if(process.argv.includes('--public-erased'))return publicStream()
  if(process.argv.includes('--benchmark'))return benchmark()
  fs.mkdirSync(path.join(library,'21'),{recursive:true})
  execFileSync(path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'),
@@ -254,5 +328,6 @@ public class Bounds {
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
+ if(process.argv.includes('--public-erased'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

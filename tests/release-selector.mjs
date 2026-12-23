@@ -175,6 +175,21 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  assert.deepEqual(await buffer(result.session.read(0,65535)),bytes.subarray(0,65536))
  await result.session.stop()
  assert.equal(engine.size,0)
+ // A connected swarm can provide metadata but take seconds to deliver a
+ // verified header. Once another strong choice exists it must not block startup.
+ clients[0].throttleUpload(8192)
+ const began=performance.now()
+ const raced=await selectRelease(engine,{...request,releases:[low,high]},
+  {probeMs:2000,maxProbeMs:6000,sampleMs:650})
+ const raceMs=Math.round(performance.now()-began)
+ await raced.session.stop()
+ clients[0].throttleUpload(128*1024)
+ const delayed=raced.attempts.find(a=>a.id===low.id)
+ t.diagnostic('Slow header alongside ready swarm: '+raceMs+' ms, '+delayed.error)
+ assert.equal(raced.release.id,high.id)
+ assert.equal(engine.size,0)
+ assert(raceMs<4000)
+ assert.equal(delayed.error,'Header grace expired')
  await assert.rejects(selectRelease(engine,{...request,episode:9,releases:[high,low]}),
   e=>e.message==='No suitable release'&&e.summary==='2 no exact episode match')
  assert.equal(engine.size,0)
