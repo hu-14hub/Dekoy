@@ -88,7 +88,7 @@ class Renderer {
     }
 
     // Read back only in automated tests, never during normal playback.
-    void sampleTexture() {
+    unsigned long long sampleTexture() {
         D3D11_TEXTURE2D_DESC desc{};
         backBuffer->GetDesc(&desc);
         desc.Usage = D3D11_USAGE_STAGING;
@@ -105,13 +105,13 @@ class Renderer {
             for (UINT x = 0; x < width; x += 8) hash = hash * 31 + (row[x] & 0x00ffffff);
         }
         immediate->Unmap(staging.Get(), 0);
-        if (metrics->presents == 10) metrics->firstHash = hash;
-        else metrics->changingPixels = hash != metrics->firstHash;
+        return hash;
     }
 
 public:
     ui::Overlay* overlay = nullptr;
     bool checkPixels = false;
+    bool testPresets = false;
     Renderer(HWND hwnd, mpv_handle* mpv, Metrics* stats) : window(hwnd), metrics(stats) {
         // Do not use SINGLETHREADED. The hardware decoder shares this device.
         checkDX(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
@@ -179,7 +179,12 @@ public:
             throw std::runtime_error(std::string("Render: ") + mpv_error_string(rc));
         }
         if (!skip) {
-            if (checkPixels && (metrics->presents == 10 || metrics->presents == 16)) sampleTexture();
+            if (checkPixels && metrics->presents == 10) metrics->firstHash = sampleTexture();
+            if (checkPixels && metrics->presents == 16) metrics->changingPixels = sampleTexture() != metrics->firstHash;
+            if (testPresets && metrics->presents % 24 == 0 && metrics->presents >= 24 && metrics->presents <= 144) {
+                std::printf("preset_sample=%llu\n", sampleTexture());
+                if (metrics->presents < 144) PostMessageW(window, WM_KEYDOWN, VK_F5, 0);
+            }
             if (overlay) overlay->draw(canvas,width,height);
             HRESULT status = chain->Present(1, 0);
             checkDX(status, "Present");

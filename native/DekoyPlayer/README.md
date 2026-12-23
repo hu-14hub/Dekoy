@@ -118,7 +118,7 @@ For a visible check, play a file, resize while playing, minimize and restore, an
 
 This is a local development build. Review third-party notices and redistribution requirements before packaging.
 
-## Phase 17.1 — optional Anime4K shader chain
+## Phase 17.2 — live Anime4K presets
 
 The development desktop and standalone player share the libmpv D3D11 path.
 Set DEKOY_ANIME4K=1 in the launching process before starting a fresh player.
@@ -134,14 +134,37 @@ The desktop development build reads native/DekoyPlayer/Anime4K relative to DEKOY
 The standalone build copies Anime4K beside the player. Installer distribution is deferred.
 Missing or empty files disable the entire chain before initialization.
 
-The three unmodified MIT-licensed files in Anime4K retain their copyright notices.
+The nine unmodified MIT-licensed files in Anime4K retain their copyright notices.
 Source: [Anime4K v4.0.1](https://github.com/bloc97/Anime4K/releases/tag/v4.0.1),
 Anime4K_v4.0.zip SHA-256 139CD282086457C5ADC79CAF7B75B8B825091D71C9B54958C18745FEA62D7ED7.
-Order: Clamp Highlights, Restore CNN M, Upscale CNN x2 M. The upscaler's own
+Each preset applies Clamp Highlights, Restore CNN and Upscale CNN x2 in order.
+Use F5 while the video has focus to cycle the following modes or use the number row directly.
+
+| Key | DEKOY_ANIME4K | CNN size |
+| --- | --- | --- |
+| Ctrl+0 | Off | No shaders |
+| Ctrl+1 | Performance | S |
+| Ctrl+2 | Balanced | M |
+| Ctrl+3 | Quality | L |
+| Ctrl+4 | Ultra | VL |
+
+Names are case insensitive. The original environment value 1 still means Balanced.
+Changes replace the shader list on the running MPV instance. They last for that playback
+session, including renderer recovery. A new session uses the environment default.
+Missing files during a switch leave the previous chain active.
+First use can briefly stall presentation while D3D11 compiles a new shader chain.
+MPV caches compiled shaders under %LOCALAPPDATA%\Dekoy\shader-cache when writable.
+
+The upscaler's own
 condition requires both output dimensions to exceed 1.2 times the input.
 The display size and source file remain unchanged.
 
 After build.ps1, run .\test-anime4k.ps1 -Sample <local H.264/AAC MP4 path>
 to compare D3D11 samples of a repeated frame with shaders off and on, then
-exercise the playback suite with shaders enabled. Omit -Sample for generated clips.
+cycle the live player through every preset and check that Off restores the original frame.
+The script also exercises the playback suite with shaders enabled. Omit -Sample for generated clips.
 The configured flag alone cannot prove GPU execution. Frame readback runs only in test mode.
+
+To test live switching in the embedded development build, close other DEKOY instances
+and run node tests/desktop.cjs --anime4k from the repository root with Playwright Core
+available. The test uses its own local library and WebView2 profile.

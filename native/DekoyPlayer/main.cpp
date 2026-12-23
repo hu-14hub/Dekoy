@@ -80,6 +80,9 @@ constexpr UINT repaint = WM_APP + 3;
 struct Window {
     HWND host = nullptr;
     ui::Overlay overlay;
+    anime4k::Controller enhancement;
+    bool testPresets = false;
+    unsigned switches = 0;
     Bridge bridge;
     bool done = false;
     video::Renderer* renderer = nullptr;
@@ -168,6 +171,29 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     auto* state = reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (!state) return DefWindowProcW(hwnd, msg, w, l);
     try {
+        if (msg == anime4k::changed && w < anime4k::Count) {
+            if (state->testPresets) {
+                if (!l || w != (state->switches+1) % anime4k::Count)
+                    throw std::runtime_error("Preset switch failed");
+                ++state->switches;
+            } else {
+                state->overlay.feedback(l ? std::wstring(L"Anime4K · ") + anime4k::names[w]
+                                          : L"Anime4K preset unavailable");
+            }
+            PostMessageW(hwnd, repaint, 0, 0);
+            return 0;
+        }
+        if (state->renderer && msg == WM_KEYDOWN && !(l & (1L << 30))) {
+            auto& preset = state->enhancement.requested;
+            if (w == VK_F5) {
+                preset = static_cast<anime4k::Preset>((preset.load()+1) % anime4k::Count);
+                return 0;
+            }
+            if (w >= '0' && w <= '4' && GetKeyState(VK_CONTROL) < 0) {
+                preset = static_cast<anime4k::Preset>(w-'0');
+                return 0;
+            }
+        }
         if (state->renderer && state->renderer->overlay) {
             auto& ui=state->overlay;
             if (msg==WM_SETCURSOR && LOWORD(l)==HTCLIENT && ui.hidden()) {
@@ -261,7 +287,7 @@ struct Client {
     bool eof = false;
     std::exception_ptr failure;
 
-    void run(std::stop_token stop, Bridge& bridge, ui::Mailbox& mailbox, HWND hwnd, mpv_handle* mpv,
+    void run(std::stop_token stop, anime4k::Controller& enhancement, Bridge& bridge, ui::Mailbox& mailbox, HWND hwnd, mpv_handle* mpv,
              const std::filesystem::path& path, bool test) {
         try {
             const auto file = path.u8string();
@@ -272,6 +298,7 @@ struct Client {
             check(mpv_command_async(mpv, 1, args), "loadfile");
             auto next = video::Clock::now();
             while (!stop.stop_requested()) {
+                enhancement.update(mpv, hwnd);
                 if (bridge.enabled && !bridge.poll(mpv, hwnd)) break;
                 if (!test && mailbox.dispatch(mpv)) next=video::Clock::now();
                 auto* event = mpv_wait_event(mpv, test ? .1 : .03);
@@ -323,7 +350,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("ytdl", "no");
     option("input-default-bindings", "no");
     option("vo", "libmpv");
-    const bool shaders = anime4k::configure(mpv);
+    window.enhancement.configure(mpv);
+    const bool shaders = window.enhancement.active != anime4k::Off;
     if (test) std::printf("anime4k_configured=%d\n", shaders);
     option("sub-auto",window.bridge.stream.empty()?"exact":"no");
     window.overlay.prefs.configure(option);
@@ -350,9 +378,10 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
         window.overlay.canceled=&window.bridge.cues.canceled;
         window.overlay.navigation=&window.bridge.navigation;
     }
-    std::jthread events([&](std::stop_token stop) { client.run(stop, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
+    std::jthread events([&](std::stop_token stop) { client.run(stop, window.enhancement, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
     window.renderer = &renderer;
     renderer.checkPixels = test;
+    renderer.testPresets = window.testPresets;
     if (window.exercise) {
         window.nextStep = video::Clock::now() + std::chrono::milliseconds(850);
     }
@@ -383,6 +412,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     }
     if (!test) return 0;
     std::printf("frame_hash=%llu\n", metrics.firstHash);
+    if (window.testPresets && (window.switches != anime4k::Count || metrics.presents < 146)) return 1;
     const bool playbackOK = client.probe.report(client.eof);
     if (window.exercise) {
         std::printf("reset_resume=%.2f transitions=%u steps=%u changing_pixels=%d\n",
@@ -400,7 +430,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) return 1;
     const bool exercise = argc >= 2 && !wcscmp(argv[1], L"--test-window");
-    const bool test = exercise || (argc >= 2 && !wcscmp(argv[1], L"--test"));
+    const bool presets = argc >= 2 && !wcscmp(argv[1], L"--test-presets");
+    const bool test = presets || exercise || (argc >= 2 && !wcscmp(argv[1], L"--test"));
     const bool picker = argc == 2 && !wcscmp(argv[1], L"--bridge");
     const bool sourceTest = argc == 2 && !wcscmp(argv[1], L"--bridge-source-test");
     const bool source = sourceTest || (argc == 2 && !wcscmp(argv[1], L"--bridge-source"));
@@ -411,6 +442,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     std::filesystem::path path = argc == fileIndex+1 ? argv[fileIndex] : L"";
     LocalFree(argv);
     Window window;
+    window.testPresets = presets;
 #else
 int playEmbedded(HWND host,HANDLE input,HANDLE output,bool source,bool fullscreen) {
     auto instance=GetModuleHandleW(nullptr);

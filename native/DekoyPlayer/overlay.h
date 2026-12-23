@@ -11,11 +11,13 @@ class Overlay {
     std::vector<Choice> rates, captions, settings, languageList;
     std::wstring message;
     ULONGLONG messageUntil=0;
+public:
     void feedback(std::wstring text) {
         message=std::move(text);
         messageUntil=GetTickCount64()+1800;
         reveal();
     }
+private:
     void adjust(int row,int delta) {
         using P=SubtitlePrefs;
         if (row==P::Reset) {

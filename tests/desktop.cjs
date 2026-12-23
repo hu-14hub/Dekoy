@@ -282,6 +282,12 @@ public class Bounds {
  await p.locator('.episode-playback [role=status]').filter({hasText:/892 · 0:0[5-9]/}).waitFor()
  assert(mpvLoaded(),'Playback should load the private media runtime')
  assert(await p.evaluate(()=>typeof episodeData==='object'))
+ if(process.argv.includes('--anime4k')){
+  // F5 cycles the embedded player without leaving or restarting the episode.
+  for(let i=0;i<5;i++){key(116); await delay(650)}
+  await p.locator('.episode-playback [role=status]').filter({hasText:/892 · 0:1[0-9]/}).waitFor({timeout:5500})
+  console.log('Embedded playback advanced through five Anime4K shortcuts')
+ }
  key(32,'[Bounds]::ShowWindow($window,9); [Bounds]::MoveWindow($window,20,20,790,540,$true)')
  await play.filter({hasText:/^Resume$/}).waitFor()
  resize('[Bounds]::ShowWindow($window,6)')
@@ -302,6 +308,9 @@ public class Bounds {
  await p.waitForFunction(()=>!document.hidden)
  console.log('In-process MPV surface, native pause, resize, fullscreen and return passed')
  await p.evaluate(()=>{modal.close();return showEpisodes(8)})
+ const picker=p.locator('.episode-playback select')
+ await picker.locator('option[value=picker]').waitFor({state:'attached'})
+ await picker.selectOption('picker',{force:true})
  await play.filter({hasText:'Choose local file'}).click()
  await p.waitForFunction(()=>LocalPlayer.busy())
  resize('$picker=[Bounds]::GetLastActivePopup($window); if(!$picker -or $picker -eq $window){throw "Missing owned picker"}; [Bounds]::PostMessage($picker,16,0,0)')
