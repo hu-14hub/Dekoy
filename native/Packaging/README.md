@@ -2,7 +2,7 @@
 
 ## Install
 
-Run DEKOY-0.17.8-windows-x64-setup.exe as your Windows user on Windows 10 or 11 x64. Open **DEKOY Desktop** from Start. Installation uses %LOCALAPPDATA%\Programs\DEKOY Desktop. Close DEKOY before running setup again to repair or update the installed files. The application uses the same desktop profile, library configuration and port 4180 as the development shell.
+Run DEKOY-0.18.7-windows-x64-setup.exe as your Windows user on Windows 10 or 11 x64. Open **DEKOY Desktop** from Start. Installation uses %LOCALAPPDATA%\Programs\DEKOY Desktop. Close DEKOY before running setup again to repair or update the installed files. The application uses the same desktop profile, library configuration and port 4180 as the development shell.
 
 The package includes all nine Anime4K GLSL files with their original MIT notices, the Windows shell, the Direct3D player and libmpv 0.42.0 LGPL, WebView2Loader, the Microsoft [offline Evergreen WebView2 installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution), a private Node.js 26.14.0 runtime and the application assets. It reuses a registered WebView2 runtime when present. Installation and local playback require no separate dependency downloads. Online discovery, remote streams and trailers still require connectivity. No episodes or private source configuration are distributed.
 
@@ -15,7 +15,7 @@ Remove **DEKOY** through Settings → Apps. The uninstaller leaves shared WebVie
 From a Git checkout on Windows x64 with PowerShell, Git, curl.exe and tar.exe, run the following command.
 
 ~~~powershell
-.\native\Packaging\build.ps1 -Version 0.17.8
+.\native\Packaging\build.ps1 -Version 0.18.7
 ~~~
 
 The first build requires internet access. The script verifies pinned downloads, builds a dedicated executable that launches runtime\node.exe by absolute path, and creates the NSIS installer and SHA-256 checksum under dist. Each build packages tracked application files from the working tree. Review local changes first. The build cache is under native\DekoyPlayer\build. Update the pinned runtime versions, URLs and checksums together when refreshing dependencies.
@@ -27,6 +27,12 @@ The current build is unsigned. For public releases, review asset redistribution 
 Version 0.17.8 replaces the registry package `ip` under bittorrent-tracker 11.2.3 with DEKOY's local unsigned IPv4 formatter. This tracker version only calls `toString(uint32)` when parsing UDP announces. The override path resolves relative to the tracker directory. Keep `streaming/.npmrc` with the local package so npm installs ordinary files for NSIS. Review the API and override when changing the tracker version.
 
 Run `npm audit --prefix streaming`, `npm audit --prefix streaming --omit=dev` and `node --test tests/tracker-ipv4.mjs` after restoring dependencies. Upgrade verification checks for leftover vulnerable code.
+
+## Phase 18.7 Smart Stream verification
+
+The build checks the tracked four-provider modules before packaging. VerifyOnly loads discovery, selection and streaming with the installed Node runtime and verifies installed files against the staging manifest.
+
+For an explicitly authorized public P2P playback test, close DEKOY Desktop and set DEKOY_TEST_INSTALL to the installed folder. Run `node tests/desktop.cjs --public-provider=nyaa 154587` with one of tsukihime, animetosho, nyaa or nekobt. This exposes your IP and can upload torrent pieces. Each invocation uses a fresh temporary profile, enables just that provider, checks native playback and forward and backward seeks, then stops playback and checks session cleanup. The optional final argument is the AniList ID and defaults to Frieren, episode 1. The ordinary installer checks do not join public swarms.
 
 ## Verification
 

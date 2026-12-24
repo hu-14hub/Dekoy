@@ -22,7 +22,9 @@ const origin='http://127.0.0.1:4180/'
 const errors=[]
 const mushoku=process.argv.includes('--public-mushoku')
 const flagged=process.argv.includes('--public-flagged')
-const publicTest=flagged||mushoku||process.argv.includes('--public-erased')
+const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
+if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
+const publicTest=provider||flagged||mushoku||process.argv.includes('--public-erased')
 const live=process.argv.includes('--live')
 let app,p
 async function start(){
@@ -91,7 +93,8 @@ async function publicStream(id){
  const before=new Set(sessions())
  const added=()=>sessions().filter(n=>!before.has(n))
  const aniId=id||(mushoku?127720:21234)
- if(flagged){
+ if(provider){await start();await p.click('nav [data-route=browse]');await p.waitForSelector('input[type=search]')}
+ if(flagged||provider){
   await p.evaluate(async id=>{
    const {data}=await new AniClient().request('detail',{id})
    registerAnime(data.Media)
@@ -106,6 +109,15 @@ async function publicStream(id){
  const source=p.locator('.episode-playback select')
  await source.locator('option[value=torrent]').waitFor({state:'attached'})
  await source.selectOption('torrent',{force:true})
+ if(provider){
+  await p.locator('.provider-toggle').press('Enter')
+  await p.locator('.provider-options').waitFor()
+  for(const box of await p.locator('.provider-options input').all()){
+   if(await box.inputValue()!==provider)await box.uncheck()
+  }
+  await p.locator('.provider-options button').last().click()
+  console.log('Testing provider',provider,aniId)
+ }
  const play=p.locator('.episode-playback [data-play]')
  const episode=aniId===19603?0:1
  await p.locator('[data-watch$="-'+episode+'"][aria-pressed=true]').waitFor()
@@ -142,8 +154,10 @@ async function publicStream(id){
   throw Error('Timed out during '+previous)
  }
  try{
-  assert.deepEqual(req.postDataJSON().value,{aniId,episode})
+  assert.deepEqual(req.postDataJSON().value,{aniId,episode,...(provider?{providers:[provider]}:{})})
   const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,flagged?210000:300000)
+  if(provider)assert.deepEqual(first.transfer.providers,[provider])
+  if(provider)assert(observed)
   assert(first.duration>600&&first.transfer.provider&&first.transfer.downloaded<first.transfer.length)
   const modules=execFileSync('powershell.exe',['-NoProfile','-Command',
    '(Get-Process -Id '+app.pid+').Modules.ModuleName'],{windowsHide:true}).toString()
@@ -160,7 +174,7 @@ async function publicStream(id){
  }finally{
   await command('stop')
   await until(s=>s.state==='stopped'||s.state==='idle'||s.state==='error',10000,true)
-  if(!flagged)assert(observed,'Did not observe new torrent sessions')
+  if(!flagged&&!provider)assert(observed,'Did not observe new torrent sessions')
   assert.deepEqual(added(),[])
   console.log('No new torrent sessions remain before desktop shutdown')
  }
@@ -179,6 +193,7 @@ async function test(){
   }
   return
  }
+ if(provider)return publicStream(Number(process.argv[3]||154587))
  if(publicTest)return publicStream()
  if(process.argv.includes('--benchmark'))return benchmark()
  fs.mkdirSync(path.join(library,'21'),{recursive:true})

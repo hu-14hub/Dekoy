@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.17.8',[switch]$Live,[switch]$VerifyOnly)
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.18.7',[switch]$Live,[switch]$VerifyOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $setup="$root/dist/DEKOY-$Version-windows-x64-setup.exe"
@@ -10,6 +10,11 @@ function Confirm-InstalledFiles {
     $entry=Get-ItemProperty $key
     if ($entry.InstallLocation -ne $install -or $entry.DisplayVersion -ne $Version) { throw 'Invalid Apps registration' }
     if (Test-Path "$install/streaming/node_modules/ip/lib/ip.js") { throw 'Obsolete tracker dependency remains' }
+    Push-Location -LiteralPath $install
+    try {
+        & "$install/runtime/node.exe" -e "const m=require('./streaming/multi-provider.cjs');m.createMultiProvider();require('node:assert/strict').deepEqual(Object.keys(m.providerNames),['tsukihime','animetosho','nyaa','nekobt']);Promise.all(['release-selector','torrent-engine','stream-server'].map(n=>import('./streaming/'+n+'.mjs'))).catch(e=>{console.error(e);process.exitCode=1})"
+        if ($LASTEXITCODE) { throw 'Installed Smart Stream runtime check failed' }
+    } finally { Pop-Location }
     $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
     if ($shortcut.TargetPath -ne "$install\DEKOY.exe") { throw 'Invalid shortcut' }
     $stage="$root/native/DekoyPlayer/build/package/app"

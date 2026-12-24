@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.17.8')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.18.7')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $build="$root/native/DekoyPlayer/build"
@@ -36,6 +36,12 @@ if ($LASTEXITCODE) { throw 'Build from a Git checkout' }
 $files=@($files | Where-Object { $_ -cmatch '^(index\.html|OFL\.txt|[\w-]+\.(c?js|css)|anilist/[\w-]+\.js|(art|logos)/[\w.-]+\.(jpg|svg|png|webp|md))$' })
 $files+='Manrope.ttf'
 $files+=@(git -C $root ls-files ':(glob)streaming/*.cjs' ':(glob)streaming/*.mjs' ':(glob)streaming/package*.json')
+# Prevent a successful build that silently omits a new Smart Stream module.
+foreach ($module in 'tsukihime-client.cjs','release-discovery.cjs','animetosho-discovery.cjs',
+    'nyaa-doh.cjs','nyaa-discovery.cjs','nekobt-discovery.cjs','multi-provider.cjs',
+    'release-selector.mjs','release-score.mjs','torrent-engine.mjs','stream-server.mjs') {
+    if ($files -cnotcontains "streaming/$module") { throw "Missing Smart Stream module $module" }
+}
 # The tracker override is a local package. Install a copy instead of a junction.
 $files+='streaming/.npmrc','streaming/tracker-ipv4/package.json','streaming/tracker-ipv4/index.cjs'
 foreach ($file in $files) {

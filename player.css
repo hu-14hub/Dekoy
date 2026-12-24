@@ -70,9 +70,9 @@
 .provider-options label,.provider-options>div{
  display:flex;align-items:center;justify-content:space-between;gap:10px
 }
-.provider-options label{min-height:44px;padding:0 10px;border-radius:12px;cursor:pointer;font-weight:650}
+.provider-options label{margin:0;min-height:44px;padding:0 10px;border-radius:12px;cursor:pointer;font-weight:650}
 .provider-options label:is(:hover,:focus-within){background:#ffffff17}
-.provider-options input{width:19px;height:19px;accent-color:white;cursor:pointer}
+.provider-options input{flex:none;padding:0;width:19px;height:19px;accent-color:white;cursor:pointer}
 .provider-options>div{border-top:1px solid #ffffff26;margin-top:10px;padding-top:15px}
 .provider-options :disabled{cursor:default}
 .episode-playback .provider-options button:last-child{background:white;color:#10131c}
