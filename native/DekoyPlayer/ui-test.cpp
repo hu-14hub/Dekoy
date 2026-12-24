@@ -344,6 +344,49 @@ int wmain(int argc,wchar_t** argv) {
         if (sync.audioMatched!=(mode<3) || std::abs(sync.correction-(mode==0?1.6:mode==1?-1.2:0))>.1)
             return 24+mode;
     }
+    // Both drift directions, outliers, stable timing, ambiguous cadence,
+    // scene jumps and interrupted data. Poll in media time as Desktop does.
+    for (int mode=0;mode<8;++mode) {
+        ui::SubtitleSync sync;
+        double t=3;
+        for (int i=0;i<32;++i) {
+            double slope=mode==0?-.025:mode==1?.035:mode==2?0:mode==3?.025:
+                         mode==4?0:mode==5?.08:mode==6?.025:.012;
+            double d=.4+slope*t+(mode==4 && i>14?1:0)+(mode==7 && i%8==1?.9:0);
+            if (mode==6 && i%7==0) t+=30;
+            if (mode==1)
+                sync.sampleSpeech(t,{t-d,t-d+1},{t,t+1},1,i+1);
+            else
+                sync.sample(t,{t-d,t-d+1},{t,t+1});
+            double gap=mode==3?2.5:1.8+.17*((i*i+3*i)%13);
+            for (double u=t+.5;u<t+gap;u+=.5) {
+                if (mode==1) sync.sampleSpeech(u,{-1,-1},{-1,-1},1,i+1);
+                else sync.sample(u,{-1,-1},{-1,-1});
+            }
+            t+=gap;
+        }
+        double expected=mode==0?-.025:mode==1?.035:mode==7?.012:0;
+        if (std::abs(sync.rate-expected)>.0001) {
+            std::fprintf(stderr,"drift %d: %.5f\n",mode,sync.rate);
+            return 32+mode;
+        }
+        if (expected) {
+            sync.advance(10);
+            if (std::abs(sync.correction-.4-expected*10)>.04) return 40;
+        }
+    }
+    // A 0.1% clock mismatch only becomes distinguishable over minutes.
+    {
+        ui::SubtitleSync sync;
+        double t=1;
+        for (int i=0;i<210;++i) {
+            sync.sample(t,{t*1.001,t*1.001+1},{t,t+1});
+            double next=t+1.8+.17*((i*i+3*i)%13);
+            for (double u=t+.5;u<next;u+=.5) sync.sample(u,{-1,-1},{-1,-1});
+            t=next;
+        }
+        if (std::abs(sync.rate+.001)>.0001 || std::abs(sync.correction+.001*t)>.05) return 41;
+    }
     ui::SubtitlePrefs initial;
     initial.ini=folder/L"test-subtitles.ini";
     initial.value[ui::SubtitlePrefs::LanguageRow]=0;

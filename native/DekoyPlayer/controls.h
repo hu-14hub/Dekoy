@@ -77,13 +77,13 @@ class Mailbox {
         syncReference.clear();
     }
     void monitor(mpv_handle* mpv,double time,const audio::Detection& vad,unsigned epoch) {
-        if (sync.done || manualTiming || syncTarget.empty() || tracksDirty || property(mpv,"sid")!=syncTarget) return;
+        if (manualTiming || syncTarget.empty() || tracksDirty || property(mpv,"sid")!=syncTarget) return;
         if (!syncReference.empty() && !monitoring) {
             auto secondary=property(mpv,"secondary-sid");
             if ((secondary!="no" && secondary!="auto" && secondary!="unavailable") ||
                 mpv_set_property_string(mpv,"secondary-sub-visibility","no")<0 ||
                 mpv_set_property_string(mpv,"secondary-sid",syncReference.c_str())<0) {
-                sync.done=true;
+                syncTarget.clear();
                 return;
             }
             monitoring=true;
@@ -93,15 +93,20 @@ class Mailbox {
             return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v)>=0?v:-1.;
         };
         SubtitleSync::Cue cue{read("sub-start"),read("sub-end")};
-        if (monitoring)
+        const double previous=sync.correction;
+        if (monitoring) {
+            if (epoch!=sync.epoch) {
+                sync.epoch=epoch;
+                sync.arabic.clear();
+                sync.reference.clear();
+                sync.history.clear();
+            }
             sync.sample(time,cue,{read("secondary-sub-start"),read("secondary-sub-end")});
-        else
+        } else
             sync.sampleSpeech(time,cue,{vad.start,vad.end},epoch,vad.windows);
-        if (sync.done) {
-            endMonitor(mpv);
-            if (sync.correction && mpv_set_property(mpv,"sub-delay",MPV_FORMAT_DOUBLE,&sync.correction)<0)
-                sync.correction=0;
-        }
+        if (sync.correction!=previous &&
+            mpv_set_property(mpv,"sub-delay",MPV_FORMAT_DOUBLE,&sync.correction)<0)
+            sync.correction=previous;
     }
     void notice(const wchar_t* text) {
         client.error=text;
@@ -253,7 +258,7 @@ public:
             if (a.key=="sub-delay") {
                 manualTiming=true;
                 endMonitor(mpv);
-                sync.correction=0;
+                sync={};
             }
             if (a.key=="sid" || a.key=="language" || a.key=="sub-add") resetMonitor(mpv);
             if (a.key=="language") {

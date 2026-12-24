@@ -2,9 +2,10 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <set>
 
 namespace ui {
-// Compare cue boundaries, never dialogue text. One decision per playback track.
+// Compare cue boundaries, never dialogue text.
 struct SubtitleSync {
     struct Cue { double start,end; };
     std::vector<Cue> arabic,reference;
@@ -22,13 +23,134 @@ struct SubtitleSync {
     unsigned epoch=0,windows=0;
     bool audioMatched=false;
 
+    // MPV reports source cue timestamps even after sub-delay is applied.
+    // Fit delay against media time, so a seek can evaluate the same clock.
+    double rate=0,anchor=0,delay=0,from=0,to=0;
+    struct Pair { double t,d; };
+    std::vector<Pair> history;
+    double projected(double time) const { return delay+rate*(time-anchor); }
+    double predicted(double time) const {
+        // Limit extrapolation through silent stretches and distant seeks.
+        double margin=std::max(180.,4*(to-from));
+        return projected(std::clamp(time,from-margin,to+margin));
+    }
+    void advance(double time) {
+        if (!rate) return;
+        double value=predicted(time);
+        if (std::abs(value-correction)>=.035) correction=std::round(value*100)/100;
+    }
+
+    void drift(double time,const std::vector<Cue>& target,bool audio) {
+        if (arabic.size()<11 || target.size()<11) return;
+        const double span=target.back().start-target.front().start;
+        if (span<26) return;
+        const double tolerance=audio ? .26:.13;
+        struct Fit {
+            double offset;
+            int score;
+        };
+        const double mid=target.front().start+span/2;
+        // Generate possible clock rates from distant pairs. Only compare
+        // plausible local offsets, and retain at most one vote per cue.
+        std::vector<Pair> candidates;
+        for (auto b:target) for (auto a:arabic) {
+            double d=b.start-a.start;
+            if (std::abs(d-(rate?projected(b.start):correction))>12 ||
+                std::abs(b.end-a.end-d)>(audio?1.2:.45)) continue;
+            candidates.push_back({b.start,d});
+        }
+        if (candidates.size()>600) return; // Too dense to match reliably.
+        std::vector<Fit> fits;
+        std::vector<Pair> best;
+        std::set<std::pair<int,int>> tested;
+        int top=0;
+        for (auto x:candidates) for (auto y:candidates) {
+            if (y.t-x.t<span*.6) continue;
+            double slope=(y.d-x.d)/(y.t-x.t);
+            if (std::abs(slope)>.055) continue;
+            double offset=x.d+slope*(mid-x.t);
+            if (!tested.emplace(int(std::round(offset*25)),int(std::round(slope*span*20))).second) continue;
+            std::vector<Pair> pairs;
+            size_t j=0;
+            int score=0;
+            for (auto b:target) {
+                double d=offset+slope*(b.start-mid);
+                while (j<arabic.size() && arabic[j].start<b.start-d-tolerance) ++j;
+                if (j==arabic.size()) break;
+                auto a=arabic[j];
+                if (std::abs(b.start-a.start-d)>tolerance) continue;
+                ++j;
+                pairs.push_back({b.start,b.start-a.start});
+                score+=2+(std::abs(b.end-a.end-d)<(audio ? .8:.3));
+            }
+            fits.push_back({offset,score});
+            if (score>top) { top=score; best=std::move(pairs); }
+        }
+        if (best.size()<11 || best.size()*2<std::min(arabic.size(),target.size()) ||
+            top*2<int(best.size()*5)) return;
+        double width=best.back().t-best.front().t;
+        if (width<26) return;
+        // Median pair slope resists individual mistimed lines. Require a
+        // consistent trend in both halves, not just a jump between scenes.
+        auto median=[](std::vector<double>& values){
+            std::sort(values.begin(),values.end());
+            return values[values.size()/2];
+        };
+        std::vector<double> slopes,offsets;
+        for (auto x:best) for (auto y:best)
+            if (y.t-x.t>=width*.25) slopes.push_back((y.d-x.d)/(y.t-x.t));
+        double slope=median(slopes);
+        if (std::abs(slope)>.05) return;
+        for (auto p:best) offsets.push_back(p.d-slope*(p.t-mid));
+        double offset=median(offsets);
+        if (std::abs(offset-(rate?projected(mid):0))>10) return;
+        for (auto f:fits)
+            if (f.score>=top*.8 && std::abs(f.offset-offset)>.55) return;
+        int thirds[3]{};
+        double error=0;
+        for (auto p:best) {
+            ++thirds[std::min(2,int(3*(p.t-best.front().t)/width))];
+            error+=std::abs(p.d-offset-slope*(p.t-mid));
+        }
+        if (*std::min_element(thirds,thirds+3)<2 || error/best.size()>(audio ? .12:.065)) return;
+        if (std::abs(slope)*width<(audio ? .60:.32)) {
+            // Small clock differences can take minutes to exceed cue jitter.
+            // Keep sparse, validated window centers, never the dialogue itself.
+            if (history.empty() || mid>=history.back().t+30) {
+                if (history.size()==32) history.erase(history.begin());
+                history.push_back({mid,offset});
+            }
+            if (history.size()<6) return;
+            width=history.back().t-history.front().t;
+            slopes.clear();
+            offsets.clear();
+            for (auto x:history) for (auto y:history)
+                if (y.t-x.t>=width*.4) slopes.push_back((y.d-x.d)/(y.t-x.t));
+            slope=median(slopes);
+            if (std::abs(slope)>.05 || std::abs(slope)*width<(audio ? .60:.32)) return;
+            for (auto p:history) offsets.push_back(p.d-slope*(p.t-mid));
+            offset=median(offsets);
+            for (double value:offsets)
+                if (std::abs(value-offset)>(audio ? .18:.09)) return;
+        } else history.clear();
+        rate=slope;
+        anchor=mid;
+        delay=offset;
+        from=best.front().t;
+        to=best.back().t;
+        done=true;
+        audioMatched=audio;
+        advance(time);
+    }
+
     // Silero splits and joins lines differently from subtitles. Match ordered
     // onsets one-to-one and use ends as additional evidence, not exact limits.
     void sampleSpeech(double time,Cue cue,Cue interval,unsigned generation,unsigned count) {
-        if (done) return;
+        advance(time);
         if (generation!=epoch || count<windows || time<last-.3 || time>last+1) {
             arabic.clear();
             speech.clear();
+            history.clear();
         }
         epoch=generation;
         windows=count;
@@ -38,6 +160,8 @@ struct SubtitleSync {
         changed=append(speech,interval) || changed;
         if (!changed || arabic.size()<7 || speech.size()<7) return;
 
+        drift(time,speech,true);
+        if (done) return;
         // Search wider than the accepted range to reject periodic dialogue
         // and out-of-range shifts. Limit the work to the last 40 cues.
         double scores[601]{},best=0,shift=0;
@@ -80,12 +204,14 @@ struct SubtitleSync {
         if (std::abs(shift)>=.5) correction=std::round(shift*100)/100;
     }
     void sample(double time,Cue a,Cue b) {
-        if (done) return;
-        if (time<last-.3 || time>last+1) { arabic.clear(); reference.clear(); }
+        advance(time);
+        if (time<last-.3 || time>last+1) { arabic.clear(); reference.clear(); history.clear(); }
         last=time;
         bool changed=append(arabic,a);
         changed=append(reference,b) || changed;
         if (!changed || arabic.size()<7 || reference.size()<7) return;
+        drift(time,reference,false);
+        if (done) return;
         // A candidate shift needs distinct, ordered pairs with matching durations.
         // Reject periodic dialogue where another shift explains almost as many cues.
         std::vector<std::pair<double,int>> scores;

@@ -25,9 +25,11 @@ const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
 if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
 const publicAudioSync=process.argv.includes('--public-audio-sync')
-const publicSync=publicAudioSync||process.argv.includes('--public-sync')
+const publicDrift=process.argv.includes('--public-drift')
+const publicSync=publicDrift||publicAudioSync||process.argv.includes('--public-sync')
 const vadTest=process.argv.includes('--vad')
-const audioSyncTest=process.argv.includes('--audio-sync')
+const driftTest=process.argv.includes('--drift')
+const audioSyncTest=driftTest||process.argv.includes('--audio-sync')
 const monoTest=audioSyncTest||vadTest||process.argv.includes('--mono')
 const external=publicSync||process.argv.includes('--public-external')
 const arabicStream=external||process.argv.includes('--public-arabic')
@@ -101,6 +103,7 @@ async function publicStream(id){
  const added=()=>sessions().filter(n=>!before.has(n))
  const aniId=id||(mushoku?127720:21234)
  if(publicAudioSync)environment.DEKOY_AUDIO_SYNC_ONLY='1'
+ if(publicDrift)environment.DEKOY_DRIFT_TEST='1'
  if(publicSync)environment.DEKOY_SYNC_TEST='1'
  if(external)environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'external-release.cjs'))
  if(arabicStream)environment.LOCALAPPDATA=profile
@@ -178,17 +181,32 @@ async function publicStream(id){
    console.log('External Arabic track',loaded.subtitleId)
    if(publicSync){
     await command('seek',127)
-    const synced=await until(s=>s.autoSyncSeconds!==0||s.position>(publicAudioSync?245:181),publicAudioSync?130000:62000)
-    if(publicAudioSync){
-     console.log('Audio sync',synced.position,synced.syncCues,synced.speechCues,synced.autoSyncSeconds,synced.vad)
-     assert.equal(synced.syncCues[1],0)
-     assert(synced.audioMatched)
+    if(publicDrift){
+     const fit=await until(s=>s.driftRate||s.position>245,135000)
+     console.log('Live drift',fit.position,fit.syncCues,fit.driftRate,fit.autoSyncSeconds)
+     assert(Math.abs(fit.driftRate+.025)<.004)
+     const later=await until(s=>s.position>fit.position+10,20000)
+     console.log('Later drift',later.position,later.driftRate,later.autoSyncSeconds)
+     assert(Math.abs(later.autoSyncSeconds+.025*later.position)<.25)
+     assert(later.autoSyncSeconds<fit.autoSyncSeconds-.12)
+    }else{
+     const synced=await until(s=>s.autoSyncSeconds!==0||s.position>(publicAudioSync?245:181),publicAudioSync?130000:62000)
+     if(publicAudioSync){
+      console.log('Audio sync',synced.position,synced.syncCues,synced.speechCues,synced.autoSyncSeconds,synced.vad)
+      assert.equal(synced.syncCues[1],0)
+      assert(synced.audioMatched)
+     }
+     console.log('Live correction',synced.autoSyncSeconds,'at',synced.position,synced.syncCues)
+     assert(Math.abs(synced.autoSyncSeconds+2)<.35)
     }
-    console.log('Live correction',synced.autoSyncSeconds,'at',synced.position,synced.syncCues)
-    assert(Math.abs(synced.autoSyncSeconds+2)<.35)
    }
    await command('seek',21)
-   assert((await until(s=>s.arabicCue&&s.position>=21,18000)).externalArabic)
+   const back=await until(s=>s.arabicCue&&s.position>=21,18000)
+   assert(back.externalArabic)
+   if(publicDrift){
+    console.log('Backward drift',back.position,back.autoSyncSeconds)
+    assert(Math.abs(back.autoSyncSeconds+.025*back.position)<.3)
+   }
   }else if(arabicStream){
    console.log('Arabic evidence',first.transfer.arabic,'MPV subtitle ID',first.subtitleId)
    assert.equal(first.transfer.arabic,'embedded')
@@ -297,7 +315,7 @@ async function arabicPlayback(){
  }
  async function waitFor(predicate){
   let state
-  for(let i=0;i<(audioSyncTest?340:syncTest?250:online?200:100);i++){
+  for(let i=0;i<(driftTest?500:audioSyncTest?340:syncTest?250:online?200:100);i++){
    state=await command('state')
    if(predicate(state))return state
    if(state.state==='error')break
@@ -309,34 +327,42 @@ async function arabicPlayback(){
   // Only one subtitle track. Space real speech excerpts irregularly with
   // silence so the test has known boundaries independent of the detector.
   const times=[2,3.8,6.5,8.6,12.2,14.1,17.3,19.7,23,25.3,28.8]
+  if(driftTest)times.push(31,34.6,36.5,39.8,42.3)
+  const duration=driftTest?45:32
   const wav=fs.readFileSync(path.join(build,'speech-test.wav'))
-  const pcm=Buffer.alloc(32*32000)
+  const pcm=Buffer.alloc(duration*32000)
   for(const t of times)wav.copy(pcm,Math.round(t*32000),44,44+38400)
   const sample=path.join(profile,'speech.pcm')
   fs.writeFileSync(sample,pcm)
   const stamp=t=>new Date(Math.round(t*1000)).toISOString().slice(11,23).replace('.',',')
-  for(const [i,offset] of [1.6,-1.2,0].entries()){
+  for(const [i,offset] of (driftTest?[.4]:[1.6,-1.2,0]).entries()){
    const episode=892+i
    const file=path.join(profile,'dialogue.srt')
-   fs.writeFileSync(file,times.map((t,n)=>[n+1,stamp(t+offset)+' --> '+stamp(t+offset+1.2),
+   const timing=t=>stamp(t*(driftTest ? .965 : 1)+offset)
+   fs.writeFileSync(file,times.map((t,n)=>[n+1,timing(t)+' --> '+timing(t+1.2),
     '\u0645\u0631\u062d\u0628\u0627 '+n].join('\n')).join('\n\n'))
-   execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24:duration=32',
+   execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24:duration='+duration,
     '-f','s16le','-ar','16000','-ac','1','-i',sample,'-i',file,'-map','0:v','-map','1:a','-map','2:s',
     '-metadata:s:s:0','language=ara','-c:s','srt','-c:v','libx264','-preset','ultrafast','-c:a','alac',
     path.join(folder,episode+'.mkv')],{windowsHide:true,timeout:15000})
    const key={aniId:21,episode}
    const {sources}=await command('sources',key)
    await command('play',{...key,source:sources[0].id})
-   const state=await waitFor(s=>s.audioMatched||s.position>=30)
+   const state=await waitFor(s=>driftTest?s.position>=40:s.audioMatched||s.position>=30)
    console.log('Arabic only',offset,state.position,state.syncCues,state.speechCues,state.autoSyncSeconds)
    assert.equal(state.subtitleId,1)
    assert.equal(state.syncCues[1],0)
    assert(state.audioMatched)
-   assert(Math.abs(state.autoSyncSeconds+offset)<.3)
+   if(driftTest){
+    console.log('Speech drift',state.driftRate,state.autoSyncSeconds)
+    assert(Math.abs(state.driftRate-.035)<.005)
+    assert(Math.abs(state.autoSyncSeconds+offset-.035*state.position)<.3)
+   }else assert(Math.abs(state.autoSyncSeconds+offset)<.3)
    if(!offset)assert.equal(state.autoSyncSeconds,0)
    await command('seek',6.5)
    const after=await waitFor(s=>s.position>=6.95&&s.position<7.55)
-   assert.equal(after.autoSyncSeconds,state.autoSyncSeconds)
+   if(driftTest)assert(Math.abs(after.autoSyncSeconds+offset-.035*after.position)<.3)
+   else assert.equal(after.autoSyncSeconds,state.autoSyncSeconds)
    assert(after.arabicCue)
    await command('stop')
    await waitFor(s=>s.state==='stopped')

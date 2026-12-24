@@ -17,7 +17,8 @@ if(process.env.DEKOY_SYNC_TEST==='1'){
  const session=api.subtitleSession
  api.subtitleSession=(value,release,send)=>session(value,release,send,async(...args)=>{
   const text=await discover(...args)
+  const drift=process.env.DEKOY_DRIFT_TEST==='1'
   return text?.replace(/(\d\d):(\d\d):(\d\d),(\d{3})/g,(_,h,m,s,ms)=>
-   new Date((+h*3600 + +m*60 + +s+2)*1000 + +ms).toISOString().slice(11,23).replace('.',','))
+   new Date(Math.round(((+h*3600 + +m*60 + +s)*1000 + +ms)*(drift?1.025:1)+(drift?0:2000))).toISOString().slice(11,23).replace('.',','))
  })
 }
