@@ -318,6 +318,32 @@ int wmain(int argc,wchar_t** argv) {
         }
         if (sync.correction!=(mode==4?-1.25:0)) { std::fprintf(stderr,"sync %d: %.2f\n",mode,sync.correction); return 14; }
     }
+    // Simulate 100 ms polling. Completed intervals arrive after the quiet
+    // period. Reject periodic, interrupted, silent and incompatible evidence.
+    for (int mode=0;mode<8;++mode) {
+        ui::SubtitleSync sync;
+        const double delta=mode==0?1.6:mode==1?-1.2:mode==2?.15:mode==3?12:2;
+        std::vector<ui::SubtitleSync::Cue> lines;
+        double t=3;
+        for (int i=0;i<15;++i) {
+            lines.push_back({t,t+1});
+            t+=mode==4?2.5:2.1+.13*((i*i+3*i)%13);
+        }
+        for (int k=0;k<600;++k) {
+            double now=k*.1;
+            ui::SubtitleSync::Cue cue{-1,-1},segment{-1,-1};
+            for (size_t i=0;i<lines.size();++i) {
+                auto line=lines[i];
+                if (line.start<=now && now<line.end) cue=line;
+                double start=line.start+delta+(int(i%3)-1)*.08;
+                double end=start+(mode==6?3:1.1);
+                if (end+.26<=now) segment={start,end};
+            }
+            sync.sampleSpeech(now,cue,segment,mode==5?k/100:0,mode==7?0:k);
+        }
+        if (sync.audioMatched!=(mode<3) || std::abs(sync.correction-(mode==0?1.6:mode==1?-1.2:0))>.1)
+            return 24+mode;
+    }
     ui::SubtitlePrefs initial;
     initial.ini=folder/L"test-subtitles.ini";
     initial.value[ui::SubtitlePrefs::LanguageRow]=0;

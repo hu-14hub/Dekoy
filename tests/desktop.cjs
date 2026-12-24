@@ -24,9 +24,11 @@ const mushoku=process.argv.includes('--public-mushoku')
 const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
 if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
-const publicSync=process.argv.includes('--public-sync')
+const publicAudioSync=process.argv.includes('--public-audio-sync')
+const publicSync=publicAudioSync||process.argv.includes('--public-sync')
 const vadTest=process.argv.includes('--vad')
-const monoTest=vadTest||process.argv.includes('--mono')
+const audioSyncTest=process.argv.includes('--audio-sync')
+const monoTest=audioSyncTest||vadTest||process.argv.includes('--mono')
 const external=publicSync||process.argv.includes('--public-external')
 const arabicStream=external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
@@ -98,6 +100,7 @@ async function publicStream(id){
  const before=new Set(sessions())
  const added=()=>sessions().filter(n=>!before.has(n))
  const aniId=id||(mushoku?127720:21234)
+ if(publicAudioSync)environment.DEKOY_AUDIO_SYNC_ONLY='1'
  if(publicSync)environment.DEKOY_SYNC_TEST='1'
  if(external)environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'external-release.cjs'))
  if(arabicStream)environment.LOCALAPPDATA=profile
@@ -175,7 +178,12 @@ async function publicStream(id){
    console.log('External Arabic track',loaded.subtitleId)
    if(publicSync){
     await command('seek',127)
-    const synced=await until(s=>s.autoSyncSeconds!==0||s.position>181,62000)
+    const synced=await until(s=>s.autoSyncSeconds!==0||s.position>(publicAudioSync?245:181),publicAudioSync?130000:62000)
+    if(publicAudioSync){
+     console.log('Audio sync',synced.position,synced.syncCues,synced.speechCues,synced.autoSyncSeconds,synced.vad)
+     assert.equal(synced.syncCues[1],0)
+     assert(synced.audioMatched)
+    }
     console.log('Live correction',synced.autoSyncSeconds,'at',synced.position,synced.syncCues)
     assert(Math.abs(synced.autoSyncSeconds+2)<.35)
    }
@@ -289,13 +297,51 @@ async function arabicPlayback(){
  }
  async function waitFor(predicate){
   let state
-  for(let i=0;i<(syncTest?250:online?200:100);i++){
+  for(let i=0;i<(audioSyncTest?340:syncTest?250:online?200:100);i++){
    state=await command('state')
    if(predicate(state))return state
    if(state.state==='error')break
    await delay(100)
   }
   throw Error(JSON.stringify(state))
+ }
+ if(audioSyncTest){
+  // Only one subtitle track. Space real speech excerpts irregularly with
+  // silence so the test has known boundaries independent of the detector.
+  const times=[2,3.8,6.5,8.6,12.2,14.1,17.3,19.7,23,25.3,28.8]
+  const wav=fs.readFileSync(path.join(build,'speech-test.wav'))
+  const pcm=Buffer.alloc(32*32000)
+  for(const t of times)wav.copy(pcm,Math.round(t*32000),44,44+38400)
+  const sample=path.join(profile,'speech.pcm')
+  fs.writeFileSync(sample,pcm)
+  const stamp=t=>new Date(Math.round(t*1000)).toISOString().slice(11,23).replace('.',',')
+  for(const [i,offset] of [1.6,-1.2,0].entries()){
+   const episode=892+i
+   const file=path.join(profile,'dialogue.srt')
+   fs.writeFileSync(file,times.map((t,n)=>[n+1,stamp(t+offset)+' --> '+stamp(t+offset+1.2),
+    '\u0645\u0631\u062d\u0628\u0627 '+n].join('\n')).join('\n\n'))
+   execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24:duration=32',
+    '-f','s16le','-ar','16000','-ac','1','-i',sample,'-i',file,'-map','0:v','-map','1:a','-map','2:s',
+    '-metadata:s:s:0','language=ara','-c:s','srt','-c:v','libx264','-preset','ultrafast','-c:a','alac',
+    path.join(folder,episode+'.mkv')],{windowsHide:true,timeout:15000})
+   const key={aniId:21,episode}
+   const {sources}=await command('sources',key)
+   await command('play',{...key,source:sources[0].id})
+   const state=await waitFor(s=>s.audioMatched||s.position>=30)
+   console.log('Arabic only',offset,state.position,state.syncCues,state.speechCues,state.autoSyncSeconds)
+   assert.equal(state.subtitleId,1)
+   assert.equal(state.syncCues[1],0)
+   assert(state.audioMatched)
+   assert(Math.abs(state.autoSyncSeconds+offset)<.3)
+   if(!offset)assert.equal(state.autoSyncSeconds,0)
+   await command('seek',6.5)
+   const after=await waitFor(s=>s.position>=6.95&&s.position<7.55)
+   assert.equal(after.autoSyncSeconds,state.autoSyncSeconds)
+   assert(after.arabicCue)
+   await command('stop')
+   await waitFor(s=>s.state==='stopped')
+  }
+  return
  }
  if(vadTest){
   // Pinned Silero test.wav has a 44-byte WAV header and 16 kHz mono PCM.

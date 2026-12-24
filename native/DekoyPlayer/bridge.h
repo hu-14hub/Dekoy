@@ -210,12 +210,12 @@ struct Bridge {
                     "\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,"
                     "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"
                     "\"vad\":{\"ready\":%s,\"windows\":%u,\"speaking\":%s,\"onset\":%.3f,\"segments\":%u,\"start\":%.3f,\"end\":%.3f,\"peak\":%.3f},"
-                    "\"syncCues\":[%zu,%zu],\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
+                    "\"syncCues\":[%zu,%zu],\"audioMatched\":%s,\"speechCues\":%zu,\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,
                     needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",
                     mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),
                     vad.ready?"true":"false",vad.windows,vad.speaking?"true":"false",vad.onset,vad.segments,vad.start,vad.end,vad.peak,
-                    sync.arabic.size(),sync.reference.size(),sync.correction,static_cast<long long>(subtitle),volume,
+                    sync.arabic.size(),sync.reference.size(),sync.audioMatched?"true":"false",sync.speech.size(),sync.correction,static_cast<long long>(subtitle),volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
     }
 };

@@ -326,10 +326,8 @@ struct Client {
                         position = t;
                         enhancement.adapt(mpv,t);
                         if (!test) {
-                            const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer);
-                            int64_t aid=0;
-                            mpv_get_property(mpv,"aid",MPV_FORMAT_INT64,&aid);
-                            mono.update(t,current.speed,aid,!current.paused&&!current.buffering,event->event_id==MPV_EVENT_SEEK);
+                            const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer,
+                                mono,speech,event->event_id==MPV_EVENT_SEEK);
                             if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState(),mono,speech.snapshot(mono.epoch()));
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }

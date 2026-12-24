@@ -76,10 +76,9 @@ class Mailbox {
         syncTarget.clear();
         syncReference.clear();
     }
-    void monitor(mpv_handle* mpv,double time) {
-        if (sync.done || manualTiming || syncReference.empty() || syncTarget.empty() || tracksDirty) return;
-        if (!monitoring) {
-            if (property(mpv,"sid")!=syncTarget) return;
+    void monitor(mpv_handle* mpv,double time,const audio::Detection& vad,unsigned epoch) {
+        if (sync.done || manualTiming || syncTarget.empty() || tracksDirty || property(mpv,"sid")!=syncTarget) return;
+        if (!syncReference.empty() && !monitoring) {
             auto secondary=property(mpv,"secondary-sid");
             if ((secondary!="no" && secondary!="auto" && secondary!="unavailable") ||
                 mpv_set_property_string(mpv,"secondary-sub-visibility","no")<0 ||
@@ -93,8 +92,11 @@ class Mailbox {
             double v{};
             return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v)>=0?v:-1.;
         };
-        sync.sample(time,{read("sub-start"),read("sub-end")},
-                         {read("secondary-sub-start"),read("secondary-sub-end")});
+        SubtitleSync::Cue cue{read("sub-start"),read("sub-end")};
+        if (monitoring)
+            sync.sample(time,cue,{read("secondary-sub-start"),read("secondary-sub-end")});
+        else
+            sync.sampleSpeech(time,cue,{vad.start,vad.end},epoch,vad.windows);
         if (sync.done) {
             endMonitor(mpv);
             if (sync.correction && mpv_set_property(mpv,"sub-delay",MPV_FORMAT_DOUBLE,&sync.correction)<0)
@@ -172,6 +174,8 @@ class Mailbox {
             if (kind == "sub" && selected) client.subs.front().selected = false;
             (kind == "audio" ? client.audio : client.subs).push_back({title,id,selected});
         }
+        if (reference==match || GetEnvironmentVariableW(L"DEKOY_AUDIO_SYNC_ONLY",nullptr,0))
+            reference.clear();
         if (best>=5 && !manualTiming) {
             if (syncTarget!=match || syncReference!=reference) resetMonitor(mpv);
             syncTarget=match;
@@ -292,7 +296,8 @@ public:
         return !work.empty();
     }
 
-    const Snapshot& publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next,const Bridge::Transfer& transfer) {
+    const Snapshot& publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next,const Bridge::Transfer& transfer,
+                            audio::Mono& mono,audio::Speech& speech,bool seek) {
         auto number = [&](const char* key, double fallback) {
             double v{};
             return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v) >= 0 && std::isfinite(v) ? v : fallback;
@@ -340,7 +345,10 @@ public:
         client.speed = number("speed",1);
         client.prompt=cues.at(time,client.duration,client.speed,next);
         if (tracksDirty) tracks(mpv);
-        monitor(mpv,time);
+        int64_t aid=0;
+        mpv_get_property(mpv,"aid",MPV_FORMAT_INT64,&aid);
+        mono.update(time,client.speed,aid,!client.paused&&!client.buffering,seek);
+        monitor(mpv,time,speech.snapshot(mono.epoch()),mono.epoch());
         client.autoDelay=sync.correction;
         if (GetTickCount64() >= errorUntil) client.error.clear();
         std::lock_guard guard(lock);

@@ -256,6 +256,14 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Audio-based Arabic subtitle synchronization (Phase 20.3)
+
+When Desktop automatically selects Arabic dialogue and finds no eligible secondary subtitle track, it compares Arabic cue times with completed Silero speech intervals. It uses only timestamps from the current playback session. With an eligible reference track, the existing subtitle-to-subtitle method still takes priority.
+
+The player keeps up to 40 recent entries per sequence and looks for a consistent offset across at least seven distinct onsets spanning 15 seconds or more. At least half the matched ends must agree within 0.8 seconds. Repetitive timing, silence or weak evidence can leave Sync unchanged. A confident median shift from 0.5 to 10 seconds is applied once through MPV. The Sync control shows **Auto** for an applied correction. Manual timing takes precedence. Seeking preserves a completed correction and clears unfinished analysis. Muted audio, songs, long gaps and differences between edits can prevent matching. This method cannot correct changing drift.
+
+After preparing the Phase 20.2 test dependencies and rebuilding Desktop, run **node tests/desktop.cjs --audio-sync** for early, late and aligned Arabic-only files. Run **node tests/desktop.cjs --sync** for reference-track regression checks. The optional **node tests/desktop.cjs --public-audio-sync** test sets DEKOY_AUDIO_SYNC_ONLY=1 in a temporary profile to exclude reference tracks and shifts downloaded Arabic subtitles two seconds late. Public P2P exposes your IP and may upload pieces. The player state reports audioMatched, speechCues and autoSyncSeconds alongside the existing syncCues counts.
+
 ### Speech detection (Phase 20.2)
 
 Desktop and standalone player builds stage [Silero VAD v6.3](https://github.com/snakers4/silero-vad/tree/v6.3) and [ONNX Runtime CPU 1.32.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0) with their notices under vad next to the executable. A background worker processes rendered audio locally in 32 ms windows. It requires five consecutive speech windows to confirm a start and eight quiet windows to confirm an end. The timestamps exclude the confirmation delay.
@@ -276,7 +284,7 @@ After building Desktop and generating the existing Playback sample.mp4 fixture, 
 
 For automatically selected Arabic dialogue (embedded or downloaded), Desktop compares cue start and end times against a hidden embedded dialogue track in another recognized language. English is preferred. Timing stays local. The player needs at least seven consistent pairs spanning ten seconds of dialogue. It waits for a clear match, so a quiet opening can delay correction. A seek clears incomplete samples.
 
-One constant correction of 0.35 to 10 seconds in either direction can be applied per track. Subtitle settings show **Auto** next to the resulting Sync value. Manual Sync adjustments and reset take precedence for the session. Switching tracks clears an automatic offset. Seeking preserves an established correction. Without a reliable reference, use manual Sync. This does not repair progressive drift, missing scenes or different edits.
+One constant correction of 0.35 to 10 seconds in either direction can be applied per track. Subtitle settings show **Auto** next to the resulting Sync value. Manual Sync adjustments and reset take precedence for the session. Switching tracks clears an automatic offset. Seeking preserves an established correction. If neither method finds a reliable match, use manual Sync. This does not repair progressive drift, missing scenes or different edits.
 
 Run **node tests/desktop.cjs --sync** with the rebuilt Desktop for generated early, late and aligned tracks. **node tests/desktop.cjs --public-sync** is a separate opt-in Frieren test using a SubsPlease release and a temporary two-second delay in the downloaded Arabic SRT. It exposes your IP and may upload pieces. Use only with content you are authorized to share.
 

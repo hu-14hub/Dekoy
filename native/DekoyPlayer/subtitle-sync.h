@@ -18,6 +18,67 @@ struct SubtitleSync {
         cues.push_back(c);
         return true;
     }
+    std::vector<Cue> speech;
+    unsigned epoch=0,windows=0;
+    bool audioMatched=false;
+
+    // Silero splits and joins lines differently from subtitles. Match ordered
+    // onsets one-to-one and use ends as additional evidence, not exact limits.
+    void sampleSpeech(double time,Cue cue,Cue interval,unsigned generation,unsigned count) {
+        if (done) return;
+        if (generation!=epoch || count<windows || time<last-.3 || time>last+1) {
+            arabic.clear();
+            speech.clear();
+        }
+        epoch=generation;
+        windows=count;
+        last=time;
+        if (!count) return;
+        bool changed=append(arabic,cue);
+        changed=append(speech,interval) || changed;
+        if (!changed || arabic.size()<7 || speech.size()<7) return;
+
+        // Search wider than the accepted range to reject periodic dialogue
+        // and out-of-range shifts. Limit the work to the last 40 cues.
+        double scores[601]{},best=0,shift=0;
+        int matches=0,ends=0;
+        double span=0;
+        for (int i=0;i<=600;++i) {
+            double d=(i-300)*.05;
+            size_t j=0;
+            double offsets[40],first=-1,width=0;
+            int n=0,aligned=0;
+            for (auto a:arabic) {
+                double target=a.start+d;
+                while (j<speech.size() && speech[j].start<target-.32) ++j;
+                if (j==speech.size()) break;
+                if (speech[j].start>target+.32) continue;
+                auto b=speech[j++];
+                if (first<0) first=a.start;
+                width=a.start-first;
+                offsets[n++]=b.start-a.start;
+                scores[i]+=1-std::abs(b.start-target);
+                if (std::abs(b.end-a.end-d)<.8) {
+                    scores[i]+=.5;
+                    ++aligned;
+                }
+            }
+            if (scores[i]>best) {
+                best=scores[i];
+                matches=n;
+                ends=aligned;
+                span=width;
+                std::sort(offsets,offsets+n);
+                shift=offsets[n/2];
+            }
+        }
+        if (matches<7 || span<15 || ends*2<matches || std::abs(shift)>10 ||
+            matches*2<int(std::min(arabic.size(),speech.size()))) return;
+        for (int i=0;i<=600;++i)
+            if (std::abs((i-300)*.05-shift)>.65 && scores[i]>=best*.75) return;
+        done=audioMatched=true;
+        if (std::abs(shift)>=.5) correction=std::round(shift*100)/100;
+    }
     void sample(double time,Cue a,Cue b) {
         if (done) return;
         if (time<last-.3 || time>last+1) { arabic.clear(); reference.clear(); }
