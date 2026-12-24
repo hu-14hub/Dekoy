@@ -182,13 +182,18 @@ async function publicStream(id){
    if(publicSync){
     await command('seek',127)
     if(publicDrift){
+     openAutoSync()
      const fit=await until(s=>s.driftRate||s.position>245,135000)
-     console.log('Live drift',fit.position,fit.syncCues,fit.driftRate,fit.autoSyncSeconds)
+     console.log('Live drift',fit.position,fit.syncCues,fit.driftRate,fit.autoSyncSeconds,JSON.stringify(fit.autoSync))
+     assert.equal(fit.autoSync.status,'Tracking drift')
+     assert.equal(fit.autoSync.source,'Reference track')
+     assert(['Moderate','High'].includes(fit.autoSync.confidence))
      assert(Math.abs(fit.driftRate+.025)<.004)
      const later=await until(s=>s.position>fit.position+10,20000)
      console.log('Later drift',later.position,later.driftRate,later.autoSyncSeconds)
      assert(Math.abs(later.autoSyncSeconds+.025*later.position)<.25)
      assert(later.autoSyncSeconds<fit.autoSyncSeconds-.12)
+     keys(27,27,27)
     }else{
      const synced=await until(s=>s.autoSyncSeconds!==0||s.position>(publicAudioSync?245:181),publicAudioSync?130000:62000)
      if(publicAudioSync){
@@ -243,7 +248,42 @@ async function publicStream(id){
  }
 }
 
-// Real embedded MPV playback, using silent video and known subtitle track IDs.
+const resize=action=>execFileSync('powershell.exe',['-NoProfile','-Command',`
+  $ErrorActionPreference="Stop"
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class Bounds {
+ [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr h,IntPtr after,string cls,string name);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int msg,int key,int flags);
+ [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect r);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int index);
+ [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
+ public struct Rect { public int x,y,w,height; }
+ public static void Check(IntPtr host,uint pid,int key) {
+  var video=FindWindowEx(host,IntPtr.Zero,"DekoyPlayer",null);
+  uint owner;
+  GetWindowThreadProcessId(video,out owner);
+  Rect a,b;
+  if(owner!=pid || !IsWindowVisible(video) || (GetWindowLong(video,-16)&0x40000000)==0 ||
+     !GetClientRect(host,out a) || !GetClientRect(video,out b) || a.w!=b.w || a.height!=b.height)
+   throw new Exception("Expected one embedded video surface covering the desktop client area");
+  if(!PostMessage(video,256,key,0)) throw new Exception("Key dispatch failed");
+ }
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int how);
+ [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int ht,bool paint);
+}
+"@
+  $window=(Get-Process -Id ${app.pid}).MainWindowHandle
+  ${action}
+ `],{windowsHide:true})
+const keys=(...codes)=>resize(codes.map(k=>'[Bounds]::Check($window,'+app.pid+','+k+')').join('; '))
+function openAutoSync(){
+ keys(67,35,13,36,40,40,13) // C > Subtitle settings > AutoSync
+}
+
 async function arabicPlayback(){
  const folder=path.join(library,'21')
  fs.mkdirSync(folder,{recursive:true})
@@ -354,7 +394,10 @@ async function arabicPlayback(){
    assert.equal(state.syncCues[1],0)
    assert(state.audioMatched)
    if(driftTest){
-    console.log('Speech drift',state.driftRate,state.autoSyncSeconds)
+    console.log('Speech drift',state.driftRate,state.autoSyncSeconds,state.autoSync)
+    assert.equal(state.autoSync.status,'Tracking drift')
+    assert.equal(state.autoSync.source,'Speech detection')
+    assert(['Moderate','High'].includes(state.autoSync.confidence))
     assert(Math.abs(state.driftRate-.035)<.005)
     assert(Math.abs(state.autoSyncSeconds+offset-.035*state.position)<.3)
    }else assert(Math.abs(state.autoSyncSeconds+offset)<.3)
@@ -437,13 +480,41 @@ async function arabicPlayback(){
    const {sources}=await command('sources',key)
    await command('play',{...key,source:sources[0].id})
    const state=await waitFor(s=>s.position>=16)
-   console.log('Sync',episode,state)
+   console.log('Sync',episode,state.autoSync,state.autoSyncSeconds)
+   assert.equal(state.autoSync.mode,episode===893?1:0)
+   assert.equal(state.autoSync.status,expected?'Corrected':'Aligned')
+   assert.equal(state.autoSync.source,'Reference track')
+   assert(['Moderate','High'].includes(state.autoSync.confidence))
+   assert(state.autoSync.matches>=7)
+
    assert.equal(state.subtitleId,2)
    assert.equal(state.autoSyncSeconds,expected)
    await command('seek',20.8)
    const after=await waitFor(s=>s.position>=20.95)
    assert.equal(after.autoSyncSeconds,expected)
    assert(after.arabicCue)
+   if(episode!==894){
+    await command('pause',true)
+    await waitFor(s=>s.state==='paused')
+    // C > Subtitle settings > AutoSync. Change modes without restarting playback.
+    openAutoSync()
+    if(episode===892){
+     keys(36,40,40,13)
+     const off=await waitFor(s=>s.autoSync?.status==='Off')
+     assert.equal(off.autoSyncSeconds,0)
+     assert.equal(off.autoSync.matches,0)
+     keys(36,40,13)
+     await waitFor(s=>s.autoSync?.mode===1)
+    }else{
+     keys(221)
+     await waitFor(s=>s.autoSync?.status==='Manual timing')
+     keys(35,13)
+     await waitFor(s=>s.autoSync?.status==='Paused')
+     keys(36,13)
+     await waitFor(s=>s.autoSync?.mode===0)
+    }
+    keys(27,27,27)
+   }
    await command('stop')
    await waitFor(s=>s.state==='stopped')
   }
@@ -556,37 +627,6 @@ async function test(){
   console.log('Live AniList home, search and details passed')
  }
  // Exercise the native window while the WebView is active.
- const resize=action=>execFileSync('powershell.exe',['-NoProfile','-Command',`
-  $ErrorActionPreference="Stop"
-  Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public class Bounds {
- [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr h,IntPtr after,string cls,string name);
- [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
- [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int msg,int key,int flags);
- [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect r);
- [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
- [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int index);
- [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
- public struct Rect { public int x,y,w,height; }
- public static void Check(IntPtr host,uint pid,int key) {
-  var video=FindWindowEx(host,IntPtr.Zero,"DekoyPlayer",null);
-  uint owner;
-  GetWindowThreadProcessId(video,out owner);
-  Rect a,b;
-  if(owner!=pid || !IsWindowVisible(video) || (GetWindowLong(video,-16)&0x40000000)==0 ||
-     !GetClientRect(host,out a) || !GetClientRect(video,out b) || a.w!=b.w || a.height!=b.height)
-   throw new Exception("Expected one embedded video surface covering the desktop client area");
-  if(!PostMessage(video,256,key,0)) throw new Exception("Key dispatch failed");
- }
- [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int how);
- [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int ht,bool paint);
-}
-"@
-  $window=(Get-Process -Id ${app.pid}).MainWindowHandle
-  ${action}
- `],{windowsHide:true})
  const key=(code,action='')=>resize((action?action+'; ':'')+'[Bounds]::Check($window,'+app.pid+','+code+')')
  const mpvLoaded=()=>resize('((Get-Process -Id '+app.pid+').Modules.ModuleName -contains "libmpv-2.dll")').toString().trim()==='True'
  assert(!mpvLoaded(),'libmpv should remain unloaded while browsing')

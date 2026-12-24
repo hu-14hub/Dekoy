@@ -56,7 +56,7 @@ inline int arabicPriority(const std::wstring& words,bool forced,bool isDefault,b
 }
 
 struct SubtitlePrefs {
-    enum Row { LanguageRow, Delay, Size, Font, Color, Outline, Background, Position, Override, Reset, RowCount };
+    enum Row { LanguageRow, Delay, AutoSync, Size, Font, Color, Outline, Background, Position, Override, Reset, RowCount };
     struct Setting {
         const wchar_t* label;
         const char* property;
@@ -64,6 +64,7 @@ struct SubtitlePrefs {
     };
     static inline const Setting settings[]={
         {L"Preferred language","",{}},{L"Sync","",{}},
+        {L"AutoSync","",{{L"Automatic","0"},{L"Offset only","1"},{L"Off","2"}}},
         {L"Text size","sub-font-size",{{L"Medium","38"},{L"Large","46"},{L"Extra large","56"},{L"Small","30"}}},
         {L"Font","sub-font",{{L"Segoe UI","Segoe UI"},{L"Arial","Arial"},{L"Georgia","Georgia"},{L"Consolas","Consolas"}}},
         {L"Text color","sub-color",{{L"White","#FFFFFF"},{L"Yellow","#FFDE58"},{L"Cyan","#96F5FF"},{L"Ivory","#FFF1D0"}}},

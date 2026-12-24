@@ -256,6 +256,20 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### AutoSync settings (Phase 20.5)
+
+In the native player press **C** and choose **Subtitle settings > AutoSync**. Use the mouse or the arrow keys and Enter. Escape returns to the parent menu. The selected mode is saved in the existing local subtitle preferences.
+
+- **Automatic** (default) checks for a fixed offset and keeps watching for drift.
+- **Offset only** applies a single timing decision and stops monitoring that track.
+- **Off** clears automatic correction while preserving any manual delay. It controls subtitle correction independently of the playback audio analysis worker.
+
+**Analyze again** clears the previous decision and gathers fresh evidence. With correction disabled, **Enable and analyze** starts Automatic. Adjusting Sync manually or resetting appearance and sync takes precedence for the current session. **Resume AutoSync** clears the manual delay and starts a new analysis. Automatic matching applies to automatically selected Arabic dialogue, including downloaded subtitles.
+
+The panel shows the current MPV delay in seconds, timing source, status and confidence. **Aligned** means no change was needed. **Corrected** indicates a fixed offset and **Tracking drift** indicates a changing offset. Confidence describes the evidence supporting the timing estimate. Pending means evidence is still being collected. Low means enough cues have accumulated to compare but no reliable match has been accepted. Accepted estimates show Moderate or High. High requires at least nine matching pairs, at least 75% coverage of the smaller sample and consistent timing. These are qualitative indicators, not probability estimates.
+
+Run **node tests/desktop.cjs --sync** to verify settings during local playback and across episodes. **--drift** exercises speech timing and **--public-drift** opens the panel during a public P2P test (see below). The native UI test also checks mouse and keyboard navigation.
+
 ### Progressive subtitle drift correction (Phase 20.4)
 
 Desktop continues monitoring automatically selected Arabic subtitles after the initial offset decision. It estimates a linear timing change against the hidden reference track or, when unavailable, against detected speech. MPV receives small changes to the current subtitle delay as media time advances. Playback speed and subtitle files stay unchanged. The player state reports driftRate in seconds of correction per second of media and autoSyncSeconds for the current correction.

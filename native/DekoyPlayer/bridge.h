@@ -190,7 +190,7 @@ struct Bridge {
         return true;
     }
 
-    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible,const ui::SubtitleSync& sync,const audio::Mono& mono,const audio::Detection& vad) {
+    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible,const ui::SubtitleSync& sync,const ui::SyncStatus& timing,const audio::Mono& mono,const audio::Detection& vad) {
         double duration{};
         int pause{}, mute{};
         if (!std::isfinite(position)) return;
@@ -210,11 +210,13 @@ struct Bridge {
                     "\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,"
                     "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"
                     "\"vad\":{\"ready\":%s,\"windows\":%u,\"speaking\":%s,\"onset\":%.3f,\"segments\":%u,\"start\":%.3f,\"end\":%.3f,\"peak\":%.3f},"
+                    "\"autoSync\":{\"mode\":%d,\"status\":\"%s\",\"source\":\"%s\",\"confidence\":\"%s\",\"matches\":%d},"
                     "\"syncCues\":[%zu,%zu],\"audioMatched\":%s,\"speechCues\":%zu,\"driftRate\":%.6f,\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,
                     needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",
                     mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),
                     vad.ready?"true":"false",vad.windows,vad.speaking?"true":"false",vad.onset,vad.segments,vad.start,vad.end,vad.peak,
+                    timing.mode,timing.state,timing.source,timing.confidence,sync.matched,
                     sync.arabic.size(),sync.reference.size(),sync.audioMatched?"true":"false",sync.speech.size(),sync.rate,sync.correction,static_cast<long long>(subtitle),volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
     }

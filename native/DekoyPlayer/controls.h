@@ -20,6 +20,7 @@ struct PlaybackStats {
 };
 struct Snapshot {
     PlaybackStats stats;
+    SyncStatus timing;
 
     EpisodeCues::Prompt prompt;
     Bridge::Transfer transfer;
@@ -63,7 +64,37 @@ class Mailbox {
     std::map<std::wstring,std::string> external;
     SubtitleSync sync;
     std::string syncTarget, syncReference;
-    bool monitoring=false, manualTiming=false;
+    int syncMode=0;
+    bool monitoring=false, manualTiming=false, syncFailed=false;
+    SyncStatus describeSync(bool audioReady) const {
+        SyncStatus info;
+        info.mode=syncMode;
+        if (manualTiming) info.state="Manual timing";
+        else if (syncMode==2) info.state="Off";
+        else if (syncFailed) info.state="Sync unavailable";
+        else if (syncTarget.empty()) info.state=preferred<0?"Manual track":"Waiting for Arabic";
+        else {
+            info.source=syncReference.empty()?"Speech detection":"Reference track";
+            if (sync.done) {
+                info.state=sync.rate?"Tracking drift":sync.correction?"Corrected":"Aligned";
+                info.confidence=sync.confidence;
+                return info;
+            }
+            if (client.paused) info.state="Paused";
+            else if (client.buffering) info.state="Buffering";
+            else if (syncReference.empty() && client.muted) info.state="Audio muted";
+            else if (syncReference.empty() && !audioReady) info.state="Waiting for audio";
+            else if (sync.arabic.size()>=10 && std::max(sync.reference.size(),sync.speech.size())>=10) {
+                info.state="Checking timing";
+                info.confidence="Low";
+                return info;
+            } else info.state="Analyzing";
+            return info;
+        }
+        info.confidence="None";
+        return info;
+    }
+
     void endMonitor(mpv_handle* mpv) {
         if (!monitoring) return;
         mpv_set_property_string(mpv,"secondary-sid","no");
@@ -73,17 +104,19 @@ class Mailbox {
         endMonitor(mpv);
         if (sync.correction && !manualTiming) mpv_set_property_string(mpv,"sub-delay","0");
         sync={};
+        syncFailed=false;
         syncTarget.clear();
         syncReference.clear();
     }
     void monitor(mpv_handle* mpv,double time,const audio::Detection& vad,unsigned epoch) {
-        if (manualTiming || syncTarget.empty() || tracksDirty || property(mpv,"sid")!=syncTarget) return;
+        if (syncFailed || syncMode==2 || manualTiming || syncTarget.empty() || tracksDirty || property(mpv,"sid")!=syncTarget) return;
+        if (sync.done && syncMode==1) return;
         if (!syncReference.empty() && !monitoring) {
             auto secondary=property(mpv,"secondary-sid");
             if ((secondary!="no" && secondary!="auto" && secondary!="unavailable") ||
                 mpv_set_property_string(mpv,"secondary-sub-visibility","no")<0 ||
                 mpv_set_property_string(mpv,"secondary-sid",syncReference.c_str())<0) {
-                syncTarget.clear();
+                syncFailed=true;
                 return;
             }
             monitoring=true;
@@ -93,6 +126,7 @@ class Mailbox {
             return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v)>=0?v:-1.;
         };
         SubtitleSync::Cue cue{read("sub-start"),read("sub-end")};
+        sync.allowDrift=syncMode==0;
         const double previous=sync.correction;
         if (monitoring) {
             if (epoch!=sync.epoch) {
@@ -105,8 +139,11 @@ class Mailbox {
         } else
             sync.sampleSpeech(time,cue,{vad.start,vad.end},epoch,vad.windows);
         if (sync.correction!=previous &&
-            mpv_set_property(mpv,"sub-delay",MPV_FORMAT_DOUBLE,&sync.correction)<0)
+            mpv_set_property(mpv,"sub-delay",MPV_FORMAT_DOUBLE,&sync.correction)<0) {
             sync.correction=previous;
+            syncFailed=true;
+        }
+        if (syncFailed || (sync.done && !sync.allowDrift)) endMonitor(mpv);
     }
     void notice(const wchar_t* text) {
         client.error=text;
@@ -181,7 +218,7 @@ class Mailbox {
         }
         if (reference==match || GetEnvironmentVariableW(L"DEKOY_AUDIO_SYNC_ONLY",nullptr,0))
             reference.clear();
-        if (best>=5 && !manualTiming) {
+        if (best>=5 && !manualTiming && syncMode!=2) {
             if (syncTarget!=match || syncReference!=reference) resetMonitor(mpv);
             syncTarget=match;
             syncReference=reference;
@@ -239,6 +276,7 @@ public:
         std::lock_guard guard(lock);
         return latest;
     }
+    void initialSyncMode(int mode) { syncMode=mode; }
     void prefer(int n) { preferred=n; tracksDirty=true; }
     void watch(mpv_handle* mpv) {
         tracksDirty = true;
@@ -255,6 +293,21 @@ public:
         }
         for (auto& a : work) {
             int result;
+            if (a.key=="autosync") {
+                int mode=std::stoi(a.value);
+                if (mode<0 || mode>2) continue;
+                if (manualTiming && mode!=2) {
+                    if (mpv_set_property_string(mpv,"sub-delay","0")<0) {
+                        notice(L"Could not reset manual timing");
+                        continue;
+                    }
+                    manualTiming=false;
+                }
+                resetMonitor(mpv);
+                syncMode=mode;
+                tracksDirty=true;
+                continue;
+            }
             if (a.key=="sub-delay") {
                 manualTiming=true;
                 endMonitor(mpv);
@@ -346,14 +399,16 @@ public:
         if (previewEnabled) client.text=property(mpv,"sub-text");
         else client.text.clear();
 #endif
-        client.delay=number("sub-delay",0);
         client.speed = number("speed",1);
         client.prompt=cues.at(time,client.duration,client.speed,next);
         if (tracksDirty) tracks(mpv);
         int64_t aid=0;
         mpv_get_property(mpv,"aid",MPV_FORMAT_INT64,&aid);
         mono.update(time,client.speed,aid,!client.paused&&!client.buffering,seek);
-        monitor(mpv,time,speech.snapshot(mono.epoch()),mono.epoch());
+        auto vad=speech.snapshot(mono.epoch());
+        monitor(mpv,time,vad,mono.epoch());
+        client.timing=describeSync(mono.available() && vad.ready);
+        client.delay=number("sub-delay",0);
         client.autoDelay=sync.correction;
         if (GetTickCount64() >= errorUntil) client.error.clear();
         std::lock_guard guard(lock);

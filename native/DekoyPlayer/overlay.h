@@ -4,7 +4,7 @@
 #include "controls.h"
 
 namespace ui {
-enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Enhancement, Audio, Captions, Speed, SubSettings, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
+enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Enhancement, Audio, Captions, Speed, SubSettings, SyncMenu, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
 // Render-thread measurements. Exclude redraws, repeats and occluded presents.
@@ -41,6 +41,7 @@ struct PlaybackTiming {
 class Overlay {
     std::vector<Hit> hits;
     std::vector<Choice> rates, captions, settings, languageList, presets;
+    std::vector<Choice> syncChoices={{L"Automatic","0"},{L"Offset only","1"},{L"Off","2"},{L"Analyze again","retry"}};
     std::wstring message;
     ULONGLONG messageUntil=0;
 public:
@@ -53,7 +54,7 @@ private:
     void adjust(int row,int delta) {
         using P=SubtitlePrefs;
         if (row==P::Reset) {
-            for (int i=P::Delay;i<P::Reset;++i) adjust(i,0);
+            for (int i=P::Delay;i<P::Reset;++i) if (i!=P::AutoSync) adjust(i,0);
             feedback(L"Appearance and sync reset");
             return;
         }
@@ -105,6 +106,7 @@ private:
         if (menu==Enhancement) return presets;
         if (menu==Audio) return data.audio;
         if (menu==Captions) return captions;
+        if (menu==SyncMenu) return syncChoices;
         if (menu==SubSettings) return settings;
         if (menu==Languages) return languageList;
         return rates;
@@ -138,7 +140,8 @@ private:
         }
     }
     void parent() {
-        if (menu==Languages) open(SubSettings);
+        if (menu==SyncMenu) { open(SubSettings); cursor=SubtitlePrefs::AutoSync; }
+        else if (menu==Languages) open(SubSettings);
         else if (menu==SubSettings) open(Captions);
         else menu=None;
     }
@@ -153,8 +156,19 @@ private:
             if (choices()[index].value=="file") return picker();
             if (choices()[index].value=="settings") return open(SubSettings);
         }
+        if (menu==SyncMenu) {
+            int& mode=prefs.value[SubtitlePrefs::AutoSync];
+            if (index<3) mode=index;
+            else if (mode==2) mode=0;
+            if (mode!=2) manualSync=false;
+            mailbox.enqueue("autosync",std::to_string(mode));
+            cursor=index;
+            if (!prefs.save(SubtitlePrefs::AutoSync)) feedback(L"Setting applies to this session only");
+            return;
+        }
         if (menu==SubSettings) {
             cursor=index;
+            if (index==SubtitlePrefs::AutoSync) return open(SyncMenu);
             if (index==SubtitlePrefs::LanguageRow) return open(Languages);
             adjust(index,direction);
             return;
@@ -248,6 +262,14 @@ public:
             rates.push_back({wide(s)+L"×",s,false});
     }
 #ifdef DEKOY_UI_TEST
+    bool syncItem(int index,POINT& pt) const {
+        if (menu!=SyncMenu) return false;
+        for (auto& h:hits) if (h.id==Item && h.index==index) {
+            pt={LONG((h.area.left+h.area.right)*scale/2),LONG((h.area.top+h.area.bottom)*scale/2)};
+            return true;
+        }
+        return false;
+    }
     bool showPresets() const { return menu==Enhancement; }
     bool selectedPreset(int index) const { return presets[index].selected; }
 #endif
@@ -373,6 +395,9 @@ public:
 inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     mailbox.previewEnabled=menu==SubSettings;
     mailbox.refresh(data);
+    for (int i=0;i<3;++i) syncChoices[i].selected=i==prefs.value[SubtitlePrefs::AutoSync];
+    syncChoices[3].label=prefs.value[SubtitlePrefs::AutoSync]==2?L"Enable and analyze":
+        manualSync?L"Resume AutoSync":L"Analyze again";
     if (!manualSync) prefs.value[SubtitlePrefs::Delay]=int(std::round(data.autoDelay*10));
     if (menu==Captions) updateCaptions();
     for (size_t n=0;n<languageList.size();++n)
@@ -497,9 +522,9 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         return;
     }
     int count=int(choices().size());
-    float previewHeight=menu==SubSettings?86.f:0.f;
+    float previewHeight=menu==SubSettings?86.f:menu==SyncMenu?114.f:0.f;
     int rows=std::clamp(count,1,std::max(1,int((bar-100-previewHeight)/36)));
-    float right=w-31,left=right-(menu==Speed?196:menu==SubSettings?354:290),bottom=bar-22,top=bottom-54-rows*36-previewHeight;
+    float right=w-31,left=right-(menu==Speed?196:(menu==SubSettings||menu==SyncMenu)?354:290),bottom=bar-22,top=bottom-54-rows*36-previewHeight;
     auto panel=RectF(left,top,right,bottom);
     bool glass=menu!=None && c.prepareGlass(panel,scale);
 #ifdef DEKOY_UI_TEST
@@ -640,13 +665,29 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
                 std::wstring(L"Auto · ")+anime4k::names[enhancement.effective.load()] : L"Cycle   F5";
             c.text(status,RectF(right-156,top,right-9,top+42),13,false,.82f);
         }
-        bool nested=menu==Languages||menu==SubSettings;
+        if (menu==SyncMenu) {
+            const auto& timing=data.timing;
+            const auto area=RectF(left+10,bottom-previewHeight,right-10,bottom-10);
+            c.box(area,12,.13f,0xa5bcdf);
+            auto metric=[&](int row,const wchar_t* label,const std::wstring& value,UINT color=0xffffff) {
+                float line=area.top+6+row*23;
+                c.text(label,RectF(left+23,line,left+131,line+23),13,true,.73f);
+                c.text(value,RectF(left+137,line,right-16,line+23),13,false,1,false,color);
+            };
+            wchar_t offset[32];
+            swprintf(offset,std::size(offset),L"%+.2f s",data.delay);
+            metric(0,L"Status",wide(timing.state),data.autoDelay?0x95efcd:0xffffff);
+            metric(1,L"Timing source",wide(timing.source));
+            metric(2,L"Confidence",wide(timing.confidence));
+            metric(3,L"Current delay",offset);
+        }
+        bool nested=menu==Languages||menu==SubSettings||menu==SyncMenu;
         if (nested) {
             add(ParentMenu,RectF(left,top,right,top+42),nullptr);
             c.icon(L'\uE76B',left+23,top+21,13);
         }
         c.text(menu==Enhancement?L"Anime4K":menu==Audio?L"Audio":menu==Captions?L"Subtitles":menu==Languages?L"Preferred language":
-               menu==SubSettings?L"Subtitle settings":L"Playback speed",
+               menu==SubSettings?L"Subtitle settings":menu==SyncMenu?L"AutoSync":L"Playback speed",
                RectF(left+(nested?40:19),top,right-10,top+42),15,true,.75f);
         for (int j=0;j<rows;++j) {
             int index=first+j;
@@ -662,7 +703,10 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
                 c.text(L"Ctrl + "+std::to_wstring(index),cap,12,false,.86f);
             }
             c.text(list[index].label,RectF(left+19,r.top,right-46,r.bottom),15,true);
-            if (menu==SubSettings && index!=SubtitlePrefs::Reset) {
+            if (menu==SubSettings && index==SubtitlePrefs::AutoSync) {
+                c.text(manualSync?L"Manual":prefs.label(index),RectF(right-190,r.top,right-74,r.bottom),14,false,.85f);
+                c.icon(L'\uE76C',right-26,cy,12);
+            } else if (menu==SubSettings && index!=SubtitlePrefs::Reset) {
                 c.text((index==SubtitlePrefs::Delay && data.autoDelay && !manualSync ? L"Auto " : L"")+prefs.label(index),RectF(right-190,r.top,right-74,r.bottom),14,false,.85f);
                 if (index!=SubtitlePrefs::LanguageRow) c.icon(L'\uE76B',right-57,cy,12);
                 c.icon(L'\uE76C',right-26,cy,12);

@@ -328,7 +328,7 @@ struct Client {
                         if (!test) {
                             const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer,
                                 mono,speech,event->event_id==MPV_EVENT_SEEK);
-                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState(),mono,speech.snapshot(mono.epoch()));
+                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState(),current.timing,mono,speech.snapshot(mono.epoch()));
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
                     }
@@ -363,6 +363,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     if (test) std::printf("anime4k_configured=%d\n", shaders);
     option("sub-auto",window.bridge.stream.empty()?"exact":"no");
     window.overlay.prefs.configure(option);
+    window.overlay.mailbox.initialSyncMode(window.overlay.prefs.value[ui::SubtitlePrefs::AutoSync]);
     window.overlay.mailbox.prefer(window.overlay.prefs.value[ui::SubtitlePrefs::LanguageRow]);
     if (!window.bridge.stream.empty()) {
         option("tls-verify", "yes");

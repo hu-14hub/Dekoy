@@ -141,6 +141,7 @@ void drive(HWND hwnd) {
         break;
     case 25:
         if (std::abs(s.delay+.1)>.001) return;
+        key(VK_DOWN); // Skip AutoSync on the way to appearance.
         for (int n=0;n<6;++n) { key(VK_DOWN); key(VK_RIGHT); }
         break;
     case 26: {
@@ -242,6 +243,30 @@ void drive(HWND hwnd) {
         break;
     case 52:
         if (overlay.statistics || overlay.mailbox.statsEnabled || s.stats.width) return;
+        key('C'); key(VK_END); key(VK_RETURN);
+        key(VK_HOME); key(VK_DOWN); key(VK_DOWN); key(VK_RETURN);
+        break;
+    case 53: {
+        POINT point{};
+        if (!overlay.syncItem(0,point)) return;
+        click(point.x,point.y);
+        break;
+    }
+    case 54:
+        if (std::string_view(s.timing.state)=="Manual timing") return;
+        key(VK_HOME); key(VK_DOWN); key(VK_DOWN); key(VK_RETURN);
+        break;
+    case 55: {
+        if (s.timing.mode!=2 || std::string_view(s.timing.state)!="Off") return;
+        ui::SubtitlePrefs saved;
+        saved.load(overlay.prefs.ini);
+        if (saved.value[ui::SubtitlePrefs::AutoSync]!=2) return;
+        key(VK_END); key(VK_RETURN);
+        break;
+    }
+    case 56:
+        if (s.timing.mode!=0) return;
+        key(VK_ESCAPE); key(VK_ESCAPE); key(VK_ESCAPE);
         key(VK_TAB); key(VK_RETURN);
         break;
     default: return;
@@ -422,5 +447,5 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
-    return failed || step!=53;
+    return failed || step!=57;
 }

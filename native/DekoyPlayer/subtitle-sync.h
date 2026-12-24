@@ -6,11 +6,24 @@
 
 namespace ui {
 // Compare cue boundaries, never dialogue text.
+struct SyncStatus {
+    const char* state="Waiting for subtitles";
+    const char* source="None";
+    const char* confidence="Pending";
+    int mode=0;
+};
 struct SubtitleSync {
     struct Cue { double start,end; };
     std::vector<Cue> arabic,reference;
     double last=-1, correction=0;
-    bool done=false;
+    bool done=false,allowDrift=true;
+    int matched=0;
+    const char* confidence="Pending";
+    // Qualitative support for the accepted estimate, not a probability.
+    void evidence(int pairs,size_t available,bool consistent) {
+        matched=pairs;
+        confidence=consistent && pairs>=9 && size_t(pairs)*4>=available*3 ? "High" : "Moderate";
+    }
     static bool append(std::vector<Cue>& cues,Cue c) {
         if (!std::isfinite(c.start)||!std::isfinite(c.end)||c.start<0||
             c.end-c.start<.3||c.end-c.start>12) return false;
@@ -133,6 +146,7 @@ struct SubtitleSync {
             for (double value:offsets)
                 if (std::abs(value-offset)>(audio ? .18:.09)) return;
         } else history.clear();
+        evidence(int(best.size()),std::min(arabic.size(),target.size()),error/best.size()<(audio ? .08 : .045));
         rate=slope;
         anchor=mid;
         delay=offset;
@@ -160,7 +174,7 @@ struct SubtitleSync {
         changed=append(speech,interval) || changed;
         if (!changed || arabic.size()<7 || speech.size()<7) return;
 
-        drift(time,speech,true);
+        if (allowDrift) drift(time,speech,true);
         if (done) return;
         // Search wider than the accepted range to reject periodic dialogue
         // and out-of-range shifts. Limit the work to the last 40 cues.
@@ -200,6 +214,7 @@ struct SubtitleSync {
             matches*2<int(std::min(arabic.size(),speech.size()))) return;
         for (int i=0;i<=600;++i)
             if (std::abs((i-300)*.05-shift)>.65 && scores[i]>=best*.75) return;
+        evidence(matches,std::min(arabic.size(),speech.size()),ends*4>=matches*3);
         done=audioMatched=true;
         if (std::abs(shift)>=.5) correction=std::round(shift*100)/100;
     }
@@ -210,12 +225,12 @@ struct SubtitleSync {
         bool changed=append(arabic,a);
         changed=append(reference,b) || changed;
         if (!changed || arabic.size()<7 || reference.size()<7) return;
-        drift(time,reference,false);
+        if (allowDrift) drift(time,reference,false);
         if (done) return;
         // A candidate shift needs distinct, ordered pairs with matching durations.
         // Reject periodic dialogue where another shift explains almost as many cues.
         std::vector<std::pair<double,int>> scores;
-        int best=0;
+        int best=0,nearMedian=0;
         double shift=0;
         for (auto x:arabic) for (auto y:reference) {
             double d=y.start-x.start;
@@ -240,10 +255,12 @@ struct SubtitleSync {
                 std::sort(offsets.begin(),offsets.end());
                 best=n;
                 shift=offsets[n/2];
+                nearMedian=int(std::count_if(offsets.begin(),offsets.end(),[&](double d){ return std::abs(d-shift)<.1; }));
             }
         }
         if (std::abs(shift)>10 || best<7 || best*2<int(std::min(arabic.size(),reference.size()))) return;
         for (auto [d,n]:scores) if (std::abs(d-shift)>.38 && n>=best-1) return;
+        evidence(best,std::min(arabic.size(),reference.size()),nearMedian*4>=best*3);
         done=true;
         if (std::abs(shift)>=.35) correction=std::round(shift*100)/100;
     }
