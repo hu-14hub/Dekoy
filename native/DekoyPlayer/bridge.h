@@ -4,7 +4,7 @@
 #include <cstdarg>
 #include "cues.h"
 #include "subtitle-sync.h"
-#include "mono.h"
+#include "speech.h"
 #include <charconv>
 #include <string_view>
 
@@ -190,7 +190,7 @@ struct Bridge {
         return true;
     }
 
-    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible,const ui::SubtitleSync& sync,const audio::Mono& mono) {
+    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible,const ui::SubtitleSync& sync,const audio::Mono& mono,const audio::Detection& vad) {
         double duration{};
         int pause{}, mute{};
         if (!std::isfinite(position)) return;
@@ -209,10 +209,13 @@ struct Bridge {
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,"
                     "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"
+                    "\"vad\":{\"ready\":%s,\"windows\":%u,\"speaking\":%s,\"onset\":%.3f,\"segments\":%u,\"start\":%.3f,\"end\":%.3f,\"peak\":%.3f},"
                     "\"syncCues\":[%zu,%zu],\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,
                     needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",
-                    mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),sync.arabic.size(),sync.reference.size(),sync.correction,static_cast<long long>(subtitle),volume,
+                    mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),
+                    vad.ready?"true":"false",vad.windows,vad.speaking?"true":"false",vad.onset,vad.segments,vad.start,vad.end,vad.peak,
+                    sync.arabic.size(),sync.reference.size(),sync.correction,static_cast<long long>(subtitle),volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
     }
 };

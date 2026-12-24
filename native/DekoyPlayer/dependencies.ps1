@@ -22,3 +22,18 @@ Get-PlayerPackage llvm 'https://github.com/mstorsjo/llvm-mingw/releases/download
 if ($Tests) {
     Get-PlayerPackage ffmpeg 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip' 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
 }
+
+Get-PlayerPackage ort 'https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip' 'aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127'
+function Get-SileroFile($name,$source,$hash) {
+    $target=Join-Path $root $name
+    if (!(Test-Path $target) -or (Get-FileHash $target).Hash -ne $hash) {
+        curl.exe -fsSL --retry 3 -o $target "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/$source"
+        if ($LASTEXITCODE) { throw "Download failed for $name" }
+    }
+    if ((Get-FileHash $target).Hash -ne $hash) { throw "Invalid checksum for $name" }
+}
+Get-SileroFile silero_vad.onnx src/silero_vad/data/silero_vad.onnx F6F4407B41E05E277E7F5CFD9B9AE957B1DFE763C6076A934734C0B448E09B31
+Get-SileroFile LICENSE.silero LICENSE 2E63E9A38B6E8FC0C7BC37CE174CACA1862870856C6DAF5697CFB785E925520B
+if ($Tests) {
+    Get-SileroFile speech-test.wav tests/data/test.wav 89F17D9C94C4B31EB320F424628BCBC920ABADDBEE6E2760FD868BFB1D9A2E47
+}

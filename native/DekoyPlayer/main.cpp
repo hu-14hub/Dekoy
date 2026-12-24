@@ -280,6 +280,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 
 struct Client {
     audio::Mono mono;
+    audio::Speech speech;
     Probe probe;
     double fps = 0;
     double position = 0;
@@ -292,7 +293,7 @@ struct Client {
             const auto file = path.u8string();
             const char* input = bridge.stream.empty() ?
                 reinterpret_cast<const char*>(file.c_str()) : bridge.stream.c_str();
-            if (!test) { mailbox.watch(mpv); mono.start(); }
+            if (!test) { mailbox.watch(mpv); mono.start(); speech.start(mono); }
             const char* args[] = {"loadfile", input, "replace", nullptr};
             check(mpv_command_async(mpv, 1, args), "loadfile");
             auto next = video::Clock::now();
@@ -329,7 +330,7 @@ struct Client {
                             int64_t aid=0;
                             mpv_get_property(mpv,"aid",MPV_FORMAT_INT64,&aid);
                             mono.update(t,current.speed,aid,!current.paused&&!current.buffering,event->event_id==MPV_EVENT_SEEK);
-                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState(),mono);
+                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState(),mono,speech.snapshot(mono.epoch()));
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
                     }

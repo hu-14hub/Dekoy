@@ -44,7 +44,7 @@ struct Ready final : IActivateAudioInterfaceCompletionHandler {
 // One 20 ms window of rendered 16 kHz signed mono PCM, with estimated media time.
 struct Frame {
     std::array<int16_t,320> pcm{};
-    double position=0;
+    double position=0,rate=1;
     unsigned generation=0;
 };
 class Mono {
@@ -106,6 +106,7 @@ class Mono {
                         frame.pcm[used++]=(flags&AUDCLNT_BUFFERFLAGS_SILENT)?0:samples[i];
                         if(used!=frame.pcm.size()) continue;
                         frame.position=next;
+                        frame.rate=speed;
                         next+=.02*speed;
                         used=0;
                         ring[head]=frame;

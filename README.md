@@ -256,11 +256,19 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Speech detection (Phase 20.2)
+
+Desktop and standalone player builds stage [Silero VAD v6.3](https://github.com/snakers4/silero-vad/tree/v6.3) and [ONNX Runtime CPU 1.32.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0) with their notices under vad next to the executable. A background worker processes rendered audio locally in 32 ms windows. It requires five consecutive speech windows to confirm a start and eight quiet windows to confirm an end. The timestamps exclude the confirmation delay.
+
+The player state vad object reports model readiness, window count, peak speech probability, current speaking flag and onset, completed segment count and latest start/end in media seconds. Missing times are -1. New playback generations discard previous detections and model context. Check mono.ready separately for capture availability. Missing runtime or model files leave playback available. Detection can miss brief or quiet lines and can mistake singing for speech. It does not transcribe audio or change subtitle timing.
+
+Run native/DekoyPlayer/dependencies.ps1 -Tests, build Desktop and run **node tests/desktop.cjs --vad** with audio enabled. This plays a short excerpt of the upstream test recording surrounded by silence in MP4 and MKV, then checks seek resets. The optional **node tests/desktop.cjs --public-arabic** test with DEKOY_VAD_TEST=1 checks a live dialogue interval on public P2P, exposing the IP address to peers and potentially uploading pieces.
+
 ### Mono playback analysis (Phase 20.1)
 
 During playback on Windows build 20348 and newer, DEKOY uses WASAPI process loopback for its own process tree. The worker uses the current MPV audio selection and playback clock. This captures rendered output, including any other audio from DEKOY child processes. It never falls back to microphone or system-wide capture. Mute, volume and speed can affect samples. Unsupported or failed activation leaves playback available.
 
-The native Mono queue holds up to two seconds of signed 16-bit, 16 kHz mono PCM in memory. Each frame holds 320 samples with an estimated media time and generation. Pause, buffering, seeks, track changes and speed changes invalidate queued frames. The player bridge reports readiness, cumulative frame counts, non-silent counts and generation only. No samples are saved or sent to the browser. This phase does not perform speech detection or alter subtitle timing.
+The native Mono queue holds up to two seconds of signed 16-bit, 16 kHz mono PCM in memory. Each frame holds 320 samples with an estimated media time and generation. Pause, buffering, seeks, track changes and speed changes invalidate queued frames. The player bridge reports readiness, cumulative frame counts, non-silent counts and generation only. No samples are saved or sent to the browser.
 
 After building Desktop and generating the existing Playback sample.mp4 fixture, run **node tests/desktop.cjs --mono** for local playback. Set DEKOY_EMBEDDED_TEST=1 and DEKOY_MONO_TEST=1 for **node --test tests/progressive.mjs** to exercise private Smart Stream playback. Repeat with DEKOY_DISABLE_MONO=1 for the baseline. Clear that variable before testing extraction. The optional public Arabic playback test also checks for a signal when DEKOY_MONO_TEST=1.
 

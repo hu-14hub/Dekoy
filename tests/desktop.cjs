@@ -25,7 +25,8 @@ const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
 if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
 const publicSync=process.argv.includes('--public-sync')
-const monoTest=process.argv.includes('--mono')
+const vadTest=process.argv.includes('--vad')
+const monoTest=vadTest||process.argv.includes('--mono')
 const external=publicSync||process.argv.includes('--public-external')
 const arabicStream=external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
@@ -189,6 +190,13 @@ async function publicStream(id){
   const modules=execFileSync('powershell.exe',['-NoProfile','-Command',
    '(Get-Process -Id '+app.pid+').Modules.ModuleName'],{windowsHide:true}).toString()
   assert.match(modules,/libmpv-2.dll/i)
+  if(process.env.DEKOY_VAD_TEST){
+   assert.match(modules,/onnxruntime.dll/i)
+   await command('seek',127)
+   const spoken=await until(s=>s.vad?.start>=126||s.position>151,40000)
+   console.log('Live VAD',JSON.stringify(spoken.vad))
+   assert(spoken.vad.ready&&spoken.vad.segments>0&&spoken.vad.start>=126&&spoken.vad.end>spoken.vad.start)
+  }
   for(const target of [90,5]){
    const start=performance.now()
    await command('seek',target)
@@ -288,6 +296,34 @@ async function arabicPlayback(){
    await delay(100)
   }
   throw Error(JSON.stringify(state))
+ }
+ if(vadTest){
+  // Pinned Silero test.wav has a 44-byte WAV header and 16 kHz mono PCM.
+  const pcm=Buffer.alloc(9*32000)
+  fs.readFileSync(path.join(build,'speech-test.wav')).copy(pcm,32000,44,44+4*32000)
+  const sample=path.join(profile,'speech.pcm')
+  fs.writeFileSync(sample,pcm)
+  for(const [episode,ext] of [[892,'mp4'],[893,'mkv']]){
+   execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24:duration=9',
+    '-f','s16le','-ar','16000','-ac','1','-i',sample,'-map','0:v','-map','1:a','-c:v','libx264','-preset','ultrafast',
+    '-c:a','alac','-t','9',path.join(folder,episode+'.'+ext)],{windowsHide:true,timeout:12000})
+   const key={aniId:21,episode}
+   const {sources}=await command('sources',key)
+   await command('play',{...key,source:sources[0].id})
+   const active=await waitFor(s=>s.vad?.speaking||s.position>=5.5)
+   console.log(ext,'speech onset',active.vad,active.mono)
+   const done=await waitFor(s=>s.position>=6.2)
+   console.log(ext,'speech end',done.vad,done.mono)
+   assert(active.vad.ready&&active.vad.speaking&&active.vad.onset>=.7&&active.vad.onset<3)
+   assert(done.vad.segments>0&&!done.vad.speaking&&done.vad.start<done.vad.end&&done.vad.end>3&&done.vad.end<5.5)
+   await command('seek',.1)
+   const reset=await waitFor(s=>s.position<1&&s.mono?.epoch>done.mono.epoch)
+   assert.equal(reset.vad.segments,0)
+   assert.equal(reset.vad.start,-1)
+   await command('stop')
+   await waitFor(s=>s.state==='stopped')
+  }
+  return
  }
  if(process.argv.includes('--mono')){
   for(const [episode,ext] of [[892,'mp4'],[893,'mkv']]){

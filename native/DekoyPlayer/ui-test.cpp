@@ -253,6 +253,22 @@ void drive(HWND hwnd) {
 }
 
 int wmain(int argc,wchar_t** argv) {
+    audio::Dialogue detector;
+    int index=0;
+    auto feed=[&](int count,float probability){
+        while(count-->0) detector.observe(probability,index++*.032,.032);
+    };
+    feed(4,.9f);
+    feed(8,.1f);
+    if(detector.result.speaking || detector.result.segments) return 21;
+    feed(5,.8f);
+    feed(7,.1f);
+    if(!detector.result.speaking || detector.result.segments) return 22;
+    feed(2,.4f);
+    feed(8,.1f);
+    if(detector.result.speaking || detector.result.segments!=1 ||
+       std::abs(detector.result.start-12*.032)>.0001 ||
+       std::abs(detector.result.end-26*.032)>.0001) return 23;
     if (argc!=2) return 2;
     Window window;
     // Check both native episode commands and the disabled state without ending playback.
