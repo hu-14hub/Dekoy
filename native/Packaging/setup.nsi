@@ -19,7 +19,7 @@ VIAddVersionKey "LegalCopyright" "DEKOY contributors"
 SetCompressor lzma
 SetCompressorDictSize 16
 ShowInstDetails nevershow
-!define MUI_WELCOMEPAGE_TEXT "Install DEKOY for your Windows account.$\r$\n$\r$\nIncludes the native MPV player, Anime4K shaders, Node.js and the Microsoft WebView2 Runtime. Your library and viewing history stay in your Windows profile."
+!define MUI_WELCOMEPAGE_TEXT "Install DEKOY for your Windows account.$\r$\n$\r$\nIncludes the native MPV player, Anime4K shaders, AutoSync with Silero and ONNX Runtime, Node.js and the Microsoft WebView2 Runtime. Your library and viewing history stay in your Windows profile."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\DEKOY.exe"
@@ -121,6 +121,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "${KEY}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR\runtime"
+  RMDir "$INSTDIR\vad"
   RMDir "$INSTDIR\Anime4K"
   RMDir "$INSTDIR\art"
   RMDir "$INSTDIR\logos"

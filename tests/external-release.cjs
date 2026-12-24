@@ -1,7 +1,9 @@
 // Opt-in public test only. Restrict live discovery to releases listed without Arabic.
-const player=require('../player-process.cjs')
+// Load the same modules as the running service, including installed builds.
+const appRequire=require('node:module').createRequire(require('node:path').resolve('serve.cjs'))
+const player=appRequire('./player-process.cjs')
 const {createPlayer}=player
-const live=require('../streaming/multi-provider.cjs').createMultiProvider()
+const live=appRequire('./streaming/multi-provider.cjs').createMultiProvider()
 player.createPlayer=(launch,resolve)=>createPlayer(launch,resolve,{
  async discover(...args){
   const result=await live.discover(...args)
@@ -12,7 +14,7 @@ player.createPlayer=(launch,resolve)=>createPlayer(launch,resolve,{
 
 // Only the test profile shifts a real SRT to reproduce a known timing fault.
 if(process.env.DEKOY_SYNC_TEST==='1'){
- const api=require('../streaming/arabic-subtitles.cjs')
+ const api=appRequire('./streaming/arabic-subtitles.cjs')
  const discover=api.createArabicDiscovery()
  const session=api.subtitleSession
  api.subtitleSession=(value,release,send)=>session(value,release,send,async(...args)=>{

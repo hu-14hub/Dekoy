@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.18.7',[switch]$Live,[switch]$VerifyOnly)
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.20.6',[switch]$Live,[switch]$VerifyOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $setup="$root/dist/DEKOY-$Version-windows-x64-setup.exe"
@@ -20,6 +20,10 @@ function Confirm-InstalledFiles {
     $stage="$root/native/DekoyPlayer/build/package/app"
     $manifest=@(Get-Content "$root/native/DekoyPlayer/build/package/remove.nsh" | Where-Object { $_.StartsWith('Delete "$INSTDIR\') })
     if (!$manifest.Count) { throw 'Missing package manifest' }
+    foreach ($name in 'onnxruntime.dll','onnxruntime_providers_shared.dll','silero_vad.onnx','LICENSE.silero',
+        'LICENSE','ThirdPartyNotices.txt','msvcp140.dll','msvcp140_1.dll','vcruntime140.dll','vcruntime140_1.dll') {
+        if ($manifest -notcontains ('Delete "$INSTDIR\vad\'+$name+'"')) { throw "AutoSync file missing from manifest: $name" }
+    }
     $shaders=@(Get-ChildItem "$root/native/DekoyPlayer/Anime4K" -File -Filter '*.glsl')
     if ($shaders.Count -ne 9) { throw 'Unexpected Anime4K source set' }
     foreach ($shader in $shaders) {
@@ -31,7 +35,7 @@ function Confirm-InstalledFiles {
         $file=$line.Substring('Delete "$INSTDIR\'.Length).TrimEnd('"')
         if ((Get-FileHash "$install\$file").Hash -ne (Get-FileHash "$stage/$file").Hash) { throw "Mismatch: $file" }
     }
-    Write-Host "Nine Anime4K shaders, shortcut, registration and $($manifest.Count) file hashes passed"
+    Write-Host "AutoSync dependencies, nine Anime4K shaders, shortcut, registration and $($manifest.Count) file hashes passed"
 }
 if ($VerifyOnly) { Confirm-InstalledFiles; return }
 if ((Test-Path $install) -or (Test-Path $key) -or (Test-Path $link) -or (Get-Process DEKOY -ErrorAction SilentlyContinue)) {

@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.18.7')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.20.6')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $build="$root/native/DekoyPlayer/build"
@@ -47,6 +47,25 @@ $files+='streaming/.npmrc','streaming/tracker-ipv4/package.json','streaming/trac
 foreach ($file in $files) {
     New-Item -Type Directory -Force (Split-Path "$app/$file") | Out-Null
     Copy-Item -LiteralPath "$root/$file" -Destination "$app/$file" -Force
+}
+# Desktop/build.ps1 stages the pinned ONNX Runtime and Silero files.
+# Ship only the required x64 redistributables locally alongside ONNX.
+$vadFiles=@('onnxruntime.dll','onnxruntime_providers_shared.dll','silero_vad.onnx','LICENSE.silero','LICENSE','ThirdPartyNotices.txt')
+if (![Environment]::Is64BitProcess) { throw 'Run packaging from x64 PowerShell' }
+$crt=if ($env:VCToolsRedistDir) { "$env:VCToolsRedistDir/x64/Microsoft.VC*.CRT" } else { [Environment]::SystemDirectory }
+foreach ($name in 'msvcp140.dll','msvcp140_1.dll','vcruntime140.dll','vcruntime140_1.dll') {
+    $source=(Resolve-Path "$crt/$name").Path
+    $signature=Get-AuthenticodeSignature -LiteralPath $source
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,' -or
+        (Get-Item -LiteralPath $source).VersionInfo.FileMinorPart -lt 50) {
+        throw "Requires Microsoft-signed Visual C++ 14.50 or later for $name"
+    }
+    Copy-Item -LiteralPath $source -Destination "$app/vad/$name" -Force
+    $vadFiles+=$name
+}
+foreach ($name in $vadFiles) {
+    if (!(Get-Item -LiteralPath "$app/vad/$name").Length) { throw "Missing AutoSync dependency $name" }
+    $files+="vad/$name"
 }
 # The packaged player resolves the nine licensed shaders beside DEKOY.exe.
 $shaders=@('Anime4K_Clamp_Highlights.glsl')

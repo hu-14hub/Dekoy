@@ -197,7 +197,10 @@ async function publicStream(id){
     }else{
      const synced=await until(s=>s.autoSyncSeconds!==0||s.position>(publicAudioSync?245:181),publicAudioSync?130000:62000)
      if(publicAudioSync){
-      console.log('Audio sync',synced.position,synced.syncCues,synced.speechCues,synced.autoSyncSeconds,synced.vad)
+      console.log('Installed AutoSync state',JSON.stringify(synced.autoSync))
+     assert.equal(synced.autoSync.source,'Speech detection')
+     assert.equal(synced.autoSync.status,'Corrected')
+     console.log('Audio sync',synced.position,synced.syncCues,synced.speechCues,synced.autoSyncSeconds,synced.vad)
       assert.equal(synced.syncCues[1],0)
       assert(synced.audioMatched)
      }
@@ -427,6 +430,13 @@ async function arabicPlayback(){
    await command('play',{...key,source:sources[0].id})
    const active=await waitFor(s=>s.vad?.speaking||s.position>=5.5)
    console.log(ext,'speech onset',active.vad,active.mono)
+   if(packaged){
+    const runtime=execFileSync('powershell.exe',['-NoProfile','-Command',
+     '(Get-Process -Id '+app.pid+').Modules | Where-Object ModuleName -eq "onnxruntime.dll" | Select-Object -ExpandProperty FileName'],
+     {windowsHide:true,encoding:'utf8'}).trim()
+    assert.equal(runtime.toLowerCase(),path.resolve(packaged,'vad','onnxruntime.dll').toLowerCase())
+    console.log('Packaged ONNX Runtime',runtime)
+   }
    const done=await waitFor(s=>s.position>=6.2)
    console.log(ext,'speech end',done.vad,done.mono)
    assert(active.vad.ready&&active.vad.speaking&&active.vad.onset>=.7&&active.vad.onset<3)
