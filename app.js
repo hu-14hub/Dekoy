@@ -84,18 +84,23 @@ function externalAction(i){
 function actions(i,detail=false){
  const has=saved.includes(i)
  const resume=!detail&&recent.includes(i)&&catalog[i].url&&!WatchHistory.latest(i)
- return `<div class="actions">
- ${detail?'':`<button class="hero-details" aria-label="More info" onclick="details(${i})">${icon('info')} Details</button>`}
- <button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>
- ${detail?`<button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>`:''}
- ${detail?externalAction(i):''}
- ${round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)}</div>`
+ const saveButton=round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)
+ const playButton=`<button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>`
+ if(detail)return `<div class="actions">${playButton}
+  <button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>
+  ${externalAction(i)}${saveButton}</div>`
+ const trailer=catalog[i].trailer&&trailerSource(catalog[i].trailer)
+ const preview=trailer?round('trailer','Play Trailer',`details(${i});playTrailer(${i})`,'hero-trailer'):''
+ return `<div class="actions">${saveButton}${playButton}${preview}</div>`
 }
 function metadata(i){
- const {year,genres,type}=catalog[i]
- const fields=[year,...genres.slice(0,2)].filter(Boolean)
+ const {year,genres,type,duration}=catalog[i]
+ const runtime=duration>=60?Math.floor(duration/60)+'h'+(duration%60?' '+duration%60+'m':''):duration>0?duration+' min':''
+ const fields=[year,runtime].filter(Boolean)
+ const genreStart=fields.length
+ fields.push(...genres.slice(0,2).filter(Boolean))
  if(!fields.length)fields.push(type)
- return '<div class="meta">'+fields.map(value=>'<span>'+esc(String(value))+'</span>').join('')+'</div>'
+ return '<div class="meta">'+fields.map((value,index)=>'<span'+(index===genreStart?' class="first-genre"':'')+'>'+esc(String(value))+'</span>').join('')+'</div>'
 }
 // The fill animation is also the slide clock, so pause and resume never drift.
 let rotation,heroVisible=false,paused=matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -162,7 +167,7 @@ function feature(n,refresh=false){
  const subtitle=rest.join(': ')
  const previous=panel.querySelector('.scene:last-of-type')
  panel.innerHTML=`<div class="scene scene${i}">${media(i,true,features!==offlineFeatures)}</div>
- <article><h1 aria-label="${esc(heroName)}" class="${arc?'wano':heroName.length>35?'long-title':''}">${arc?'ONE PIECE':title}${subtitle?` <span>${subtitle}</span>`:''}</h1>${metadata(i)}<p>${esc(teaser(i))}</p>${actions(i)}</article>`
+ <article><h1 aria-label="${esc(heroName)}" class="${arc?'wano':heroName.length>35?'long-title':''}">${arc?'ONE PIECE':title}${subtitle?` <span>${subtitle}</span>`:''}</h1>${metadata(i)}${actions(i)}</article>`
  // Use the image that actually loaded, including local fallback artwork.
  const artwork=panel.querySelector('.scene img')
  artwork.addEventListener('load',()=>{
@@ -236,8 +241,12 @@ function continueCard(i){
  return `<div class="card continuing" data-id="${i}" data-episode="${p?.episode??''}">
   <button class="resume-art" data-continue="${i}" onclick="${action}">
    <span class="pic">${cardArt(i,true)}
-    <span class="resume-status"></span>
-    <span class="resume-copy"><span class="resume-number"></span><strong>${title}</strong><span class="resume-title"></span></span>
+    <span class="resume-copy">
+     <span class="resume-play">${icon('play')}</span>
+     <strong>${title}</strong>
+     <span class="resume-meta"><span class="resume-number"></span><span class="resume-status"></span></span>
+     <span class="resume-title"></span>
+    </span>
     <span class="watch-line"></span>
    </span>
   </button>

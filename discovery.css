@@ -1,4 +1,4 @@
-.advanced,.links,.statusline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.advanced,.statusline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .advanced,.statusline{margin:0 var(--edge) 24px}
 .library>label,.advanced{
  max-width:920px
@@ -35,7 +35,6 @@
 .suggestions{grid-template-columns:repeat(2,minmax(0,1fr))}
 .suggestions strong{color:white;font-size:15px}
 .suggestions .sub{font-size:13px}
-.links>*{text-align:left}
 .synopsis{white-space:pre-line;max-height:11em;overflow:auto;padding-right:5px}
 #hero .meta{max-height:3.4em}
 .library .filters{flex-wrap:nowrap;overflow-x:auto;padding:5px;scroll-padding:6px}

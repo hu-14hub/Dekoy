@@ -12,6 +12,7 @@ const offlineEpisodes={113415:24,16498:25,19603:13,199:1,20954:1,154587:28,21519
 const localPoster=i=>'art/poster-'+banners[i]+([151807,21519].includes(banners[i])?'.png':'.jpg')
 const catalog=Object.fromEntries(ids.map(id=>({
  id,aniId:banners[id],episodes:offlineEpisodes[banners[id]],name:names[id],genres:genres[id].split(' • '),description:desc[id],
+ duration:({21519:106,199:125})[banners[id]],
  year:[1999,2020,2013,2014,2019,2023,2024,2016,2001,2016][id],logo:logos[banners[id]],
  image:'art/'+banners[id]+'.jpg',position:[10,50,50,50,70,51,49,47,50,51][id],
  type:movies.includes(id)?'Movie':'Series',

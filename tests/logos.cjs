@@ -55,10 +55,10 @@ const assert=require('node:assert/strict')
    await p.waitForSelector('#dialog-title .title-logo')
    await p.waitForSelector('#facts dl')
    await p.click('dialog .ts-button')
-   await p.waitForSelector('.ep-copy h2 .title-logo')
+   await p.waitForSelector('.ep-top h2 .title-logo')
    assert(await p.evaluate(()=>{
-    const rect=document.querySelector('.ep-copy .title-logo').getBoundingClientRect()
-    return rect.right<=innerWidth&&rect.bottom<=document.querySelector('.ep-meta').getBoundingClientRect().top
+    const rect=document.querySelector('.ep-top .title-logo').getBoundingClientRect()
+    return rect.right<=document.querySelector('.ep-toggle').getBoundingClientRect().left&&rect.bottom<=document.querySelector('.ep-meta').getBoundingClientRect().top
    }))
    await p.keyboard.press('Escape')
   }

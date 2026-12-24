@@ -1,11 +1,6 @@
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const human=s=>s?.replaceAll('_',' ').toLowerCase().replace(/\b\w/g,l=>l.toUpperCase())
 const scoreText=c=>c.score?c.score+'%':''
-function teaser(i){
- if(isWano(i))return desc[0]
- const text=(catalog[i].description||desc[i]||'').replace(/\s+/g,' ').trim()
- return text.length>130?text.slice(0,128).replace(/\s+\S*$/,'')+'…':text
-}
 function cardInfo(i){
  const c=catalog[i]
  const kind=c.status==='NOT_YET_RELEASED'?'Upcoming':c.type
@@ -123,7 +118,6 @@ function browse(debounce=false,n=1){
   }
  },debounce?420:0)
 }
-const link=(label,url)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`
 async function loadFacts(i){
  const box=$('#facts')
  box.textContent='Loading AniList details…'
@@ -145,18 +139,13 @@ async function loadFacts(i){
    ['Genres',c.genres.join(', ')]
   ]
   const section=(label,content)=>content?`<h3>${label}</h3>${content}`:''
-  const relations=c.relations.map(r=>r.id===null?link(r.name+' · '+human(r.kind),r.url):
-   `<button onclick="details(${r.id})">${esc(r.name)} · ${esc(human(r.kind))}</button>`).join('')
   const characters=c.characters.map(person=>`<div>${person.image?`<img loading="lazy" alt="" src="${esc(person.image)}" onerror="this.hidden=true">`:''}${esc(person.name)}</div>`).join('')
   box.innerHTML=(stale?cachedNote:'')+`<div class="overview">
    ${c.cover?`<img src="${esc(c.cover)}" alt="${esc(c.name)} cover" onerror="this.hidden=true">`:''}
    <dl>${values.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v??'')||'—'}</dd>`).join('')}</dl></div>
    ${c.tags.length?`<details><summary>Tags (${c.tags.length})</summary>${esc(c.tags.join(' · '))}</details>`:''}
    ${section('Characters',characters&&`<div class="cast">${characters}</div>`)}
-   ${section('Related titles',relations&&`<div class="links">${relations}</div>`)}
-   ${section('Recommendations',c.recommendations.length?`<div class="suggestions">${cards(c.recommendations)}</div>`:'')}
-   <h3>External links</h3><div class="links">${link('AniList',animeURL(c.aniId))}
-   ${c.links.map(l=>link(l.label,l.url)).join('')}</div>`
+   ${section('Recommendations',c.recommendations.length?`<div class="suggestions">${cards(c.recommendations)}</div>`:'')}`
  }catch(error){
   if(box.isConnected)box.innerHTML=warning(error,`loadFacts(${i})`)
  }

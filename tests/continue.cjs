@@ -47,7 +47,7 @@ const {createDekoyServer}=require('../serve.cjs')
   for(const width of [1798,1366,980,768,390,320]){
    await p.setViewportSize({width,height:800})
    const box=await card.boundingBox()
-   assert(Math.abs(box.width/box.height-16/9)<.02)
+   assert(Math.abs(box.width/box.height-2.07)<.02)
    await card.hover()
    const remove=card.locator('.resume-remove')
    const bounds=await remove.boundingBox()

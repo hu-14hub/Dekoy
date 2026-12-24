@@ -35,27 +35,44 @@ async function showEpisodes(i,arc=false){
   <button type="button" data-watch="${i}-${episodeNumber(n)}" aria-pressed="false" tabindex="-1">
    <img loading="lazy" alt="">
    <span class="ep-num">${number(n)}</span>${ep.rating?`<span class="ep-rating">★ ${ep.rating}</span>`:''}
-   ${ep.name&&ep.name!==number(n)?`<strong>${esc(ep.name)}</strong>`:''}
+   ${ep.name&&ep.name!==number(n)?`<span class="ep-accessible-title">${esc(ep.name)}</span>`: ''}
    ${ep.minutes?`<small>${ep.minutes} min</small>`:''}
      <span class="watch-state"></span><span class="watch-line"></span></button></li>`).join('')
  show(`<article class="episode-list">
-  <div class="ep-art" ></div>
-  <div class="ep-copy">
+  <div class="ep-top">
    <h2 id="dialog-title" aria-label="${esc(title)}">${esc(title)}</h2>
+   ${count>1?`<button class="ep-toggle" aria-expanded="false" aria-controls="episode-options">
+    <svg aria-hidden="true" width="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
+     <rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="2" width="6" height="6" rx="1.5"/>
+     <rect x="2" y="12" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/>
+    </svg><span>All episodes</span><b>${count}</b></button>`:''}
+  </div>
+  <div class="ep-heading" hidden>
+   <h3>All episodes</h3>
+   ${count>25?`<select aria-label="Jump to episode range">${options}</select>`:''}
+  </div>
+  <ol id="episode-options" aria-label="${esc(title)}">${list}</ol>
+  <div class="ep-copy">
    <div aria-live="polite" aria-atomic="true"><div class="ep-meta"></div><h3></h3><p></p></div>
   </div>
-  <div class="ep-heading"><h3>${c.type==='Movie'?'Feature film':'Episodes'}</h3>
-   ${count>25?`<select aria-label="Jump to episode range">${options}</select>`:''}
-   ${count>1?'<div class="ep-nav"></div>':''}
-  </div>
-  <ol aria-label="${esc(title)}">${list}</ol>
   <footer>${episodes.some(e=>e.maze)||arc?'TVmaze · CC BY-SA 4.0 · ':''}AniList${!instant?' · AniZip':''}</footer>
  </article>`)
  const root=modal.querySelector('.episode-list')
- if(local)root.querySelector('.ep-art').style.backgroundImage='url('+JSON.stringify(local)+')'
+ const top=root.querySelector('.ep-top')
+ top.append(modal.querySelector('.close'))
  const rail=root.querySelector('ol'),buttons=[...rail.querySelectorAll('button')]
- rail.onwheel=scrollCards
- const select=root.querySelector('select'),nav=root.querySelector('.ep-nav')
+ const select=root.querySelector('select'),toggle=root.querySelector('.ep-toggle')
+ const heading=root.querySelector('.ep-heading')
+ const art=document.createElement('span')
+ art.className='ep-art'
+ const arrows=['left','right'].map(dir=>{
+  const arrow=document.createElement('span')
+  arrow.className='ep-arrow'
+  arrow.innerHTML=icon(dir)
+  return arrow
+ })
+ const background=url=>url?'url('+JSON.stringify(url)+')':'none'
+ root.style.setProperty('--fallback',background(local))
  const label=root.querySelector('h2')
  if(arc)label.innerHTML='ONE PIECE <span>Land of Wano</span>'
  if(!arc&&i===0)label.textContent='One Piece'
@@ -65,45 +82,90 @@ async function showEpisodes(i,arc=false){
   i,arc,numbers,choose:n=>chooseEpisode(n,true),
   displayNumber:n=>EpisodeSource.displayNumber(c,episodes[n],numbers[n])
  })
- let selected=0
+ const streamNotice='Play with Smart stream (P2P). Peers can see your IP and receive pieces.'
+ let selected=0,expanded=false
+ function showGrid(open){
+  if(open&&LocalPlayer.busy())return
+  expanded=open
+  if(playback.stream)for(const index of [selected-1,selected+1]){
+   if(buttons[index])buttons[index].title=open?streamNotice:number(index)
+  }
+  root.classList.toggle('ep-expanded',open)
+  heading.hidden=!open
+  toggle.setAttribute('aria-expanded',open)
+  toggle.querySelector('span').textContent=open?'Back':'All episodes'
+  modal.scrollTop=0
+  buttons[selected].focus({preventScroll:true})
+  if(open)buttons[selected].scrollIntoView({block:'center'})
+ }
+ if(toggle)toggle.onclick=()=>showGrid(!expanded)
  function chooseEpisode(n,focus=false){
   if(n<0||n>=buttons.length)return
   buttons[selected].tabIndex=-1
   buttons[selected].setAttribute('aria-pressed','false')
+  for(const index of [selected-1,selected,selected+1]){
+   if(buttons[index])buttons[index].parentElement.className=''
+  }
   selected=n
   const ep=episodes[n],button=buttons[n]
   playback(episodeNumber(n),number(n))
   button.tabIndex=0
   button.setAttribute('aria-pressed','true')
-  const art=root.querySelector('.ep-art')
+  button.parentElement.className='ep-current'
+  if(playback.stream)button.title=streamNotice
+  button.append(art)
+  arrows.forEach(arrow=>arrow.remove())
+  for(const [k,index] of [n-1,n+1].entries()){
+   const adjacent=buttons[index]
+   if(!adjacent)continue
+   adjacent.parentElement.className=k?'ep-after':'ep-before'
+   adjacent.append(arrows[k])
+   if(playback.stream)adjacent.title=expanded?streamNotice:number(index)
+  }
+  art.replaceChildren()
+  root.style.setProperty('--still',background(ep.still||ep.alternate||local))
   const img=new Image()
   img.alt=''
-  img.onload=()=>{if(selected===n&&root.isConnected)art.replaceChildren(img)}
-  img.onerror=()=>{
-   if(selected!==n)return
-   art.replaceChildren()
-   if(ep.alternate&&img.src!==ep.alternate){img.onerror=null;img.src=ep.alternate}
+  img.onload=()=>{
+   if(selected!==n||!root.isConnected)return
+   art.replaceChildren(img)
+   root.style.setProperty('--still',background(img.src))
   }
-  if(ep.still)img.src=ep.still
-  else art.replaceChildren()
-  root.querySelector('.ep-meta').textContent=[number(n),ep.date&&new Date(ep.date+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'medium'}),ep.minutes&&ep.minutes+' min'].filter(Boolean).join('   ·   ')
+  img.onerror=()=>{
+   if(selected!==n||!root.isConnected)return
+   if(ep.alternate&&img.src!==ep.alternate)img.src=ep.alternate
+   else root.style.setProperty('--still',background(local))
+  }
+  if(ep.still||ep.alternate)img.src=ep.still||ep.alternate
+  root.querySelector('.ep-meta').textContent=[number(n),ep.date&&new Date(ep.date+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'medium'}),ep.minutes&&ep.minutes+' min',ep.rating&&'★ '+ep.rating].filter(Boolean).join(' · ')
   root.querySelector('.ep-copy h3').textContent=ep.name||''
   root.querySelector('p').textContent=ep.summary||'Episode synopsis unavailable.'
   root.querySelector('p').scrollTop=0
   if(select)select.value=String(Math.floor(n/25)*25)
-  if(nav){
-   nav.firstElementChild.disabled=n===0
-   nav.lastElementChild.disabled=n===count-1
-  }
   if(focus){
    button.focus({preventScroll:true})
-   button.scrollIntoView({block:'nearest',inline:'nearest'})
+   if(expanded)button.scrollIntoView({block:'nearest'})
   }
  }
- if(nav){
-  nav.innerHTML=round('left','Previous episode','')+round('right','Next episode','')
-  nav.firstElementChild.onclick=()=>chooseEpisode(selected-1,true)
-  nav.lastElementChild.onclick=()=>chooseEpisode(selected+1,true)
+ // One step per wheel gesture. Let the dialog scroll at the limits.
+ let lastStep=-Infinity
+ rail.onwheel=e=>{
+  if(expanded||e.ctrlKey||e.altKey||e.metaKey)return
+  const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
+  const next=selected+Math.sign(delta)
+  if(!delta||!buttons[next])return
+  e.preventDefault()
+  if(e.timeStamp-lastStep<260||LocalPlayer.busy())return
+  lastStep=e.timeStamp
+  chooseEpisode(next,true)
+ }
+ let start
+ rail.ontouchstart=e=>{start=e.touches.length===1?e.touches[0]:null}
+ rail.ontouchend=e=>{
+  if(!start||expanded||LocalPlayer.busy())return
+  const end=e.changedTouches[0],dx=start.clientX-end.clientX
+  if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(start.clientY-end.clientY)*2)chooseEpisode(selected+Math.sign(dx),true)
+  start=null
  }
  if(select)select.onchange=()=>{
   const index=Number(select.value)
@@ -115,11 +177,13 @@ async function showEpisodes(i,arc=false){
  }
  buttons.forEach((btn,n)=>{
   if(WatchHistory.entry(i,episodeNumber(n)))WatchHistory.paint(i,episodeNumber(n))
-  if(playback.stream)btn.title='Play with Smart stream (P2P). Peers can see your IP and receive pieces.'
+  if(playback.stream)btn.title=streamNotice
   btn.onclick=()=>{
    if(LocalPlayer.busy())return
+   const play=expanded||selected===n
+   if(expanded)showGrid(false)
    chooseEpisode(n,true)
-   playback.stream?.()
+   if(play)playback.stream?.()
   }
   const img=btn.querySelector('img')
   const ep=episodes[n]
@@ -135,11 +199,22 @@ async function showEpisodes(i,arc=false){
  })
  root.onkeydown=e=>{
   if(e.target.closest('select,.episode-playback'))return
+  if(expanded&&e.key==='Escape'){
+   e.preventDefault()
+   showGrid(false)
+   return
+  }
+  if(expanded&&['ArrowUp','ArrowDown'].includes(e.key)){
+   e.preventDefault()
+   const columns=getComputedStyle(rail).gridTemplateColumns.split(' ').length
+   chooseEpisode(selected+(e.key==='ArrowUp'?-columns:columns),true)
+   return
+  }
   const next={ArrowLeft:selected-1,ArrowRight:selected+1,Home:0,End:count-1}[e.key]
   if(next!==undefined){e.preventDefault();chooseEpisode(next,true)}
  }
  const initial=Math.max(0,numbers.indexOf(LocalPlayer.playing(c.aniId)??WatchHistory.latest(i)?.episode))
  chooseEpisode(initial,true)
  modal.scrollTop=0
- if(rail.getBoundingClientRect().bottom>innerHeight)rail.scrollIntoView({block:'end'})
+
 }
