@@ -36,7 +36,7 @@ test('split season, exact episode ID, metadata, duplicate hashes and pagination'
  assert.equal(r.releases.length,2)
  assert.equal(r.releases[1].batch,true)
  assert.deepEqual(r.releases[0],{id:row.id,name:row.title,infoHash:'a'.repeat(40),group:null,
-  fileCount:null,bytes:4294967296,audio:['ja','en'],subtitles:['ar','en'],
+  fileCount:null,bytes:4294967296,audio:['ja','en'],subtitles:['ar','en'],forcedSubtitles:['en'],
   seeders:8,leechers:2,downloads:121,batch:false})
  assert.equal(calls[0].url.searchParams.get('id'),'anilist-127720')
  assert.equal(calls[3].url.searchParams.get('offset'),'2')

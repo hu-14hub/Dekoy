@@ -1,7 +1,7 @@
 import {buffer} from 'node:stream/consumers'
 import {setTimeout as wait} from 'node:timers/promises'
 import {matchEpisode} from './episode-matcher.mjs'
-import {describe,scoreRelease} from './release-score.mjs'
+import {describe,scoreRelease,inspectSubtitles} from './release-score.mjs'
 
 function containerMatches(file,bytes){
  if(/\.(mkv|webm)$/i.test(file.name))return bytes.readUInt32BE(0)===0x1a45dfa3
@@ -19,11 +19,14 @@ export function rankCandidates(releases,preferences={}){
   // Batch codec and size can refer to other files. Apply hard limits later.
   const prior=scoreRelease(hints,{providerTracker:release.tracker},
    {...preferences,maxBytes:Infinity,codecs:[hints.codec]})
-  candidates.push({release,prior:prior.score,trackerSource:prior.trackerSource})
+  candidates.push({release,arabic:hints.arabic,prior:prior.score,trackerSource:prior.trackerSource})
  }
- function confidence({release:r}){
+ function confidence({release:r,arabic}){
   if(r.fileMatch!==undefined)return r.fileMatch?2:-2
-  if(!r.batch)return 0
+  // A generic season label must not put an unconfirmed batch ahead of
+  // a single episode advertising Arabic. Keep exact file evidence first.
+  if(!r.batch)return /^(ar|ara|arabic)([-_]|$)/i.test(preferences.subtitles??'ar')&&
+   ['listed','title'].includes(arabic)?1:0
   if(/\bvol(?:ume)?[ ._-]*\d+/i.test(r.name))return -1
   return /\b(?:batch|complete|season[ ._-]*\d+|s\d+|0*[01]\s*[-~]\s*\d+)\b/i.test(r.name)?1:0
  }
@@ -113,6 +116,8 @@ export async function selectRelease(engine,discovery,{
    const header=await buffer(session.read(0,Math.min(file.length,65536)-1))
    cutoff.signal.removeEventListener('abort',skip)
    if(header.length<12||!containerMatches(file,header))throw Error('Unexpected container header')
+   inspectSubtitles(media,header)
+   attempt.arabic=media.arabic
    const sampling=AbortSignal.any([timeout,...(signal?[signal]:[])])
    const startupMs=performance.now()-startedAt
    const initial=session.availability().verified

@@ -32,7 +32,8 @@ function merge(unique,source,row){
  existing.providerIds[source]??=row.id
  for(const field of ['group','bytes','fileCount','seeders','leechers','downloads'])existing[field]??=row[field]
  if(row.tracker&&(!existing.tracker||row.tracker.at>existing.tracker.at))existing.tracker=row.tracker
- for(const field of ['audio','subtitles']){
+ if(row.name!==existing.name)existing.otherNames=[...new Set([...(existing.otherNames||[]),row.name])].slice(0,4)
+ for(const field of ['audio','subtitles','forcedSubtitles']){
   if(row[field]?.length)existing[field]=[...new Set([...(existing[field]||[]),...row[field]])]
  }
  if(row.batch)existing.batch=true
@@ -62,7 +63,7 @@ function createMultiProvider(sources=defaultSources()){
    try{
     const rows=await sources[provider].files({...release,id},{signal})
     const files=rows.filter(f=>f.bytes>0&&typeof f.name==='string').map(f=>({
-     name:f.name.split(/[\\/]/).at(-1),path:f.name,length:f.bytes
+     name:f.name.split(/[\\/]/).at(-1),path:f.name,length:f.bytes,subtitles:f.subtitles
     }))
     if(files.length)return files
    }catch(error){
@@ -169,7 +170,9 @@ function createMultiProvider(sources=defaultSources()){
    await Promise.all(sparse.map(async release=>{
     const files=await fileHints(release,timer).catch(()=>[])
     if(!files.length)return // WebTorrent supplies the authoritative file list.
-    release.fileMatch=!!matchEpisode(files,{...numbering,episode:value.episode,movie:anime.movie})
+    const matched=matchEpisode(files,{...numbering,episode:value.episode,movie:anime.movie})
+    release.fileMatch=!!matched
+    if(matched?.subtitles?.length)release.episodeSubtitles=matched.subtitles
    }))
   }
   signal?.throwIfAborted()

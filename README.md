@@ -161,7 +161,7 @@ The Node-only selectRelease function in streaming/release-selector.mjs accepts t
 ~~~js
 const result = await discovery.discover({aniId, episode}, {signal})
 const choice = await selectRelease(engine, result, {
-  season, signal, preferences: {resolution:1080, audio:'ja', subtitles:'en', durationSeconds}
+  season, signal, preferences: {resolution:1080, audio:'ja', subtitles:'ar', durationSeconds}
 })
 try {
   console.log(choice.file.name, choice.points, choice.live)
@@ -185,17 +185,25 @@ The episode matcher accepts explicit season/episode tags, filenames with episode
 | Factor | Maximum points |
 | --- | ---: |
 | Verified bytes per second relative to estimated media rate | 25 |
-| Recent payload contributors, connection continuity, startup time and connected peers | 30 |
-| Advertised and verified piece coverage plus contiguous startup bytes | 12 |
-| Proximity to target vertical resolution | 15 |
-| Preferred audio (3) and subtitle (7) languages | 10 |
+| Recent payload contributors, connection continuity, startup time and connected peers | 28 |
+| Advertised and verified piece coverage plus contiguous startup bytes | 9 |
+| Proximity to target vertical resolution | 12 |
+| Preferred audio (3) and subtitle (15) languages | 18 |
 | Codec compatibility | 3 |
 | Selected file size | 2 |
 | Fresh tracker seeder and leecher counts | 3 |
 
-Full observed piece coverage is required. A peer advertisement cannot guarantee eventual delivery. The selector favors a fresh WebTorrent tracker announce, including a zero-seed report. Otherwise it uses a timestamped provider observation at 75% confidence. Confidence falls linearly to zero over five minutes. Unknown, stale, invalid or future counts add no points. Observations are never summed. No extra trackers or scrapes are enabled. The throughput reference defaults to 1 MiB/s when duration is unknown. Codec and quality hints come from filenames and release names. Language preferences use provider metadata. Use preferences.codecs for an allowed list of known codec labels and preferences.maxBytes for a hard file size limit. Unknown codec labels get a lower score.
+Full observed piece coverage is required. A peer advertisement cannot guarantee eventual delivery. The selector favors a fresh WebTorrent tracker announce, including a zero-seed report. Otherwise it uses a timestamped provider observation at 75% confidence. Confidence falls linearly to zero over five minutes. Unknown, stale, invalid or future counts add no points. Observations are never summed. No extra trackers or scrapes are enabled. The throughput reference defaults to 1 MiB/s when duration is unknown. Codec and quality hints come from filenames and release names. Use preferences.codecs for an allowed list of known codec labels and preferences.maxBytes for a hard file size limit. Unknown codec labels get a lower score.
 
 Run node --test --test-timeout=60000 tests/release-selector.mjs after the engine setup above. The test uses generated video and an isolated HTTP tracker with real TCP peers. It requires no public torrents.
+
+### Arabic-aware release scoring (Phase 19.2)
+
+Automatic and Arabic preferences favor Arabic dialogue subtitles across TsukiHime, AnimeTosho, Nyaa and nekoBT. An explicit language preference overrides the default. Discovery combines subtitle metadata and alternate release names for duplicate torrents. The selected episode's language list takes priority over batch metadata.
+
+Smart Stream checks the verified startup buffer (up to 64 KiB) for a complete Matroska track table or MP4 movie box. Embedded Arabic dialogue receives the highest subtitle score, followed by provider listings and explicit title hints. Forced or signs-only tracks receive reduced credit. Missing or incomplete headers leave the existing evidence intact. This check requires no extra reads. A playable release without Arabic can still win when alternatives are unavailable or too slow.
+
+Run **node tests/desktop.cjs --public-arabic** for an opt-in desktop playback test with a temporary profile. This contacts public peers, exposes your IP and may upload pieces. Use only with content you are authorized to share.
 
 ## Progressive MPV playback (Phase 15.4)
 

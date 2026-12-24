@@ -24,7 +24,8 @@ const mushoku=process.argv.includes('--public-mushoku')
 const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
 if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
-const publicTest=provider||flagged||mushoku||process.argv.includes('--public-erased')
+const arabicStream=process.argv.includes('--public-arabic')
+const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
 const live=process.argv.includes('--live')
 let app,p
 async function start(){
@@ -93,8 +94,9 @@ async function publicStream(id){
  const before=new Set(sessions())
  const added=()=>sessions().filter(n=>!before.has(n))
  const aniId=id||(mushoku?127720:21234)
- if(provider){await start();await p.click('nav [data-route=browse]');await p.waitForSelector('input[type=search]')}
- if(flagged||provider){
+ if(arabicStream)environment.LOCALAPPDATA=profile
+ if(provider||arabicStream){await start();await p.click('nav [data-route=browse]');await p.waitForSelector('input[type=search]')}
+ if(flagged||provider||arabicStream){
   await p.evaluate(async id=>{
    const {data}=await new AniClient().request('detail',{id})
    registerAnime(data.Media)
@@ -157,7 +159,12 @@ async function publicStream(id){
   assert.deepEqual(req.postDataJSON().value,{aniId,episode,...(provider?{providers:[provider]}:{})})
   const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,flagged?210000:300000)
   if(provider)assert.deepEqual(first.transfer.providers,[provider])
-  if(provider)assert(observed)
+  if(provider||arabicStream)assert(observed)
+  if(arabicStream){
+   console.log('Arabic evidence',first.transfer.arabic,'MPV subtitle ID',first.subtitleId)
+   assert.equal(first.transfer.arabic,'embedded')
+   assert(first.transfer.arabicTrackIds.includes(first.subtitleId))
+  }
   assert(first.duration>600&&first.transfer.provider&&first.transfer.downloaded<first.transfer.length)
   const modules=execFileSync('powershell.exe',['-NoProfile','-Command',
    '(Get-Process -Id '+app.pid+').Modules.ModuleName'],{windowsHide:true}).toString()
@@ -166,6 +173,7 @@ async function publicStream(id){
    const start=performance.now()
    await command('seek',target)
    const reached=await until(s=>s.state==='playing'&&s.position>=target+0.5&&s.position<target+8&&s.transfer,35000)
+   if(arabicStream)assert.equal(reached.subtitleId,first.subtitleId)
    assert(reached.transfer.downloaded<reached.transfer.length)
    console.log('Seek',target,'advanced in',Math.round(performance.now()-start),'ms')
   }
@@ -174,7 +182,7 @@ async function publicStream(id){
  }finally{
   await command('stop')
   await until(s=>s.state==='stopped'||s.state==='idle'||s.state==='error',10000,true)
-  if(!flagged&&!provider)assert(observed,'Did not observe new torrent sessions')
+  if(!flagged&&!provider&&!arabicStream)assert(observed,'Did not observe new torrent sessions')
   assert.deepEqual(added(),[])
   console.log('No new torrent sessions remain before desktop shutdown')
  }
@@ -261,7 +269,7 @@ async function test(){
   }
   return
  }
- if(provider)return publicStream(Number(process.argv[3]||154587))
+ if(provider||arabicStream)return publicStream(Number(process.argv[3]||154587))
  if(publicTest)return publicStream()
  if(process.argv.includes('--benchmark'))return benchmark()
  fs.mkdirSync(path.join(library,'21'),{recursive:true})

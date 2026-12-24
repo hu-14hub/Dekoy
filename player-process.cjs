@@ -30,6 +30,15 @@ function control(action,value,state){
 function launchPlayer(resolved){
  return spawn(binary,[resolved?'--bridge-source':'--bridge'],{windowsHide:false,stdio:['pipe','pipe','pipe']})
 }
+// Match the native SubtitlePrefs language order. Automatic prefers Arabic.
+async function preferredSubtitles(){
+ const codes=['ar','en','ja','ar','es','pt','fr','de','it','zh','ko','ru','hi','tr','id','th','vi','nl','pl','fa']
+ if(!process.env.LOCALAPPDATA)return 'ar'
+ try{
+  const ini=await require('node:fs/promises').readFile(path.join(process.env.LOCALAPPDATA,'Dekoy','subtitles.ini'),'utf8')
+  return codes[Number(ini.match(/^Preferred language\s*=\s*(\d+)\s*$/im)?.[1])]??'ar'
+ }catch{return 'ar'}
+}
 // Load the P2P dependencies only on an explicit torrent request.
 async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,selectionOptions,durationSeconds,excluded=new Set(),stage=()=>{}}={}){
  const [{createTorrentEngine},{selectRelease},{openStream}]=await Promise.all([
@@ -48,8 +57,9 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
  stage('Connecting to peers')
  const engine=createTorrentEngine(engineOptions)
  try{
+  const subtitles=await preferredSubtitles()
   const select=pool=>selectRelease(engine,{...result,releases:pool},{...selectionOptions,signal,
-   preferences:{durationSeconds,...selectionOptions?.preferences},
+   preferences:{durationSeconds,subtitles,...selectionOptions?.preferences},
    onBatch(first,last,total){stage('Connecting to peers ('+first+'-'+last+' of '+total+')')}
   })
   let choice
@@ -77,7 +87,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   function metrics(stats){
    const tracker=trackerEvidence(stats.tracker,choice.release.tracker)
    const {peers,bytesPerSecond,downloaded,length}=stats
-   return {provider,providers,group,resolution,peers,bytesPerSecond,downloaded,length,
+   return {provider,providers,arabic:choice.media.arabic,arabicTrackIds:choice.media.arabicTrackIds,group,resolution,peers,bytesPerSecond,downloaded,length,
     seeders:tracker?.seeders??null,leechers:tracker?.leechers??null,
     trackerSource:tracker?.source??null,partial:!!result.partial}
   }

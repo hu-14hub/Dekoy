@@ -9,7 +9,7 @@ import {buffer} from 'node:stream/consumers'
 import {createTorrentEngine} from '../streaming/torrent-engine.mjs'
 import {createMultiProvider} from '../streaming/multi-provider.cjs'
 import {selectRelease,rankCandidates} from '../streaming/release-selector.mjs'
-import {describe,weights,scoreRelease,trackerEvidence} from '../streaming/release-score.mjs'
+import {describe,weights,inspectSubtitles,scoreRelease,trackerEvidence} from '../streaming/release-score.mjs'
 import {matchEpisode} from '../streaming/episode-matcher.mjs'
 import WebTorrent from '../streaming/node_modules/webtorrent/index.js'
 import Tracker from '../streaming/node_modules/bittorrent-tracker/server.js'
@@ -54,6 +54,36 @@ test('score weights, language aliases, resolution, codec and size constraints',(
  assert.equal(scoreRelease(a,{}, {codecs:['h264']}),null)
  assert.equal(scoreRelease(b,{}, {maxBytes:100}),null)
  assert.equal(scoreRelease(a).points.tracker,0)
+})
+
+test('Arabic preference works for each indexer and respects explicit language overrides',()=>{
+ for(const provider of ['tsukihime','animetosho','nyaa','nekobt']){
+  const base={provider,name:'Demo 01 1080p',infoHash:'a'.repeat(40),subtitles:['eng']}
+  const ar={...base,infoHash:'b'.repeat(40),subtitles:[]}
+  if(provider==='tsukihime')ar.subtitles=['ARA']
+  if(provider==='nekobt')ar.subtitles=['ar-SA']
+  if(provider==='nyaa')ar.name+=' [Arabic Subs]'
+  if(provider==='animetosho')ar.name+=' [ترجمة عربية]'
+  assert.equal(rankCandidates([base,ar])[0].release,ar)
+  assert.equal(rankCandidates([base,ar],{subtitles:'en'})[0].release,base)
+  const live={state:'complete'}
+  assert(scoreRelease(describe(ar),live).score>scoreRelease(describe(base),live).score)
+  assert(scoreRelease(describe(ar),{peers:1,coverage:1,verifiedBps:1024}).score<scoreRelease(describe(base),live).score)
+ }
+})
+test('subtitle evidence excludes audio, generic multilingual labels and unrelated files',()=>{
+ for(const name of ['Arabic Dub','AR Audio','Multi-Subs','No Arabic Subs','Arabic Signs & Songs','Star Subs']){
+  assert.equal(describe({name,audio:['ar']}).arabic,'unknown')
+ }
+ assert.equal(describe({name:'Demo',subtitles:['ar'],episodeSubtitles:['en']}).arabic,'other')
+ assert.equal(describe({name:'Demo',forcedSubtitles:['ara']}).arabic,'partial')
+ assert.equal(describe({name:'Demo',otherNames:['Demo [Sub Arabic]']}).arabic,'title')
+ assert.equal(describe({name:'Demo'},{name:'Demo [Arabic Subs].mkv'}).arabic,'title')
+ const media=describe({name:'Demo',subtitles:['ar']})
+ for(const header of [Buffer.alloc(0),Buffer.alloc(65536),Buffer.from('1a45dfa3ffff','hex'),Buffer.from('0000003c6d6f6f76','hex')]){
+  inspectSubtitles(media,header)
+  assert.equal(media.arabic,'listed')
+ }
 })
 
 test('fresh tracker evidence is bounded, fades, and never double counts the same swarm',()=>{
@@ -151,6 +181,7 @@ test('live tracker, four competing swarms, unresponsive torrent and batch select
  const slow=join(dir,'Demo.S01E02.1080p.H264.mp4')
  const medium=join(dir,'Demo.S01E02.720p.H264.mp4')
  const otherVideo=join(dir,'Demo.S01E02.1080p.H264.mkv')
+ const arVideo=join(dir,'Arabic.S01E02.720p.H264.mkv')
  const bad=join(dir,'Fake.S01E02.mkv')
  const hevc=join(dir,'Demo [S01E02] [480p] [HEVC].mkv')
  const ffmpeg=resolve('native/DekoyPlayer/build/ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe')
@@ -164,7 +195,7 @@ test('live tracker, four competing swarms, unresponsive torrent and batch select
   await engine.close()
   await Promise.all(clients.map(c=>new Promise(r=>c.destroy(r))))
   await new Promise(r=>tracker.close(r))
-  for(const path of [fast,wrong,slow,hevc,bad,medium,otherVideo])await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e})
+  for(const path of [fast,wrong,slow,hevc,bad,medium,otherVideo,arVideo])await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e})
   assert.deepEqual(await readdir(root),[])
   await rmdir(root);await rmdir(batch);await rmdir(dir)
  })
@@ -247,6 +278,18 @@ test('live tracker, four competing swarms, unresponsive torrent and batch select
  assert.equal(race.release.provider,'nekobt')
  assert.deepEqual(await buffer(race.session.read(0,65535)),bytes.subarray(0,65536))
  await race.session.stop()
+ assert.equal(engine.size,0)
+ // Actual subtitle tracks take priority over an incorrect catalog tag.
+ execFileSync(ffmpeg,['-nostdin','-v','error','-i',fast,'-f','srt','-i','pipe:0',
+  '-map','0:v','-map','1:s','-c','copy','-metadata:s:s:0','language=ara',arVideo],
+  {windowsHide:true,input:'1\n00:00:00,000 --> 00:00:08,000\n\u0645\u0631\u062d\u0628\u0627\n'})
+ const arabicSeed=await seed(arVideo,1024*1024)
+ const compared=await selectRelease(engine,{...request,releases:[{...high,subtitles:['ara']},arabicSeed]},
+  {season:1,sampleMs:1250})
+ assert.equal(compared.release.id,arabicSeed.id)
+ assert.equal(compared.media.arabic,'embedded')
+ assert.equal(compared.attempts.find(a=>a.id===high.id).arabic,'other')
+ await compared.session.stop()
  assert.equal(engine.size,0)
  // A connected swarm can provide metadata but take seconds to deliver a
  // verified header. Once another strong choice exists it must not block startup.

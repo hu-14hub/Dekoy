@@ -134,6 +134,8 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  assert.equal((await post('torrent',value)).state,'loading')
  await post('torrent',value,409)
  const first=await until(s=>s.state==='playing'&&s.position>=0.6)
+ assert.equal(first.transfer.arabic,'embedded')
+ assert.deepEqual(first.transfer.arabicTrackIds,[2])
  assert.equal(first.subtitleId,2)
  assert.equal(first.transferUI,1)
  const initial=first.transfer

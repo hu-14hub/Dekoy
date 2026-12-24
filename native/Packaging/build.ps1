@@ -39,7 +39,7 @@ $files+=@(git -C $root ls-files ':(glob)streaming/*.cjs' ':(glob)streaming/*.mjs
 # Prevent a successful build that silently omits a new Smart Stream module.
 foreach ($module in 'tsukihime-client.cjs','release-discovery.cjs','animetosho-discovery.cjs',
     'nyaa-doh.cjs','nyaa-discovery.cjs','nekobt-discovery.cjs','multi-provider.cjs',
-    'release-selector.mjs','release-score.mjs','torrent-engine.mjs','stream-server.mjs') {
+    'release-selector.mjs','release-score.mjs','subtitle-tracks.mjs','torrent-engine.mjs','stream-server.mjs') {
     if ($files -cnotcontains "streaming/$module") { throw "Missing Smart Stream module $module" }
 }
 # The tracker override is a local package. Install a copy instead of a junction.

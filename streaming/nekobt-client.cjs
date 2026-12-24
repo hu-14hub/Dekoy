@@ -26,7 +26,7 @@ function candidate(row,id,episodeId){
  const group=row.groups?.[0]?.display_name
  return {id:row.id,name:row.title.trim(),infoHash:row.infohash.toLowerCase(),
   bytes:count(row.filesize),fileCount:null,group:typeof group==='string'?group:null,
-  audio:languages(row.audio_lang),subtitles:languages(row.sub_lang,row.fsub_lang),
+  audio:languages(row.audio_lang),subtitles:languages(row.sub_lang),forcedSubtitles:languages(row.fsub_lang),
   seeders:count(row.seeders),leechers:count(row.leechers),downloads:count(row.completed),
   batch:row.batch===true||ids.length>1}
 }
