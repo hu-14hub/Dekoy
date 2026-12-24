@@ -14,7 +14,7 @@ function cooldown(header,now){
 }
 
 // One queue per provider, including retries, across all episodes and callers.
-function createJsonClient({base,name,spacing=450,timeoutMs=8000,attempts=2,backoff=750},
+function createProviderClient({base,name,accept,parse,format,spacing=450,timeoutMs=8000,attempts=2,backoff=750},
  {request=fetch,now=Date.now,sleep=delay}={}){
  const cache=new Map(),pending=new Map()
  let next=0,until=0,tail=Promise.resolve(),bytes=0
@@ -32,7 +32,7 @@ function createJsonClient({base,name,spacing=450,timeoutMs=8000,attempts=2,backo
    const timeout=AbortSignal.timeout(timeoutMs)
    let response
    try{
-    response=await request(base+path,{headers:{Accept:'application/json'},redirect:'error',
+    response=await request(base+path,{headers:{Accept:accept},redirect:'error',
      signal:AbortSignal.any([signal,timeout])})
     if(response.ok){
      if(!response.body)throw new ProviderError('Missing '+name+' response.')
@@ -44,8 +44,8 @@ function createJsonClient({base,name,spacing=450,timeoutMs=8000,attempts=2,backo
       chunks.push(chunk)
      }
      let data
-     try{data=JSON.parse(Buffer.concat(chunks).toString())}
-     catch{throw new ProviderError('Invalid '+name+' JSON.')}
+     try{data=parse(Buffer.concat(chunks).toString())}
+     catch{throw new ProviderError('Invalid '+name+' '+format+'.')}
      return {data,headers:response.headers,size}
     }
     const status=response.status
@@ -114,4 +114,7 @@ function createJsonClient({base,name,spacing=450,timeoutMs=8000,attempts=2,backo
  }
  return {get}
 }
-module.exports={createJsonClient,ProviderError}
+function createJsonClient(options,deps){
+ return createProviderClient({...options,accept:'application/json',format:'JSON',parse:JSON.parse},deps)
+}
+module.exports={createProviderClient,createJsonClient,ProviderError}
