@@ -74,3 +74,34 @@ test('cancellation and provider failure never attach or interrupt playback',asyn
  }
  assert.equal(sent,false)
 })
+
+const {candidates}=require('../streaming/arabic-subtitles.cjs')
+const identity={season:2,episode:1,absoluteEpisode:25,titles:['Jujutsu Kaisen (2023)','JJK S2']}
+function sub(id,name,extra={}){
+ return {...row,episode:1,url:url+(id+1),subtitleFileName:name,...extra}
+}
+test('reject conflicting anime, season, episode and range even with matching release group',()=>{
+ for(const name of ['Other.Anime.S02E01','Jujutsu.Kaisen.S01E01','Jujutsu.Kaisen.S02E02',
+  'Jujutsu.Kaisen.S02E01-E02','Jujutsu Kaisen - 26','Jujutsu.Kaisen.2x02','S02E01E02',
+  'Jujutsu.Kaisen.Season.2.Episode.2','Jujutsu.Kaisen.S02E01.Forced']){
+  assert.deepEqual(candidates([sub(1,name,{releaseGroup:'ABC'})],identity,'ABC'),[],name)
+ }
+})
+test('explicit mapped season and absolute anime numbering, alternate names and duplicate URLs',()=>{
+ const rows=['Jujutsu.Kaisen.S02E01','Jujutsu Kaisen - 025','JJK.2x01'].map((name,i)=>sub(i,name))
+ const result=candidates([...rows,rows[1]],identity)
+ assert.equal(result.length,3)
+ assert(result.every(r=>rows.includes(r)))
+})
+test('CRC tag, source, resolution, codec and group affect ranking without altering metadata',()=>{
+ const video={name:'[Test] Jujutsu.Kaisen.S02E01.1080p.WEB-DL.x265.[AABB1234].mkv',group:'Test'}
+ const rows=['BluRay.1080p.x265','WEB-DL.720p.x264','WEB-DL.1080p.x264','WEB-DL.1080p.HEVC',
+  'WEB-DL.720p','[aabb1234]'].map((name,i)=>sub(i,'Jujutsu.Kaisen.S02E01.'+name,i===4?{releaseGroup:'TEST'}:{}))
+ assert.deepEqual(candidates(rows,identity,video),rows.slice().reverse())
+})
+test('movie aliases rank correctly and exclude episode labels and unrelated releases',()=>{
+ const movie={movie:true,titles:['Your Name.','Kimi no Na wa']}
+ const rows=['Other.Movie.2016','Your.Name.S01E01','Kimi.No.Na.Wa.2016.BRRip.720p','Your.Name.2016.1080p.BluRay']
+  .map((name,i)=>sub(i,name,{season:0,episode:0}))
+ assert.deepEqual(candidates(rows,movie,{name:'Film.BluRay.1080p'}),[rows[3],rows[2]])
+})

@@ -231,6 +231,12 @@ async function arabicPlayback(){
   execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24',
    '-t','80','-c:v','libx264','-preset','ultrafast',path.join(target,'1.mp4')],{windowsHide:true})
  }
+ if(online){
+  for(const id of ['145064','21519']){
+   fs.mkdirSync(path.join(library,id),{recursive:true})
+   fs.copyFileSync(path.join(library,'154587','1.mp4'),path.join(library,id,'1.mp4'))
+  }
+ }
  make(892,'mkv',[0,1,2])
  make(893,'mp4',[0,3])
  make(894,'mkv',[0])
@@ -245,7 +251,7 @@ async function arabicPlayback(){
  }
  async function waitFor(predicate){
   let state
-  for(let i=0;i<100;i++){
+  for(let i=0;i<(online?200:100);i++){
    state=await command('state')
    if(predicate(state))return state
    if(state.state==='error')break
@@ -264,6 +270,17 @@ async function arabicPlayback(){
   console.log('Arabic text verified in MPV after seek')
   await command('stop')
   await waitFor(s=>s.state==='stopped')
+  for(const [aniId,position] of [[145064,7],[21519,54]]){
+   const key={aniId,episode:1}
+   const listing=await command('sources',key)
+   await command('play',{...key,source:listing.sources[0].id})
+   await waitFor(s=>s.externalArabic&&s.subtitleId===1)
+   await command('seek',position)
+   assert((await waitFor(s=>s.position>=position&&s.arabicCue)).externalArabic)
+   console.log('Arabic cue verified',aniId,position)
+   await command('stop')
+   await waitFor(s=>s.state==='stopped')
+  }
   // A forced Arabic track cannot satisfy the dialogue preference.
   fs.writeFileSync(prefs,'[Subtitles]\r\nPreferred language=3\r\n')
   const target=path.join(library,'154587')

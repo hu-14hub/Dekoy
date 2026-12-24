@@ -254,6 +254,8 @@ The player prefers matching release groups, preserves manual track choices and r
 
 Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/desktop.cjs --external` for online subtitle playback with generated video. The optional `node tests/desktop.cjs --public-external` test restricts live discovery to releases listed without Arabic. This exposes your IP and may upload pieces. Use only with content you are authorized to share.
 
+Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
+
 After building Desktop, close the running app and use `node tests/desktop.cjs --arabic` for temporary-profile MKV and MP4 playback checks. The native UI test checks the decoded Arabic cue and manual overrides. The private swarm tests in tests/progressive.mjs check subtitle track selection after seeking and desktop recovery.
 
 In the native window, press **L** to add a local SRT, WebVTT, ASS or SSA subtitle, or drag a file onto the video. Press **C** and choose **Subtitle settings** for language, appearance and synchronization. Use **[** and **]** to shift subtitles earlier or later by 100 ms. Backspace resets the offset. See the [player guide](native/DekoyPlayer/README.md#subtitle-settings) for details.

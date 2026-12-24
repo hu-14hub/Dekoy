@@ -74,12 +74,13 @@ function createEpisodeMapping(options){
  async function seriesTitles(aniId,signal){return (await lookup(aniId,signal)).titles}
  async function subtitleIdentity(value,signal){
   if(!episodeKey(value))return
-  const {imdb,movie,entries,prologue}=await lookup(value.aniId,signal)
+  const {imdb,movie,entries,prologue,titles,absolute}=await lookup(value.aniId,signal)
   if(typeof imdb!=='string'||!/^tt[0-9]{7,12}$/.test(imdb))return
-  if(movie)return value.episode===1?{movie,imdb}:undefined
+  if(movie)return value.episode===1?{movie,imdb,titles}:undefined
   const entry=entries.get(String(value.episode+Number(prologue)))
   if(entry&&!entry.conflict&&entry.season&&entry.seasonEpisode)
-   return {imdb,season:entry.season,episode:entry.seasonEpisode}
+   return {imdb,titles,season:entry.season,episode:entry.seasonEpisode,
+    absoluteEpisode:absolute.get(entry.absoluteEpisode)===entry?entry.absoluteEpisode:null}
  }
  return {mapAnime,mapEpisode,parentSpecial,seriesTitles,subtitleIdentity}
 }
