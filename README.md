@@ -145,7 +145,7 @@ Use one createTorrentEngine() instance per service. Pass a trusted release recor
 
 - Await session.ready for indexed file metadata. Always treat names and paths as untrusted display metadata. Use session.select(index) once to start the selected file. Adjacent files may share boundary pieces.
 - session.read(start,end) returns a Node stream with inclusive byte offsets. A new read replaces the prior reader and prioritizes the requested pieces. Consume it or destroy it. session.stats(offset) reports connected peers, download bytes per second, file bytes downloaded including partial pieces, and contiguous verified bytes from that offset.
-- Await session.stop() in a finally block and engine.close() on shutdown. session.done resolves with reason and cleanupError. A session remains available after a range finishes so another read can seek. Default limits are three sessions, 30 seconds for metadata, 45 seconds without verified progress and 120 seconds without consumer activity. Numbered temporary files live under the OS temporary directory in Dekoy-Torrents. The next engine startup checks abandoned session folders when opening a torrent.
+- Await session.stop() in a finally block and engine.close() on shutdown. session.done resolves with reason and cleanupError. A session remains available after a range finishes so another read can seek. Default limits are four sessions, 30 seconds for metadata, 45 seconds without verified progress and 120 seconds without consumer activity. Numbered temporary files live under the OS temporary directory in Dekoy-Torrents. The next engine startup checks abandoned session folders when opening a torrent.
 - npm audit flags the transitive ip dependency ([GHSA-2p57-rm9w-gvfp](https://github.com/advisories/GHSA-2p57-rm9w-gvfp)). The installed tracker uses ip.toString in its UDP server parser. DEKOY does not start a UDP tracker server or rely on ip.isPublic. Recheck dependencies before distribution.
 
 ## Smart release selector (Phase 15.3)
@@ -164,27 +164,27 @@ try {
 }
 ~~~
 
-### Multi-provider scoring (Phase 16.4)
+### Four-provider smart selection (Phase 18.5)
 
 Pass the Node result from createMultiProvider().discover(value) to selectRelease(engine, result, options) to evaluate merged candidates. Use rankCandidates(result.releases, preferences) for metadata ordering alone. All providers use the same score. Provider IDs, initial score, tracker source and measured score breakdown are recorded on successful probes. Metadata ordering controls which group is evaluated first. Only viable torrents in that group compete on live scores.
 
-Startup time runs from opening the probe to receiving a verified media header. After the header, connection continuity measures the fraction of samples with connected peers. Contributors are connected wires with recent payload traffic. Only verified selected-file bytes count toward throughput. A completed file earns full delivery points even if peers leave. Tests use real loopback swarms with generated media and controlled provider entries. Set DEKOY_LIVE_METADATA=1 when running tests/release-selector.mjs to also rank live provider metadata without joining public swarms.
+Startup time runs from opening the probe to receiving a verified media header. After the header, connection continuity measures the fraction of samples with connected peers. Contributors are connected wires with recent payload traffic. Only verified selected-file bytes count toward throughput. The score blends the full transfer average (25%) with the post-header rate capped at that average (75%). Incomplete files with no further download progress over a sample of at least one second are rejected. A completed file earns full delivery points even if peers leave. Tests use real loopback swarms with generated media and controlled provider entries. Set DEKOY_LIVE_METADATA=1 when running tests/release-selector.mjs to also rank live provider metadata without joining public swarms.
 
 For split seasons, Smart Stream carries AniZip season, episode and unique absolute numbers into filename matching. Season-tagged files use the mapped season and episode. Part or cour labels allow local numbering. Regular episodes exclude OVA, OAD, recap and season-zero extras.
 
-The selector deduplicates by info hash and ranks metadata before opening at most three sessions in parallel. It considers up to 60 candidates by default, advancing only when the current group has no viable choice. At 9 seconds a probe without peers or metadata stops. Connected or metadata-ready probes get up to 27 seconds total by default (configurable via maxProbeMs). The transfer sample lasts up to 1.5 seconds. The player shows batch progress and summarizes rejection reasons. Cancel with AbortSignal. Failed and losing sessions are stopped. Keep the chosen session for the consumer and stop it on completion. Each attempt records measured values or a rejection reason.
+The selector deduplicates by info hash and ranks metadata before opening at most four sessions in parallel. Each round favors a representative from each available provider before filling remaining slots by rank. A shared hash represents all its providers. It considers up to 60 candidates by default, advancing only when the current group has no viable choice. At 9 seconds a probe without peers or metadata stops. Connected or metadata-ready probes get up to 27 seconds total by default (configurable via maxProbeMs). The default transfer sample starts after the header and lasts 1.5 seconds unless the file completes or the probe deadline expires. The player shows batch progress and summarizes rejection reasons. Cancel with AbortSignal. Failed and losing sessions are stopped. Keep the chosen session for the consumer and stop it on completion. Each attempt records measured values or a rejection reason.
 
 The episode matcher accepts explicit season/episode tags, filenames with episode numbers and zero-based specials. Pass season when known and absoluteEpisode only with a confirmed numbering map. Multiple matches, conflicting season markers and missing numbers in series files are rejected. Movie mode accepts a single eligible video. Filename evidence is heuristic. The probe checks verified opening bytes for an EBML or MP4 family signature. It does not decode tracks or guarantee that a filename is accurate.
 
 | Factor | Maximum points |
 | --- | ---: |
-| Verified bytes per second relative to estimated media rate | 30 |
-| Recent payload contributors, connection continuity, startup time and connected peers | 15 |
-| Advertised and verified piece coverage plus contiguous startup bytes | 25 |
-| Proximity to target vertical resolution | 10 |
-| Preferred audio and subtitle languages | 10 |
-| Codec compatibility | 4 |
-| Selected file size | 3 |
+| Verified bytes per second relative to estimated media rate | 25 |
+| Recent payload contributors, connection continuity, startup time and connected peers | 30 |
+| Advertised and verified piece coverage plus contiguous startup bytes | 12 |
+| Proximity to target vertical resolution | 15 |
+| Preferred audio (3) and subtitle (7) languages | 10 |
+| Codec compatibility | 3 |
+| Selected file size | 2 |
 | Fresh tracker seeder and leecher counts | 3 |
 
 Full observed piece coverage is required. A peer advertisement cannot guarantee eventual delivery. The selector favors a fresh WebTorrent tracker announce, including a zero-seed report. Otherwise it uses a timestamped provider observation at 75% confidence. Confidence falls linearly to zero over five minutes. Unknown, stale, invalid or future counts add no points. Observations are never summed. No extra trackers or scrapes are enabled. The throughput reference defaults to 1 MiB/s when duration is unknown. Codec and quality hints come from filenames and release names. Language preferences use provider metadata. Use preferences.codecs for an allowed list of known codec labels and preferences.maxBytes for a hard file size limit. Unknown codec labels get a lower score.

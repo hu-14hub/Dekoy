@@ -49,6 +49,7 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
  const engine=createTorrentEngine(engineOptions)
  try{
   const select=pool=>selectRelease(engine,{...result,releases:pool},{...selectionOptions,signal,
+   preferences:{durationSeconds,...selectionOptions?.preferences},
    onBatch(first,last,total){stage('Connecting to peers ('+first+'-'+last+' of '+total+')')}
   })
   let choice

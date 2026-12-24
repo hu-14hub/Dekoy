@@ -8,7 +8,7 @@ function containerMatches(file,bytes){
  return bytes.toString('ascii',4,8)==='ftyp'
 }
 
-// Both providers share the same ranking. Metadata only orders probe batches.
+// All providers share the same ranking. Metadata only orders probe batches.
 export function rankCandidates(releases,preferences={}){
  const seen=new Set(),candidates=[]
  for(const release of releases){
@@ -27,7 +27,8 @@ export function rankCandidates(releases,preferences={}){
   if(/\bvol(?:ume)?[ ._-]*\d+/i.test(r.name))return -1
   return /\b(?:batch|complete|season[ ._-]*\d+|s\d+|0*[01]\s*[-~]\s*\d+)\b/i.test(r.name)?1:0
  }
- return candidates.sort((a,b)=>confidence(b)-confidence(a)||b.prior-a.prior)
+ for(const candidate of candidates)candidate.confidence=confidence(candidate)
+ return candidates.sort((a,b)=>b.confidence-a.confidence||b.prior-a.prior)
 }
 
 // One engine per service. Caller owns the winning session and must stop it.
@@ -48,14 +49,27 @@ export async function selectRelease(engine,discovery,{
  signal?.throwIfAborted()
  const attempts=[]
  const candidates=rankCandidates(releases,preferences)
- // A long run of one indexer's releases must not crowd the other out of
- // the probe budget. Actual transfer performance still decides the winner.
- const width=Math.min(maxCandidates,3)
- const primary=candidates[0]?.release.provider
- if(primary&&width>1){
-  const other=candidates.findIndex(c=>c.release.provider&&c.release.provider!==primary)
-  if(other>=width)candidates.splice(width-1,0,...candidates.splice(other,1))
+ const width=Math.min(maxCandidates,4,engine.maxSessions??4)
+ if(!Number.isSafeInteger(width)||width<1)throw RangeError('Invalid probe capacity')
+ // Give each indexer a turn, including across batches on smaller engines.
+ // One merged swarm represents every provider that listed it.
+ const represented=new Set()
+ function takeBatch(count){
+  if(width===4)represented.clear()
+  const batch=[]
+  while(batch.length<count){
+   const index=candidates.findIndex(({release:r})=>r.provider&&
+    (!represented.has(r.provider)||Object.keys(r.providerIds??{}).some(id=>!represented.has(id))))
+   if(index<0)represented.clear()
+   const [candidate]=candidates.splice(Math.max(0,index),1)
+   batch.push(candidate)
+   const {provider,providerIds}=candidate.release
+   represented.add(provider)
+   for(const source of Object.keys(providerIds??{}))represented.add(source)
+  }
+  return batch.sort((a,b)=>a.order-b.order)
  }
+ candidates.forEach((candidate,i)=>candidate.order=i)
  async function probe({release,prior},cutoff,shortenWait){
   // Give competing swarms time to connect. Once we have a viable choice,
   // don't let a dead hash hold playback until the full metadata timeout.
@@ -101,27 +115,37 @@ export async function selectRelease(engine,discovery,{
    if(header.length<12||!containerMatches(file,header))throw Error('Unexpected container header')
    const sampling=AbortSignal.any([timeout,...(signal?[signal]:[])])
    const startupMs=performance.now()-startedAt
-   let samples=0,connected=0,stats
+   const initial=session.availability().verified
+   const sampleStart=performance.now()
+   let samples=0,connected=0,stats,firstDownloaded
    for(;;){
     stats=session.stats()
+    firstDownloaded??=stats.downloaded
     samples++
     if(stats.peers>0)connected++
-    if(stats.state==='complete'||performance.now()-started>=sampleMs)break
+    if(stats.state==='complete'||performance.now()-sampleStart>=sampleMs)break
     if(session.state!=='downloading')throw Error('Session ended')
     await wait(50,undefined,{signal:sampling})
    }
    const availability=session.availability()
-   const elapsedMs=performance.now()-started
-   const live={...stats,...availability,elapsedMs,startupMs,connectedFraction:connected/samples,
+   const end=performance.now()
+   const elapsedMs=end-started
+   const measuredMs=Math.max(1,end-sampleStart)
+   const postHeaderBps=Math.max(0,availability.verified-initial)*1000/measuredMs
+   const live={...stats,...availability,measuredMs,postHeaderBps,elapsedMs,startupMs,connectedFraction:connected/samples,
     providerTracker:release.tracker,verifiedBps:availability.verified*1000/elapsedMs}
    attempt.live=live
    if(!live.verified||(!live.peers&&live.verified!==file.length))throw Error('No active transfer')
+   // A large piece can still be in flight. Raw traffic counts only as
+   // liveness, never as verified speed.
+   if(live.verified<file.length&&!postHeaderBps&&stats.downloaded<=firstDownloaded&&measuredMs>=1000)
+    throw Error('No active transfer')
    if(live.coverage<1)throw Error('Incomplete piece coverage')
    const ranking=scoreRelease(media,live,preferences)
    attempt.score=ranking.score
    attempt.points=ranking.points
    attempt.trackerSource=ranking.trackerSource
-   if(stats.state==='complete'||live.verifiedBps>=512*1024)shortenWait()
+   if(stats.state==='complete'||Math.min(live.verifiedBps,postHeaderBps)>=512*1024)shortenWait()
    keep=true
    return {release,file,media,live,...ranking,session}
   }catch(error){
@@ -143,10 +167,10 @@ export async function selectRelease(engine,discovery,{
   }
  }
  const limit=Math.min(maxCandidates,candidates.length)
- for(let i=0;i<limit;i+=3){
+ for(let i=0;i<limit;i+=width){
   signal?.throwIfAborted()
   const cutoff=new AbortController()
-  const batch=candidates.slice(i,Math.min(limit,i+3))
+  const batch=takeBatch(Math.min(limit-i,width))
   onBatch(i+1,i+batch.length,limit)
   let timer
   const shortenWait=()=>{

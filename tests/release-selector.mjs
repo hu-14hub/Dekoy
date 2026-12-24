@@ -99,13 +99,58 @@ test('one provider cannot exhaust the probe budget before the other gets a chanc
  assert.deepEqual(seen,['tsukihime','tsukihime','animetosho'])
 })
 
-test('live tracker, two competing swarms, unresponsive torrent and batch selection',async t=>{
+test('sustained delivery beats a startup burst and respects the media bitrate',()=>{
+ const media=describe({name:'Demo 1080p',bytes:100*1024*1024})
+ const steady={verifiedBps:1024*1024,postHeaderBps:1024*1024}
+ const burst={verifiedBps:2*1024*1024,postHeaderBps:0}
+ const speed=(live,durationSeconds)=>scoreRelease(media,live,{durationSeconds}).points.throughput
+ assert(speed(steady)>speed(burst))
+ assert(speed(steady,200)>speed(steady,50))
+ assert.equal(speed({...burst,state:'complete'}),weights.throughput)
+})
+
+test('four providers share a limited probe budget and merged releases use one slot',async()=>{
+ const releases=['tsukihime','tsukihime','tsukihime','tsukihime','animetosho','nyaa','nekobt'].map((provider,i)=>({
+  provider,name:'Demo 1080p',infoHash:String(i+1).repeat(40)
+ }))
+ const seen=[]
+ const engine={maxSessions:2,open(r){seen.push(r.provider);throw Error('Offline')}}
+ const run=async maxCandidates=>{
+  seen.length=0
+  await assert.rejects(selectRelease(engine,{episode:1,anime:{},releases},{maxCandidates}),/No suitable/)
+ }
+ await run(4)
+ assert.deepEqual(seen,['tsukihime','animetosho','nyaa','nekobt'])
+ releases[0].providerIds={tsukihime:1,nyaa:12}
+ await run(3)
+ assert.deepEqual(seen,['tsukihime','animetosho','nekobt'])
+})
+
+test('a connected peer delivering only a valid header cannot win',async()=>{
+ const file={name:'Demo.S01E02.mp4',path:'Demo.S01E02.mp4',index:0,length:1048576}
+ let stopped=false
+ const engine={open:()=>({
+  state:'downloading',ready:Promise.resolve([file]),select(){},
+  read:()=>[Buffer.from('0000ftypisom')],
+  stats:()=>({state:'downloading',peers:1,downloaded:65536}),
+  availability:()=>({verified:65536,coverage:1,contributors:1}),
+  stop(){stopped=true}
+ })}
+ const releases=[{name:file.name,infoHash:'a'.repeat(40),provider:'nyaa'}]
+ await assert.rejects(selectRelease(engine,{episode:2,anime:{},releases},{season:1,sampleMs:1000}),
+  e=>e.summary==='1 transfer stalled'&&e.attempts[0].live.postHeaderBps===0)
+ assert(stopped)
+})
+
+test('live tracker, four competing swarms, unresponsive torrent and batch selection',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'dekoy-rank-'))
  const root=join(dir,'cache'),batch=join(dir,'batch')
  await mkdir(batch)
  const fast=join(batch,'Demo.S01E02.720p.H264.mkv')
  const wrong=join(batch,'Demo.S01E01.720p.H264.mkv')
  const slow=join(dir,'Demo.S01E02.1080p.H264.mp4')
+ const medium=join(dir,'Demo.S01E02.720p.H264.mp4')
+ const otherVideo=join(dir,'Demo.S01E02.1080p.H264.mkv')
  const bad=join(dir,'Fake.S01E02.mkv')
  const hevc=join(dir,'Demo [S01E02] [480p] [HEVC].mkv')
  const ffmpeg=resolve('native/DekoyPlayer/build/ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe')
@@ -119,7 +164,7 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
   await engine.close()
   await Promise.all(clients.map(c=>new Promise(r=>c.destroy(r))))
   await new Promise(r=>tracker.close(r))
-  for(const path of [fast,wrong,slow,hevc,bad])await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e})
+  for(const path of [fast,wrong,slow,hevc,bad,medium,otherVideo])await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e})
   assert.deepEqual(await readdir(root),[])
   await rmdir(root);await rmdir(batch);await rmdir(dir)
  })
@@ -129,6 +174,8 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  }
  generate(fast,'1280x720',9)
  generate(wrong,'1280x720',2)
+ generate(medium,'1280x720',6)
+ generate(otherVideo,'1920x1080',5)
  generate(slow,'1920x1080',5)
  async function seed(path,limit){
   const client=new WebTorrent({uploadLimit:limit,dht:false,lsd:false,utp:false,natUpnp:false,natPmp:false,
@@ -183,6 +230,24 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  assert.deepEqual(await buffer(result.session.read(0,65535)),bytes.subarray(0,65536))
  await result.session.stop()
  assert.equal(engine.size,0)
+ const middle=await seed(medium,256*1024)
+ const upper=await seed(otherVideo,384*1024)
+ const four=await createMultiProvider({
+  tsukihime:catalog([low]),animetosho:catalog([middle]),
+  nyaa:catalog([upper]),nekobt:catalog([high])
+ }).discover({aniId:1,episode:2})
+ const race=await selectRelease(engine,four,{season:1,sampleMs:1250})
+ assert.equal(race.attempts.length,4)
+ assert.equal(engine.size,1)
+ for(const {provider,live,score} of race.attempts){
+  assert(live.contributors>0&&live.coverage===1&&live.measuredMs>=1250)
+  assert(live.postHeaderBps>0&&live.verifiedBps>0)
+  t.diagnostic(provider+' verified after header '+Math.round(live.postHeaderBps/1024)+' KiB/s, score '+score.toFixed(2))
+ }
+ assert.equal(race.release.provider,'nekobt')
+ assert.deepEqual(await buffer(race.session.read(0,65535)),bytes.subarray(0,65536))
+ await race.session.stop()
+ assert.equal(engine.size,0)
  // A connected swarm can provide metadata but take seconds to deliver a
  // verified header. Once another strong choice exists it must not block startup.
  clients[0].throttleUpload(8192)
@@ -201,14 +266,14 @@ test('live tracker, two competing swarms, unresponsive torrent and batch selecti
  await assert.rejects(selectRelease(engine,{...request,episode:9,releases:[high,low]}),
   e=>e.message==='No suitable release'&&e.summary==='2 no exact episode match')
  assert.equal(engine.size,0)
- const unreachable=['a','b','c','d','e','f'].map((c,i)=>({id:i+10,name:'Demo 1080p H264',infoHash:c.repeat(40)}))
+ const unreachable=['a','b','c','d','e','f','1','2'].map((c,i)=>({id:i+10,name:'Demo 1080p H264',infoHash:c.repeat(40)}))
  const recovered=await selectRelease(engine,{...request,releases:[...unreachable,high]},
   {probeMs:1600,sampleMs:400})
- assert.equal(recovered.attempts.length,7)
- assert.ok(recovered.attempts.slice(0,6).every(a=>a.reason==='no peers connected'))
+ assert.equal(recovered.attempts.length,9)
+ assert.ok(recovered.attempts.slice(0,8).every(a=>a.reason==='no peers connected'))
  assert.equal(recovered.release.id,high.id)
  await recovered.session.stop()
- t.diagnostic('Third probe group succeeded after six unreachable hashes')
+ t.diagnostic('Fallback probe group succeeded after eight unreachable hashes')
  await writeFile(bad,Buffer.alloc(70000))
  const offlineBatch=Array.from({length:24},(_,i)=>({...unreachable[0],id:i+50,infoHash:(i+1).toString(16).padStart(40,'0')}))
  const extended=await selectRelease(engine,{...request,releases:[...offlineBatch,high]},
@@ -244,10 +309,17 @@ if(process.env.DEKOY_LIVE_METADATA==='1')test('rank merged live release metadata
  const service=createMultiProvider()
  for(const [aniId,episode] of [[21234,1],[21,892],[154587,1]]){
   const result=await service.discover({aniId,episode})
+  t.diagnostic(JSON.stringify(result.providers))
+  assert.equal(Object.keys(result.providers).length,4)
   assert.equal(result.partial,false)
   const ranked=rankCandidates(result.releases)
   assert.equal(ranked.length,result.total)
-  assert(ranked.length>0&&ranked.every((r,i)=>Number.isFinite(r.prior)&&(!i||r.prior<=ranked[i-1].prior)))
+  assert(ranked.length>0&&ranked.every(r=>Number.isFinite(r.prior)))
+  assert.equal(new Set(ranked.map(r=>r.release.infoHash)).size,result.total)
+  for(let i=1;i<ranked.length;i++){
+   const prev=ranked[i-1],next=ranked[i]
+   assert(prev.confidence>next.confidence||prev.confidence===next.confidence&&prev.prior>=next.prior)
+  }
   const observed=ranked.filter(r=>r.release.tracker).length
   const fresh=ranked.filter(r=>r.trackerSource==='provider').length
   t.diagnostic(JSON.stringify({aniId,episode,unique:ranked.length,observed,fresh}))

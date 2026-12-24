@@ -34,7 +34,7 @@ async function prepare(root){
 
 export function createTorrentEngine({
  root=join(tmpdir(),'Dekoy-Torrents'),discovery=true,trackers=[],downloadLimit=-1,
- metadataMs=30000,stallMs=45000,idleMs=120000,maxSessions=3
+ metadataMs=30000,stallMs=45000,idleMs=120000,maxSessions=4
 }={}){
  if(!discovery&&trackers.some(t=>!/^http:\/\/127\.0\.0\.1:\d+\/announce$/.test(t)))
   throw Error('Expected loopback trackers')
@@ -54,7 +54,7 @@ export function createTorrentEngine({
   sessions.set(id,session)
   return session
  }
- return {open,get size(){return sessions.size},async close(){
+ return {open,maxSessions,get size(){return sessions.size},async close(){
   closed=true
   return Promise.all([...sessions.values()].map(s=>s.stop()))
  }}

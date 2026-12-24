@@ -1,5 +1,5 @@
 export const weights=Object.freeze({
- throughput:30,connectivity:15,availability:25,quality:10,language:10,codec:4,size:3,tracker:3
+ throughput:25,connectivity:30,availability:12,quality:15,language:10,codec:3,size:2,tracker:3
 })
 const clamp=n=>Math.max(0,Math.min(1,n))
 const aliases={jpn:'ja',eng:'en',japanese:'ja',english:'en',spa:'es',fra:'fr',deu:'de',ger:'de',ara:'ar',chi:'zh',zho:'zh',kor:'ko',por:'pt'}
@@ -40,14 +40,16 @@ export function scoreRelease(media,live={},preferences={}){
   codecs=['h264','hevc','av1','vp9','mpeg2'],maxBytes=Infinity}=preferences
  if(media.codec&&!codecs.includes(media.codec)||media.bytes>maxBytes)return null
  const target=durationSeconds>0&&media.bytes>0?media.bytes/durationSeconds:1024*1024
- const speed=live.verifiedBps||0
+ // Limit the influence of a fast first piece when delivery falls off.
+ const average=live.verifiedBps||0
+ const speed=0.25*average+0.75*Math.min(average,live.postHeaderBps??average)
  const stats=trackerEvidence(live.tracker,live.providerTracker)
  const complete=live.state==='complete'
  const peers=live.peers||0
  const contributors=Math.min(peers,live.contributors||0)
  const responsive=contributors?1/(1+(live.startupMs??0)/4000):0
- const connectivity=0.15*clamp(Math.log2(1+peers)/3)+
-  0.45*clamp(Math.log2(1+contributors)/2)+0.25*responsive+
+ const connectivity=0.05*clamp(Math.log2(1+peers)/3)+
+  0.50*clamp(Math.log2(1+contributors)/2)+0.30*responsive+
   0.15*clamp(live.connectedFraction||0)
  const factors={
   throughput:complete?1:clamp(Math.log2(1+speed/target)/2),
@@ -55,7 +57,7 @@ export function scoreRelease(media,live={},preferences={}){
   // Verified startup data carries more confidence than advertised pieces alone.
   availability:complete?1:0.75*clamp(live.coverage||0)+0.25*clamp((live.buffered||0)/Math.min(media.bytes||Infinity,2*target)),
   quality:media.resolution?Math.min(media.resolution/resolution,resolution/media.resolution):0.45,
-  language:(language(media.audio,audio)+language(media.subtitles,subtitles))/2,
+  language:0.3*language(media.audio,audio)+0.7*language(media.subtitles,subtitles),
   codec:media.codec?(media.codec==='h264'?1:0.9):0.5,
   size:media.bytes?1/(1+media.bytes/1073741824):0.5,
   tracker:stats?stats.confidence*stats.seeders/(stats.seeders+stats.leechers+1):0
