@@ -24,7 +24,8 @@ const mushoku=process.argv.includes('--public-mushoku')
 const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
 if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
-const arabicStream=process.argv.includes('--public-arabic')
+const external=process.argv.includes('--public-external')
+const arabicStream=external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
 const live=process.argv.includes('--live')
 let app,p
@@ -94,6 +95,7 @@ async function publicStream(id){
  const before=new Set(sessions())
  const added=()=>sessions().filter(n=>!before.has(n))
  const aniId=id||(mushoku?127720:21234)
+ if(external)environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'external-release.cjs'))
  if(arabicStream)environment.LOCALAPPDATA=profile
  if(provider||arabicStream){await start();await p.click('nav [data-route=browse]');await p.waitForSelector('input[type=search]')}
  if(flagged||provider||arabicStream){
@@ -160,7 +162,12 @@ async function publicStream(id){
   const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,flagged?210000:300000)
   if(provider)assert.deepEqual(first.transfer.providers,[provider])
   if(provider||arabicStream)assert(observed)
-  if(arabicStream){
+  if(external){
+   const loaded=await until(s=>s.externalArabic&&s.subtitleId>0,25000)
+   console.log('External Arabic track',loaded.subtitleId)
+   await command('seek',21)
+   assert((await until(s=>s.arabicCue&&s.position>=21,18000)).externalArabic)
+  }else if(arabicStream){
    console.log('Arabic evidence',first.transfer.arabic,'MPV subtitle ID',first.subtitleId)
    assert.equal(first.transfer.arabic,'embedded')
    assert(first.transfer.arabicTrackIds.includes(first.subtitleId))
@@ -173,7 +180,8 @@ async function publicStream(id){
    const start=performance.now()
    await command('seek',target)
    const reached=await until(s=>s.state==='playing'&&s.position>=target+0.5&&s.position<target+8&&s.transfer,35000)
-   if(arabicStream)assert.equal(reached.subtitleId,first.subtitleId)
+   if(external)assert(reached.externalArabic&&reached.subtitleId>0)
+   else if(arabicStream)assert.equal(reached.subtitleId,first.subtitleId)
    assert(reached.transfer.downloaded<reached.transfer.length)
    console.log('Seek',target,'advanced in',Math.round(performance.now()-start),'ms')
   }
@@ -216,6 +224,13 @@ async function arabicPlayback(){
   })
   execFileSync(ffmpeg,[...args,'-t','15',path.join(folder,episode+'.'+ext)],{windowsHide:true})
  }
+ const online=process.argv.includes('--external')
+ if(online){
+  const target=path.join(library,'154587')
+  fs.mkdirSync(target,{recursive:true})
+  execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24',
+   '-t','80','-c:v','libx264','-preset','ultrafast',path.join(target,'1.mp4')],{windowsHide:true})
+ }
  make(892,'mkv',[0,1,2])
  make(893,'mp4',[0,3])
  make(894,'mkv',[0])
@@ -238,6 +253,33 @@ async function arabicPlayback(){
   }
   throw Error(JSON.stringify(state))
  }
+ if(online){
+  const value={aniId:154587,episode:1}
+  const {sources}=await command('sources',value)
+  await command('play',{...value,source:sources[0].id})
+  const loaded=await waitFor(s=>s.externalArabic&&s.subtitleId===1)
+  console.log('Arabic SRT attached at',loaded.position)
+  await command('seek',21)
+  assert((await waitFor(s=>s.position>=21&&s.arabicCue)).externalArabic)
+  console.log('Arabic text verified in MPV after seek')
+  await command('stop')
+  await waitFor(s=>s.state==='stopped')
+  // A forced Arabic track cannot satisfy the dialogue preference.
+  fs.writeFileSync(prefs,'[Subtitles]\r\nPreferred language=3\r\n')
+  const target=path.join(library,'154587')
+  fs.renameSync(path.join(target,'1.mp4'),path.join(profile,'base.mp4'))
+  execFileSync(ffmpeg,['-nostdin','-v','error','-i',path.join(profile,'base.mp4'),'-i',path.join(profile,'1.srt'),
+   '-map','0:v','-map','1:s','-c','copy','-metadata:s:s:0','language=ara','-disposition:s:0','forced',path.join(target,'1.mkv')],{windowsHide:true})
+  const changed=await command('sources',value)
+  await command('play',{...value,source:changed.sources[0].id})
+  await waitFor(s=>s.externalArabic&&s.subtitleId===2)
+  await command('seek',21)
+  assert.equal((await waitFor(s=>s.position>=21&&s.arabicCue)).subtitleId,2)
+  console.log('Arabic dialogue selected over forced track')
+  await command('stop')
+  await waitFor(s=>s.state==='stopped')
+  return
+ }
  for(const [episode,preference,expected] of [[892,0,3],[893,0,2],[894,0,1],[895,0,1],[892,3,3],[892,1,1]]){
   fs.writeFileSync(prefs,'[Subtitles]\r\nPreferred language='+preference+'\r\n')
   const value={aniId:21,episode}
@@ -256,7 +298,7 @@ async function arabicPlayback(){
 }
 
 async function test(){
- if(process.argv.includes('--arabic'))return arabicPlayback()
+ if(process.argv.includes('--arabic')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -460,6 +502,6 @@ public class Bounds {
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

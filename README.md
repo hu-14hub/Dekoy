@@ -248,6 +248,12 @@ Start Dekoy through the Windows launcher after building the Phase 9 native playe
 
 Phase 19.1 adds embedded Arabic detection in the native player. **Automatic** prefers Arabic dialogue. Use **C → Subtitle settings → Preferred language** to choose a different language. This step does not download subtitles or adjust their timing.
 
+Phase 19.3 adds automatic external Arabic subtitle discovery for Smart Stream, library videos and files selected from an episode. When Automatic or Arabic is selected and MPV finds no full Arabic track, DEKOY uses AniZip to map the AniList ID to an IMDb title and season/episode or movie. It queries the OpenSubtitles Stremio add-on with that identity and downloads matching Arabic SRT files from Stremio. These services can see your IP and the requested IDs. No video, local path or torrent hash is submitted. Opening an unidentified file from the profile skips lookup.
+
+The player prefers matching release groups, preserves manual track choices and removes the temporary SRT on normal close. Missing mappings, network failures or absent subtitles leave playback running. Timing is unchanged. Use Sync for offsets between editions.
+
+Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/desktop.cjs --external` for online subtitle playback with generated video. The optional `node tests/desktop.cjs --public-external` test restricts live discovery to releases listed without Arabic. This exposes your IP and may upload pieces. Use only with content you are authorized to share.
+
 After building Desktop, close the running app and use `node tests/desktop.cjs --arabic` for temporary-profile MKV and MP4 playback checks. The native UI test checks the decoded Arabic cue and manual overrides. The private swarm tests in tests/progressive.mjs check subtitle track selection after seeking and desktop recovery.
 
 In the native window, press **L** to add a local SRT, WebVTT, ASS or SSA subtitle, or drag a file onto the video. Press **C** and choose **Subtitle settings** for language, appearance and synchronization. Use **[** and **]** to shift subtitles earlier or later by 100 ms. Backspace resets the offset. See the [player guide](native/DekoyPlayer/README.md#subtitle-settings) for details.

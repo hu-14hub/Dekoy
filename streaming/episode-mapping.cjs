@@ -36,7 +36,7 @@ function indexAnime(raw,aniId){
   if(absoluteEpisode)absolute.set(absoluteEpisode,absolute.has(absoluteEpisode)?null:entry)
  }
  const prologue=raw.episodes?.[1]?.seasonNumber===0&&/^(?:episode\s*0+\b|prologue\b)/i.test(raw.episodes[1].title?.en||'')
- return {aid,entries,absolute,prologue,titles:Object.values(raw.titles||{}).filter(t=>typeof t==='string')}
+ return {aid,entries,absolute,prologue,imdb:raw.mappings.imdb_id,movie:raw.mappings.type==='MOVIE',titles:Object.values(raw.titles||{}).filter(t=>typeof t==='string')}
 }
 
 function createEpisodeMapping(options){
@@ -72,6 +72,15 @@ function createEpisodeMapping(options){
   return {aid,eid:hits[0].eid,specialTitles:identity.titles}
  }
  async function seriesTitles(aniId,signal){return (await lookup(aniId,signal)).titles}
- return {mapAnime,mapEpisode,parentSpecial,seriesTitles}
+ async function subtitleIdentity(value,signal){
+  if(!episodeKey(value))return
+  const {imdb,movie,entries,prologue}=await lookup(value.aniId,signal)
+  if(typeof imdb!=='string'||!/^tt[0-9]{7,12}$/.test(imdb))return
+  if(movie)return value.episode===1?{movie,imdb}:undefined
+  const entry=entries.get(String(value.episode+Number(prologue)))
+  if(entry&&!entry.conflict&&entry.season&&entry.seasonEpisode)
+   return {imdb,season:entry.season,episode:entry.seasonEpisode}
+ }
+ return {mapAnime,mapEpisode,parentSpecial,seriesTitles,subtitleIdentity}
 }
-module.exports={createEpisodeMapping}
+module.exports={createEpisodeMapping,sharedMapping:createEpisodeMapping()}

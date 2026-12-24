@@ -179,12 +179,15 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   expiry=setTimeout(stop,120000)
   expiry.unref()
  }
- function start(token,source,prepare=false){
+ function start(token,source,prepare=false,episode=torrent?.value){
   owner=token
   state=torrent?{state:'loading',phase:'Buffering',attempt:torrent.attempt}:{state:source?'loading':'opening'}
   let child
   try{child=launch(Boolean(source))}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
   const job=torrent
+  const subtitles=episode&&require('./streaming/arabic-subtitles.cjs').subtitleSession(episode,job?.stream?.group,line=>{
+   if(child===processHandle&&child.stdin.writable&&!terminal&&!['stopping','error'].includes(state.state))child.stdin.write(line)
+  })
   processHandle=child
   heartbeat()
   let errorText='',terminal=null,nextStats=0
@@ -232,6 +235,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
     update.attempt=job.attempt
     if(update.state==='loading')update.phase='Buffering'
    }
+   if(update.needsArabic===true)subtitles?.request()
    state=update
    clearTimeout(watchdog)
    watchdog=setTimeout(()=>failure('Player stopped responding.'),15000)
@@ -240,6 +244,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    clearTimeout(watchdog)
    clearTimeout(deadline)
    clearTimeout(expiry)
+   if(subtitles)await subtitles.close()
    if(job){
     processHandle=null
     const stream=job.stream
@@ -290,7 +295,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    if(!validProviders(enabled))return reply(400,{message:'Select at least one valid provider.'})
    delete value.providers
   }
-  if(['open','stop','state'].includes(action)&&value!==undefined)return reply(400,{message:'Unexpected argument.'})
+  if(value!==undefined&&(['stop','state'].includes(action)||(action==='open'&&!episodeKey(value))))return reply(400,{message:'Unexpected argument.'})
   if(action==='releases'){
    if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
    const controller=new AbortController()
@@ -323,10 +328,10 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    const match=result.sources.find(s=>s.id===value.source)
    if(!match)return reply(410,{message:result.warning||'Source changed or unavailable. Refresh sources.'})
    if(res.destroyed)return
-   start(token,match.location,action==='prepare')
+   start(token,match.location,action==='prepare',{aniId:value.aniId,episode:value.episode})
   }else if(action==='open'){
    if(processHandle||torrent)return reply(409,{message:'Dekoy Player is already open.'})
-   start(token)
+   start(token,undefined,false,value)
   }else{
    if(owner!==token)return reply(403,{message:'This playback session has ended.'})
    if((processHandle||torrent)&&state.state!=='stopping')heartbeat()

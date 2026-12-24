@@ -420,7 +420,7 @@ const LocalPlayer=(()=>{
    const episode={...target,i,arc,numbers,restart,index:numbers.indexOf(target.episode),
     sourceLabel:select.selectedOptions[0]?.text,title:root.querySelector('h2').getAttribute('aria-label')+' · '+target.label}
    if(stream||select.value==='torrent')send('torrent',{aniId,episode:target.episode},episode)
-   else if(select.value==='picker')send('open',undefined,episode)
+   else if(select.value==='picker')send('open',{aniId,episode:target.episode},episode)
    else send('play',{aniId,episode:target.episode,source:select.value},episode)
   }
   return find

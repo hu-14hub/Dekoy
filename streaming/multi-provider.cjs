@@ -2,7 +2,7 @@ const {createDiscovery}=require('./release-discovery.cjs')
 const {createAnimeToshoDiscovery}=require('./animetosho-discovery.cjs')
 const {createNyaaDiscovery}=require('./nyaa-discovery.cjs')
 const {createNekoBTDiscovery}=require('./nekobt-discovery.cjs')
-const {createEpisodeMapping}=require('./episode-mapping.cjs')
+const {sharedMapping}=require('./episode-mapping.cjs')
 const {createIdentityClient}=require('./media-identity.cjs')
 const {ProviderError}=require('./json-client.cjs')
 const {episodeKey}=require('../media-sources.cjs')
@@ -42,7 +42,7 @@ function merge(unique,source,row){
 
 function defaultSources(){
  // Share the AniZip and AniList queues across adapters, including in-flight reads.
- const mapping=createEpisodeMapping(),identity=createIdentityClient()
+ const mapping=sharedMapping,identity=createIdentityClient()
  return {
   tsukihime:createDiscovery(),
   animetosho:createAnimeToshoDiscovery({mapping,identity}),

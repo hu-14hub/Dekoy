@@ -299,6 +299,10 @@ struct Client {
                 enhancement.update(mpv, hwnd);
                 if (bridge.enabled && !bridge.poll(mpv, hwnd)) break;
                 if (!test && mailbox.dispatch(mpv)) next=video::Clock::now();
+                if (!bridge.subtitleToken.empty()) {
+                    mailbox.attachArabic(mpv,bridge.subtitleToken);
+                    bridge.subtitleToken.clear();
+                }
                 auto* event = mpv_wait_event(mpv, test ? .1 : .03);
                 if (!test && event->event_id==MPV_EVENT_FILE_LOADED) bridge.cues.readChapters(mpv);
                 if (event->event_id==MPV_EVENT_PROPERTY_CHANGE || event->event_id==MPV_EVENT_FILE_LOADED)
@@ -320,7 +324,7 @@ struct Client {
                         enhancement.adapt(mpv,t);
                         if (!test) {
                             const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer);
-                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt);
+                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv));
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
                     }

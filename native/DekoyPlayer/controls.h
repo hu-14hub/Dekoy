@@ -57,6 +57,7 @@ class Mailbox {
     bool unread=false;
     ULONGLONG nextStats=0;
     bool tracksDirty = true;
+    bool dialogue=false, attached=false, known=false;
     int preferred=-1; // -1 locks a manual choice, 0 means Automatic
     std::map<std::wstring,std::string> external;
     void notice(const wchar_t* text) {
@@ -70,6 +71,8 @@ class Mailbox {
         if (mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count) < 0) return;
         std::string match;
         int best=0;
+        known=count>0;
+        dialogue=false;
         const int arabic=languageIndex("ar");
         client.audio.clear();
         client.subs = {{L"Off", "no", true}};
@@ -87,6 +90,7 @@ class Mailbox {
                 auto words=subtitleWords(title);
                 if (arabicTrack(code,words)) {
                     language=arabic;
+                    if (arabicPriority(words,read("forced")=="yes",false,true)>0) dialogue=true;
                     if (preferred==0 || preferred==arabic) {
                         int score=arabicPriority(words,read("forced")=="yes",read("default")=="yes",preferred==0);
                         if (score>best) { match=id; best=score; }
@@ -101,6 +105,11 @@ class Mailbox {
             else if (!lang.empty() && title.find(lang) == std::wstring::npos) title = lang + L" · " + title;
             if (kind=="sub") {
                 if (sidecar) {
+                    if (language==arabic && arabicPriority(subtitleWords(title),read("forced")=="yes",false,true)>0) {
+                        dialogue=true;
+                        // A full sidecar beats signs-only tracks. Embedded dialogue still wins.
+                        if ((preferred==0 || preferred==arabic) && best<5) { best=5; match=id; }
+                    }
                     auto file=wide(read("external-filename"));
                     std::replace(file.begin(),file.end(),L'/',L'\\');
                     if (!file.empty()) {
@@ -127,6 +136,28 @@ class Mailbox {
     }
 
 public:
+    bool needsArabic() const {
+        return known && !tracksDirty && !dialogue && !attached && (preferred==0 || preferred==languageIndex("ar"));
+    }
+    bool externalArabic() const { return attached; }
+    bool arabicCue(mpv_handle* mpv) const {
+        if (!attached) return false;
+        auto text=wide(property(mpv,"sub-text"));
+        return std::any_of(text.begin(),text.end(),[](wchar_t c){ return c>=0x621 && c<=0x64a; });
+    }
+    void attachArabic(mpv_handle* mpv,const std::string& token) {
+        if (tracksDirty) tracks(mpv);
+        if (!needsArabic()) return;
+        std::error_code error;
+        auto dir=std::filesystem::temp_directory_path(error);
+        if (error) return;
+        auto file=(dir/("dekoy-"+token+".ar.srt")).u8string();
+        const char* cmd[]={"sub-add",reinterpret_cast<const char*>(file.c_str()),"select","Arabic - OpenSubtitles","ara",nullptr};
+        if (mpv_command(mpv,cmd)>=0) {
+            attached=true;
+            tracksDirty=true;
+        }
+    }
     void enqueue(std::string key, std::string value) {
         std::lock_guard guard(lock);
         if (!pending.empty() && pending.back().key == key && (key == "volume" || key == "time-pos"))

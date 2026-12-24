@@ -12,6 +12,7 @@ struct Bridge {
         int peers=-1, kib=0, percent=0, providers=0, seeds=-1, attempt=1;
         std::string group;
     } transfer;
+    std::string subtitleToken;
     EpisodeCues cues;
     bool enabled = false;
     std::atomic<int> navigation{0};
@@ -107,6 +108,12 @@ struct Bridge {
         if (split == line.npos) throw std::runtime_error("Invalid control");
         auto key = line.substr(0, split);
         auto arg = line.substr(split + 1);
+        if (key=="arabic") {
+            if (arg.size()!=32 || arg.find_first_not_of("0123456789abcdef")!=arg.npos)
+                throw std::runtime_error("Invalid subtitle token");
+            subtitleToken=arg;
+            return;
+        }
         if (key=="transfer" || key=="transfer2") {
             Transfer sample;
             auto number=[&](int& value,int max){
@@ -181,7 +188,7 @@ struct Bridge {
         return true;
     }
 
-    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt) {
+    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible) {
         double duration{};
         int pause{}, mute{};
         if (!std::isfinite(position)) return;
@@ -198,8 +205,10 @@ struct Bridge {
         muted = mute;
         emit("{\"v\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
+                    "\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,"
                     "\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
-                    paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,static_cast<long long>(subtitle),volume,
+                    paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,
+                    needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",static_cast<long long>(subtitle),volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
     }
 };
