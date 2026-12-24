@@ -51,11 +51,20 @@ function advanced(){
  function select(id,label,values){
   return `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${values.map(v=>`<option value="${v}">${({TV:'TV',TV_SHORT:'TV Short',OVA:'OVA',ONA:'ONA',SCORE_DESC:'Highest rated',POPULARITY_DESC:'Most popular',TRENDING_DESC:'Trending',START_DATE_DESC:'Newest',TITLE_ROMAJI:'Title A–Z'})[v]||human(v)}</option>`).join('')}</select>`
  }
- return `<div class="advanced" onchange="browse()">
+ return `<div class="browse-tools">
+  <div class="categories" role="group" aria-label="Category">
+   ${[['','All'],['SERIES','Series'],['MOVIE','Movies']].map(([value,name])=>
+    `<button data-format="${value}" onclick="$('#format').value=this.dataset.format;browse()">${name}</button>`).join('')}
+  </div>
+  <button class="filter-toggle" aria-expanded="false" aria-controls="browse-filters"
+   onclick="this.setAttribute('aria-expanded',String(!$('#browse-filters').toggleAttribute('hidden')))">${icon('filters')}Filters</button>
+  <div class="sort-shell" onchange="browse()">${icon('sort')}${select('sort','Sort by',MediaModel.sorts)}</div>
+ </div>
+ <div class="advanced" id="browse-filters" hidden onchange="browse()">
  ${select('genre','Genre',MediaModel.genres)}${select('format','Format',['SERIES',...MediaModel.kinds])}
  ${select('season','Season',['WINTER','SPRING','SUMMER','FALL'])}
  ${select('year','Year',Array.from({length:new Date().getFullYear()-1914},(_,n)=>String(new Date().getFullYear()+2-n)))}
- ${select('status','Status',MediaModel.statuses)}${select('sort','Sort by',MediaModel.sorts)}
+ ${select('status','Status',MediaModel.statuses)}
  <button onclick="go(4)">Reset</button></div>`
 }
 function optionsForPage(){
@@ -74,7 +83,7 @@ let searchTimer,generation=0
 function cancelBrowse(){clearTimeout(searchTimer);generation++}
 function displayList(list,more=false,n=1,message=''){
  const empty=page===3
- $('.results').innerHTML=message+(list.length?`<div class="grid${page===4?' landscape-grid':''}">${cards(list,false,page===4)}</div>`:
+ $('.results').innerHTML=message+(list.length?`<div class="grid">${cards(list)}</div>`:
  `<div class="empty">${icon(empty?'list':'search')}<h2>${empty?'Your list is empty':'No matches found'}</h2>
  <p>${empty?'Select + on a title to keep it here.':'Try another title or change the filters.'}</p>
  <button class="ts-button" onclick="go(4)">${empty?'Browse':'Clear filters'}</button></div>`)+
@@ -91,6 +100,13 @@ function offlineMatches(o){
 function browse(debounce=false,n=1){
  cancelBrowse()
  const token=generation,opts=optionsForPage()
+ const sort=$('#sort')
+ sort.options[0].textContent=opts.search?'Relevance':'Most popular'
+ sort.options[0].hidden=!opts.search
+ const format=$('#format').value
+ for(const button of document.querySelectorAll('.categories [data-format]')){
+  button.setAttribute('aria-pressed',button.dataset.format===format)
+ }
  const prior=n===1?[]:Array.from(document.querySelectorAll('.results .card'),el=>Number(el.dataset.id))
  const more=$('.more')
  if(n===1)$('.results').innerHTML='<div class="statusline">Searching AniList…</div>'
@@ -103,7 +119,7 @@ function browse(debounce=false,n=1){
    if(prior.length&&more){
     const items=[...new Set(result.list)].filter(i=>!prior.includes(i))
     const grid=$('.results .grid')
-    grid.insertAdjacentHTML('beforeend',cards(items,false,page===4))
+    grid.insertAdjacentHTML('beforeend',cards(items))
     if(result.more){
      more.disabled=false
      more.textContent='Load more'

@@ -1,5 +1,7 @@
 const $=s=>document.querySelector(s), main=$('main'), modal=$('dialog')
 const paths={
+ filters:'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+ sort:'M3 5h11M3 10h8M3 15h5M18 5v15m-4-4 4 4 4-4',
  pause:'M8 5v14M16 5v14',
  trailer:'M3 9h18v10q0 2-2 2H5q-2 0-2-2ZM3 9L2 5l18-3 1 4ZM8 4l3 3M14 3l3 3M10 12l5 3-5 3Z',
  home:'M3 10L12 3l9 7v10H15v-7H9v7H3Z',
@@ -391,8 +393,8 @@ function render(){
  alignNav()
  if(!page)home()
  else{
-  main.innerHTML=`<section class="library"><h1>${tabs[page]}</h1>
-  ${page===4?`<label>${icon('search')}<input type="search" placeholder="Search by title or genre" aria-label="Search by title or genre"></label>`:''}
+  main.innerHTML=`<section class="library${page===4?' browse-page':''}"><h1>${tabs[page]}</h1>
+  ${page===4?`<label>${icon('search')}<input type="search" placeholder="Search anime by title or genre" aria-label="Search by title or genre"></label>`:''}
   ${page===4?advanced():''}
   <div class="results" aria-live="polite"></div></section>`
   if(preset)$('#format').value=preset

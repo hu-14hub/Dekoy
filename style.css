@@ -438,14 +438,13 @@ dialog .cover+article .title-logo,dialog .ep-message .title-logo{
 /* Use the native picker so dynamic options, type-ahead and change events stay intact. */
 @supports (appearance:base-select) and selector(select::picker(select)){
  @media(forced-colors:none){
-  body .advanced select,body .episode-list :is(.ep-heading,.episode-playback) select,select::picker(select){
+  body :is(.advanced,.sort-shell) select,body .episode-list :is(.ep-heading,.episode-playback) select,select::picker(select){
    appearance:base-select
   }
   select{align-items:center;white-space:nowrap;display:inline-flex;overflow:hidden;text-overflow:ellipsis}
   .library .advanced select{flex-basis:108px;min-width:0}
   .advanced #genre{flex-basis:143px}
   .advanced #status{flex-basis:160px}
-  .advanced #sort{flex-basis:140px}
   .advanced #year{flex-basis:85px}
   .episode-list .ep-heading select{min-width:134px}
   .episode-list .episode-playback select{min-width:min(100%,196px)}

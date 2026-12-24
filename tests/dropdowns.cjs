@@ -28,6 +28,7 @@ const {once}=require('node:events')
    await key('Escape')
    assert(await el.evaluate(s=>s===document.activeElement&&!s.matches(':open')))
   }
+  await p.click(".filter-toggle")
   for(const width of [1798,920,760,390,320]){
    await p.setViewportSize({width,height:width>760?900:720})
    for(const id of ['genre','format','season','year','status','sort'])await inspect('#'+id)

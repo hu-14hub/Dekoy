@@ -8,16 +8,16 @@
 .library>label input::placeholder{color:#c5cad5}
 .library>label:focus-within{outline:2px solid #dfeaffbb;outline-offset:2px}
 .advanced :is(select,button){font:inherit;font-size:14px;height:42px;cursor:pointer}
-.advanced select{
+:is(.advanced,.sort-shell) select{
  flex:1 0 auto;max-width:100%;color-scheme:dark;appearance:none;padding:0 36px 0 17px;
- background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23dce1ef' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),var(--frost);
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23dce1ef' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),var(--frost,none);
  background-position:right 14px center,center;background-repeat:no-repeat
 }
 .advanced button{padding:0 18px;background-color:#eaf1ff24}
 .advanced :is(select:has(option:checked:not([value=""])),button:hover,select:hover){background-color:#ecf2ff3b}
 .advanced select:focus-visible{outline:2px solid white}
 @media(forced-colors:active){
- .advanced select{appearance:auto;background-image:none}
+ :is(.advanced,.sort-shell) select{appearance:auto;background-image:none}
 }
 .more{margin:24px auto;padding:0 20px;min-height:42px;font-size:14px}
 .more:disabled{opacity:.6;cursor:wait}
@@ -174,4 +174,56 @@ dialog .title-preview{
  .preview-controls{flex-wrap:wrap}
  .preview-controls .show-info{padding-block:6px}
  .title-hero{padding-top:145px}
+}
+
+/* Browse shares the Home poster breakpoints. */
+.browse-page{
+ --edge:4vw;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;align-items:center;
+ padding-top:clamp(118px,8.2vw,155px);background:linear-gradient(180deg,#08091422,#080b19a6 63vh,#080912ed 115vh)
+}
+.browse-page h1{margin:0 0 0 var(--edge);font-size:clamp(38px,3vw,52px);letter-spacing:-.055em}
+.browse-page>label{margin:0 var(--edge) 0 0;width:clamp(385px,32vw,560px);height:50px;background-color:#ffffff0e}
+.browse-page :is(.browse-tools,.advanced,.results){grid-column:1/-1;min-width:0}
+.browse-tools,.categories{display:flex;align-items:center;gap:10px}
+.browse-tools{margin:20px var(--edge) 0;flex-wrap:wrap}
+.categories{margin-right:auto}
+.browse-tools button,.browse-tools #sort{
+ display:flex;align-items:center;gap:10px;justify-content:center;border-radius:100px;border:1px solid #ffffff29;
+ background-color:#ffffff0d;color:#f4f6fc;font:650 15px var(--ui-font);height:42px;padding:0 21px;letter-spacing:-.025em;cursor:pointer
+}
+.browse-tools svg{width:19px;height:19px}
+.browse-tools .filter-toggle{padding-inline:17px;min-width:112px}
+.browse-tools :is(button,#sort):hover{background-color:#ffffff22}
+.browse-tools button:is([aria-pressed=true],[aria-expanded=true]){background:#f7f8fa;color:#0a0c12}
+.sort-shell{position:relative}
+.sort-shell svg{position:absolute;top:50%;left:17px;translate:0 -50%;pointer-events:none;z-index:1}
+.browse-tools #sort{padding:0 32px 0 46px;width:180px;justify-content:flex-start}
+.browse-page .advanced[hidden]{display:none}
+.browse-page .advanced{
+ margin:16px var(--edge) 0;max-width:none;background:#10162660;border:1px solid #ffffff21;
+ padding:16px;border-radius:22px;backdrop-filter:blur(24px)
+}
+.browse-page .advanced select{flex:1;min-width:0}
+.browse-page .grid{padding-top:23px;row-gap:24px}
+.browse-page .pic{border-radius:14px}
+.browse-page .card-copy{margin-top:8px}
+.browse-page .card-copy strong{font-size:clamp(15px,1.07vw,20px);letter-spacing:-.035em}
+.browse-page .sub{margin-top:4px;color:#c2c8d7;font-weight:550}
+.browse-page .statusline{margin-top:23px}
+@media(max-width:900px){
+ .browse-page .advanced{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:760px){
+ .browse-page{display:block;padding-top:148px}
+ .browse-page>label{margin:14px var(--edge);width:92vw}
+ .browse-tools{margin-top:14px;gap:8px}
+ .browse-tools button{padding:0 13px}
+ .browse-page .grid{gap:21px 14px}
+}
+@media(max-width:610px){
+ .categories{width:100%}
+ .categories button{flex:1}
+ .browse-tools .sort-shell{margin-left:auto}
+ .browse-tools .filter-toggle{padding-inline:10px;gap:6px}
+ .browse-page .advanced{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}
 }
