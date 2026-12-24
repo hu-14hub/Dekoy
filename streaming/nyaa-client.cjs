@@ -1,6 +1,5 @@
 const https=require('node:https')
 const {Readable}=require('node:stream')
-const sax=require('sax')
 const {createNyaaResolver}=require('./nyaa-doh.cjs')
 const {createProviderClient}=require('./json-client.cjs')
 
@@ -23,7 +22,7 @@ function release(row){
 }
 
 function parseRSS(xml){
- const parser=sax.parser(true,{strictEntities:true})
+ const parser=require('sax').parser(true,{strictEntities:true})
  const stack=[],items=[]
  let channel=false,scanned=0,row,field,text
  function invalid(){throw Error('Invalid RSS')}

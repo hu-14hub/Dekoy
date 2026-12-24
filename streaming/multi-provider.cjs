@@ -1,5 +1,9 @@
 const {createDiscovery}=require('./release-discovery.cjs')
 const {createAnimeToshoDiscovery}=require('./animetosho-discovery.cjs')
+const {createNyaaDiscovery}=require('./nyaa-discovery.cjs')
+const {createNekoBTDiscovery}=require('./nekobt-discovery.cjs')
+const {createEpisodeMapping}=require('./episode-mapping.cjs')
+const {createIdentityClient}=require('./media-identity.cjs')
 const {ProviderError}=require('./json-client.cjs')
 const {episodeKey}=require('../media-sources.cjs')
 
@@ -11,19 +15,39 @@ function failure(error){
 
 // Keep provider IDs separate. Only the v1 info hash identifies the same torrent.
 function merge(unique,source,row){
+ if(typeof row.infoHash!=='string'||!/^[a-f0-9]{40}$/i.test(row.infoHash)||/^0+$/.test(row.infoHash))return false
  const key=row.infoHash.toLowerCase()
  const existing=unique.get(key)
  if(!existing){
   unique.set(key,{...row,infoHash:key,provider:source,providerIds:{[source]:row.id}})
-  return
+  return true
  }
  existing.providerIds[source]??=row.id
- for(const field of ['group','bytes','fileCount'])existing[field]??=row[field]
+ for(const field of ['group','bytes','fileCount','seeders','leechers','downloads'])existing[field]??=row[field]
  if(row.tracker&&(!existing.tracker||row.tracker.at>existing.tracker.at))existing.tracker=row.tracker
+ for(const field of ['audio','subtitles']){
+  if(row[field]?.length)existing[field]=[...new Set([...(existing[field]||[]),...row[field]])]
+ }
+ if(row.batch)existing.batch=true
+ return true
 }
 
-function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnimeToshoDiscovery()}={}){
- const sources={tsukihime,animetosho}
+function defaultSources(){
+ // Share the AniZip and AniList queues across adapters, including in-flight reads.
+ const mapping=createEpisodeMapping(),identity=createIdentityClient()
+ return {
+  tsukihime:createDiscovery(),
+  animetosho:createAnimeToshoDiscovery({mapping,identity}),
+  nyaa:createNyaaDiscovery({mapping,identity}),
+  nekobt:createNekoBTDiscovery()
+ }
+}
+
+// Explicitly supplied providers form a closed set (e.g. private test fixtures).
+function createMultiProvider(sources=defaultSources()){
+ const {animetosho}=sources
+ const entries=['tsukihime','animetosho','nyaa','nekobt'].filter(key=>sources[key])
+ if(!entries.length)throw RangeError('No discovery providers')
  // Indexer file lists are optional. Only accept a matching info hash and
  // always recheck the actual torrent files before opening a stream.
  async function fileHints(release,signal){
@@ -47,15 +71,23 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
   signal?.throwIfAborted()
   const deadline=AbortSignal.timeout(25000)
   const combined=signal?AbortSignal.any([signal,deadline]):deadline
-  // Await both independently. Process results in stable priority order regardless of arrival.
-  let numbering
-  const results=await Promise.all(Object.entries(sources).map(async ([source,provider])=>{
+  // Each adapter owns its mapping even if its downstream feed fails.
+  const mappings={}
+  const results=await Promise.all(entries.map(async source=>{
    try{
-    const data=await provider.discover(value,{signal:combined,onMapping:ids=>{numbering=ids}})
+    const data=await sources[source].discover(value,{signal:combined,expand,
+     onMapping:ids=>{mappings[source]=ids}})
+    if(data.anime?.aniId!=null&&data.anime.aniId!==value.aniId||
+       data.episode!=null&&data.episode!==value.episode||!Array.isArray(data.releases)){
+     delete mappings[source]
+     throw new ProviderError('Mismatched provider response.')
+    }
+    mappings[source]??=data.numbering
     return {source,data}
    }catch(error){return {source,error:failure(error)}}
   }))
   signal?.throwIfAborted()
+  const numbering=mappings.animetosho??mappings.nyaa??mappings.nekobt
   const providers={},unique=new Map(),anime={aniId:value.aniId}
   let scanned=0,truncated=false,duplicates=0,eid
   const errors=[]
@@ -66,19 +98,24 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
     providers[source]=error
     continue
    }
-   Object.assign(anime,data.anime)
-   if(data.eid)eid=data.eid
-   scanned+=data.scanned
-   truncated||=data.truncated
+   // anime.id remains the TsukiHime ID. nekoBT has a separate namespace.
+   if(source==='nekobt')anime.nekobtId=data.anime?.id
+   if(source==='tsukihime'&&data.anime?.id!=null)anime.id=data.anime.id
+   for(const key of ['title','movie','aid']){
+    if(data.anime?.[key]!=null)anime[key]??=data.anime[key]
+   }
+   eid??=data.eid
+   scanned+=data.scanned??0
+   truncated||=!!data.truncated
    let accepted=0
    for(const row of data.releases){
     // Some regular episode buckets contain mislabeled season-zero recaps.
     if(numbering?.specialTitles){
      if(source!=='animetosho')continue
     }else if(value.episode>0&&extra.test(row.name))continue
-    accepted++
     const before=unique.size
-    merge(unique,source,row)
+    if(!merge(unique,source,row))continue
+    accepted++
     if(unique.size===before)duplicates++
    }
    providers[source]={status:200,scanned:data.scanned,accepted,truncated:data.truncated}
@@ -90,7 +127,7 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
   }
   // An episode feed can be empty even when a full season is indexed by aid.
   let expanded=false
-  if((unique.size<=2||expand)&&numbering&&!numbering.specialTitles&&animetosho.batches&&
+  if((unique.size<=2||expand)&&numbering?.aid&&!numbering.specialTitles&&animetosho?.batches&&
      [200,404,504].includes(providers.animetosho.status)&&!anime.movie){
    expanded=true
    try{
@@ -99,8 +136,9 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
     const batchSignal=signal?AbortSignal.any([signal,timeout]):timeout
     const rows=await animetosho.batches(numbering,batchSignal)
     for(const row of rows){
-     if(extra.test(row.name)||unique.has(row.infoHash))continue
-     merge(unique,'animetosho',row)
+     const before=unique.size
+     if(extra.test(row.name)||!merge(unique,'animetosho',row))continue
+     if(unique.size===before)duplicates++
      providers.animetosho.batches=(providers.animetosho.batches||0)+1
      providers.animetosho.accepted=(providers.animetosho.accepted||0)+1
      providers.animetosho.scanned=(providers.animetosho.scanned||0)+1
@@ -112,7 +150,7 @@ function createMultiProvider({tsukihime=createDiscovery(),animetosho=createAnime
     errors.push(providers.animetosho.batchError)
    }
   }
-  // Avoid delaying normal searches. For sparse feeds, use either indexer's
+  // Avoid delaying normal searches. For sparse feeds, use available indexers'
   // file metadata to prioritize a verified match over unconfirmed batches.
   const sparse=[...unique.values()].filter(r=>!r.batch)
   if(expanded&&sparse.length&&sparse.length<=2){

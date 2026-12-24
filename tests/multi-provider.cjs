@@ -81,16 +81,80 @@ test('isolate outages, retain cooldown and reject malformed requests',async()=>{
  await assert.rejects(c.discover(value),{status:429,retryAt:123})
  await assert.rejects(c.discover({...value,episode:-1}),RangeError)
 })
-test('cancellation reaches both providers and overrides partial results',async()=>{
+test('all four start together, merge by hash in stable order and keep mappings separate',async()=>{
+ const started=[],gate=Promise.withResolvers()
+ const sources={}
+ for(const source of ['nekobt','nyaa','animetosho','tsukihime']){
+  sources[source]={async discover(_,opts){
+   started.push(source)
+   if(source==='nekobt')await gate.promise
+   if(source==='animetosho')opts.onMapping({...ids,season:1,seasonEpisode:12})
+   if(source==='nekobt')opts.onMapping({season:2,seasonEpisode:1})
+   if(source==='tsukihime')return primary
+   return {anime:{aniId:value.aniId,...(source==='nekobt'?{id:'s1'}:{})},scanned:1,
+    releases:[{id:source==='nekobt'?'987654321012345678':7,infoHash:'A'.repeat(40),
+     name:'Different name',audio:['ja'],subtitles:['ar'],batch:source==='nekobt'}]}
+  }}
+ }
+ const pending=createMultiProvider(sources).discover(value)
+ assert.deepEqual(started,['tsukihime','animetosho','nyaa','nekobt'])
+ gate.resolve()
+ const r=await pending
+ assert.equal(r.total,1)
+ assert.equal(r.duplicates,3)
+ assert.equal(r.scanned,4)
+ assert.equal(r.numbering.seasonEpisode,12)
+ assert.equal(r.anime.id,4097)
+ assert.equal(r.anime.nekobtId,'s1')
+ assert.deepEqual(r.releases[0].providerIds,{tsukihime:7,animetosho:7,nyaa:7,nekobt:'987654321012345678'})
+ assert.deepEqual(r.releases[0].subtitles,['en','ar'])
+ assert.deepEqual(primary.releases[0].subtitles,['en'])
+ assert.equal(r.releases[0].batch,true)
+})
+
+test('a single surviving provider supplies numbering and keeps distinct hashes with identical titles',async()=>{
+ const nekobt={async discover(_,opts){
+  opts.onMapping({season:22,seasonEpisode:1})
+  return {...primary,releases:['a'.repeat(40),'b'.repeat(40),'bad','0'.repeat(40)]
+   .map((infoHash,id)=>({...primary.releases[0],infoHash,id:String(id+1)}))}
+ }}
+ const r=await createMultiProvider({tsukihime:fail(404),animetosho:fail(504),nyaa:fail(429),nekobt}).discover(value)
+ assert.equal(r.providers.nyaa.retryAt,123)
+ assert.equal(r.partial,true)
+ assert.equal(r.numbering.season,22)
+ assert.equal(r.total,2)
+ assert.equal(r.duplicates,0)
+ assert.equal(r.providers.nekobt.accepted,2)
+})
+
+test('batch expansion merges repeated hashes and retains the other provider ID',async()=>{
+ const animetosho={...secondary([]),batches:async()=>[{...primary.releases[0],id:91,batch:true}]}
+ const r=await createMultiProvider({animetosho,nyaa:ok}).discover(value)
+ assert.equal(r.total,1)
+ assert.equal(r.duplicates,1)
+ assert.deepEqual(r.releases[0].providerIds,{nyaa:7,animetosho:91})
+})
+
+test('invalid provider identity is isolated and all failures preserve retry timing',async()=>{
+ const wrong={discover:async(_,opts)=>{opts.onMapping({season:9});return {...primary,episode:2}}}
+ const providers={tsukihime:fail(404),animetosho:fail(504),nekobt:wrong,nyaa:ok}
+ const r=await createMultiProvider(providers).discover(value)
+ assert.equal(r.providers.nekobt.status,502)
+ assert.equal(r.numbering,undefined)
+ assert.equal(r.total,1)
+ await assert.rejects(createMultiProvider({...providers,nyaa:fail(429)}).discover(value),{status:429,retryAt:123})
+})
+
+test('cancellation reaches all four providers and overrides partial results',async()=>{
  let cancelled=0
  const wait={discover:(_,opts)=>new Promise((resolve,reject)=>{
   opts.signal.addEventListener('abort',()=>{cancelled++;reject(opts.signal.reason)},{once:true})
  })}
  const ac=new AbortController()
- const pending=createMultiProvider({tsukihime:wait,animetosho:wait}).discover(value,{signal:ac.signal})
+ const pending=createMultiProvider({tsukihime:wait,animetosho:wait,nyaa:wait,nekobt:wait}).discover(value,{signal:ac.signal})
  ac.abort()
  await assert.rejects(pending,{name:'AbortError'})
- assert.equal(cancelled,2)
+ assert.equal(cancelled,4)
 })
 if(process.argv.includes('--live'))test('live discovery through the DEKOY releases endpoint',async t=>{
  const server=createDekoyServer()
@@ -98,19 +162,19 @@ if(process.argv.includes('--live'))test('live discovery through the DEKOY releas
  await once(server,'listening')
  const origin='http://127.0.0.1:'+server.address().port
  try{
-  for(const [aniId,episode] of [[21234,1],[21,892],[154587,1]]){
+  for(const [aniId,episode] of [[154587,3],[127720,1],[21234,1],[21519,1],[21,1086]]){
    const response=await fetch(origin+'/player',{method:'POST',headers:{
     origin,'content-type':'application/json','x-dekoy-session':randomUUID()
    },body:JSON.stringify({v:1,action:'releases',value:{aniId,episode}})})
    assert.equal(response.status,200)
    const r=await response.json()
-   const {tsukihime,animetosho}=r.providers
+   assert.deepEqual(Object.keys(r.providers),['tsukihime','animetosho','nyaa','nekobt'])
    t.diagnostic(JSON.stringify({aniId,episode,providers:r.providers,duplicates:r.duplicates,total:r.total}))
    assert.equal(r.partial,false)
    assert.equal(r.anime.aniId,aniId)
    assert.equal(r.episode,episode)
-   assert(tsukihime.accepted>0&&animetosho.accepted>0)
-   assert.equal(r.total,tsukihime.accepted+animetosho.accepted-r.duplicates)
+   assert(Object.values(r.providers).every(p=>p.status===200))
+   assert.equal(r.total,Object.values(r.providers).reduce((sum,p)=>sum+p.accepted,0)-r.duplicates)
    assert.equal(r.total,r.releases.length)
    assert.doesNotMatch(JSON.stringify(r),/infoHash|info_hash|magnet:|nzb_url|torrent_url|attachments/)
    if(aniId===21234){
