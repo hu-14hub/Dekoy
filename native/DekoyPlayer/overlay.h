@@ -62,6 +62,7 @@ private:
             adjust(P::Override,1);
         int& v=prefs.value[row];
         if (row==P::Delay) {
+            manualSync=true;
             v=delta?std::clamp(v+delta,-6000,6000):0;
             change("sub-delay",v/10.);
             if (menu!=SubSettings) feedback(L"Subtitle sync  "+prefs.label(row));
@@ -87,6 +88,7 @@ private:
     float mx = -1, my = -1, scale = 1;
     Rect timeline{}, volumeBar{};
     Snapshot data;
+    bool manualSync=false;
     ULONGLONG activity = GetTickCount64(), hoverStart = activity;
     bool visible = true, raised = false;
     float opacity = 1;
@@ -371,6 +373,7 @@ public:
 inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     mailbox.previewEnabled=menu==SubSettings;
     mailbox.refresh(data);
+    if (!manualSync) prefs.value[SubtitlePrefs::Delay]=int(std::round(data.autoDelay*10));
     if (menu==Captions) updateCaptions();
     for (size_t n=0;n<languageList.size();++n)
         languageList[n].selected=int(n)==prefs.value[SubtitlePrefs::LanguageRow];
@@ -660,7 +663,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             }
             c.text(list[index].label,RectF(left+19,r.top,right-46,r.bottom),15,true);
             if (menu==SubSettings && index!=SubtitlePrefs::Reset) {
-                c.text(prefs.label(index),RectF(right-190,r.top,right-74,r.bottom),14,false,.85f);
+                c.text((index==SubtitlePrefs::Delay && data.autoDelay && !manualSync ? L"Auto " : L"")+prefs.label(index),RectF(right-190,r.top,right-74,r.bottom),14,false,.85f);
                 if (index!=SubtitlePrefs::LanguageRow) c.icon(L'\uE76B',right-57,cy,12);
                 c.icon(L'\uE76C',right-26,cy,12);
             } else if (menu==Captions && list[index].value=="settings") c.icon(L'\uE76C',right-27,cy,13);

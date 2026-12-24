@@ -324,7 +324,7 @@ struct Client {
                         enhancement.adapt(mpv,t);
                         if (!test) {
                             const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer);
-                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv));
+                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState());
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
                     }

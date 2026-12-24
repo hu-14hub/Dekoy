@@ -256,6 +256,14 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Automatic Arabic subtitle synchronization (Phase 19.5)
+
+For automatically selected Arabic dialogue (embedded or downloaded), Desktop compares cue start and end times against a hidden embedded dialogue track in another recognized language. English is preferred. Timing stays local. The player needs at least seven consistent pairs spanning ten seconds of dialogue. It waits for a clear match, so a quiet opening can delay correction. A seek clears incomplete samples.
+
+One constant correction of 0.35 to 10 seconds in either direction can be applied per track. Subtitle settings show **Auto** next to the resulting Sync value. Manual Sync adjustments and reset take precedence for the session. Switching tracks clears an automatic offset. Seeking preserves an established correction. Without a reliable reference, use manual Sync. This does not repair progressive drift, missing scenes or different edits.
+
+Run **node tests/desktop.cjs --sync** with the rebuilt Desktop for generated early, late and aligned tracks. **node tests/desktop.cjs --public-sync** is a separate opt-in Frieren test using a SubsPlease release and a temporary two-second delay in the downloaded Arabic SRT. It exposes your IP and may upload pieces. Use only with content you are authorized to share.
+
 After building Desktop, close the running app and use `node tests/desktop.cjs --arabic` for temporary-profile MKV and MP4 playback checks. The native UI test checks the decoded Arabic cue and manual overrides. The private swarm tests in tests/progressive.mjs check subtitle track selection after seeking and desktop recovery.
 
 In the native window, press **L** to add a local SRT, WebVTT, ASS or SSA subtitle, or drag a file onto the video. Press **C** and choose **Subtitle settings** for language, appearance and synchronization. Use **[** and **]** to shift subtitles earlier or later by 100 ms. Backspace resets the offset. See the [player guide](native/DekoyPlayer/README.md#subtitle-settings) for details.

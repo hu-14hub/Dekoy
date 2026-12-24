@@ -286,6 +286,22 @@ int wmain(int argc,wchar_t** argv) {
     if (!hwnd) return 4;
     folder=std::filesystem::absolute(argv[1]).parent_path();
     if (ui::subtitleFile(folder/L"missing.srt") || ui::subtitleFile(argv[1])) return 9;
+    // A regular cadence has multiple plausible offsets. Sparse or interrupted
+    // samples and implausibly large differences must also remain untouched.
+    for (int mode=0; mode<5; ++mode) {
+        ui::SubtitleSync sync;
+        double t=0;
+        for (int i=0;i<15;++i) {
+            double d=mode==0?2:mode==1?12:mode==2?.2:mode==3?1:-1.25;
+            for (int j=0;j<4;++j) {
+                sync.sample(t,{t-j*.5,t-j*.5+.7},{t-j*.5+d,t-j*.5+d+.7});
+                t+=.5;
+            }
+            if (mode==3 && i%4==3) t+=30;
+            if (mode!=0) t+=.04*((i*i+3*i)%13);
+        }
+        if (sync.correction!=(mode==4?-1.25:0)) { std::fprintf(stderr,"sync %d: %.2f\n",mode,sync.correction); return 14; }
+    }
     ui::SubtitlePrefs initial;
     initial.ini=folder/L"test-subtitles.ini";
     initial.value[ui::SubtitlePrefs::LanguageRow]=0;

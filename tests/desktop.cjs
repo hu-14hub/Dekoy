@@ -24,7 +24,8 @@ const mushoku=process.argv.includes('--public-mushoku')
 const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
 if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
-const external=process.argv.includes('--public-external')
+const publicSync=process.argv.includes('--public-sync')
+const external=publicSync||process.argv.includes('--public-external')
 const arabicStream=external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
 const live=process.argv.includes('--live')
@@ -95,6 +96,7 @@ async function publicStream(id){
  const before=new Set(sessions())
  const added=()=>sessions().filter(n=>!before.has(n))
  const aniId=id||(mushoku?127720:21234)
+ if(publicSync)environment.DEKOY_SYNC_TEST='1'
  if(external)environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'external-release.cjs'))
  if(arabicStream)environment.LOCALAPPDATA=profile
  if(provider||arabicStream){await start();await p.click('nav [data-route=browse]');await p.waitForSelector('input[type=search]')}
@@ -165,6 +167,12 @@ async function publicStream(id){
   if(external){
    const loaded=await until(s=>s.externalArabic&&s.subtitleId>0,25000)
    console.log('External Arabic track',loaded.subtitleId)
+   if(publicSync){
+    await command('seek',127)
+    const synced=await until(s=>s.autoSyncSeconds!==0||s.position>181,62000)
+    console.log('Live correction',synced.autoSyncSeconds,'at',synced.position,synced.syncCues)
+    assert(Math.abs(synced.autoSyncSeconds+2)<.35)
+   }
    await command('seek',21)
    assert((await until(s=>s.arabicCue&&s.position>=21,18000)).externalArabic)
   }else if(arabicStream){
@@ -237,10 +245,27 @@ async function arabicPlayback(){
    fs.copyFileSync(path.join(library,'154587','1.mp4'),path.join(library,id,'1.mp4'))
   }
  }
- make(892,'mkv',[0,1,2])
- make(893,'mp4',[0,3])
- make(894,'mkv',[0])
- make(895,'mkv',[0,1])
+ const syncTest=process.argv.includes('--sync')
+ if(syncTest){
+  const times=[1,2.4,4.5,6,8.7,10.1,11.8,13.6,15.4,18.2,20.8,23.4]
+  const stamp=t=>new Date(Math.round(t*1000)).toISOString().slice(11,23).replace('.',',')
+  for(const [i,offset] of [0,1.6,-.8,0].entries()){
+   const captions=times.map((t,n)=>[n+1,stamp(t+offset)+' --> '+stamp(t+offset+.75),
+    i?'\u0645\u0631\u062d\u0628\u0627 '+n:'Hello '+n].join('\n')).join('\n\n')
+   fs.writeFileSync(path.join(profile,i+'.srt'),captions)
+  }
+  for(const [episode,id] of [[892,1],[893,2],[894,3]]){
+   execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24',
+    '-i',path.join(profile,'0.srt'),'-i',path.join(profile,id+'.srt'),
+    '-map','0:v','-map','1:s','-map','2:s','-metadata:s:s:0','language=eng','-metadata:s:s:1','language=ara',
+    '-t','28','-c:v','libx264','-preset','ultrafast','-c:s','srt',path.join(folder,episode+'.mkv')],{windowsHide:true})
+  }
+ }else{
+  make(892,'mkv',[0,1,2])
+  make(893,'mp4',[0,3])
+  make(894,'mkv',[0])
+  make(895,'mkv',[0,1])
+ }
  await start()
  const token=crypto.randomUUID()
  async function command(action,value){
@@ -251,13 +276,31 @@ async function arabicPlayback(){
  }
  async function waitFor(predicate){
   let state
-  for(let i=0;i<(online?200:100);i++){
+  for(let i=0;i<(syncTest?250:online?200:100);i++){
    state=await command('state')
    if(predicate(state))return state
    if(state.state==='error')break
    await delay(100)
   }
   throw Error(JSON.stringify(state))
+ }
+ if(syncTest){
+  for(const [episode,expected] of [[892,-1.6],[893,.8],[894,0]]){
+   const key={aniId:21,episode}
+   const {sources}=await command('sources',key)
+   await command('play',{...key,source:sources[0].id})
+   const state=await waitFor(s=>s.position>=16)
+   console.log('Sync',episode,state)
+   assert.equal(state.subtitleId,2)
+   assert.equal(state.autoSyncSeconds,expected)
+   await command('seek',20.8)
+   const after=await waitFor(s=>s.position>=20.95)
+   assert.equal(after.autoSyncSeconds,expected)
+   assert(after.arabicCue)
+   await command('stop')
+   await waitFor(s=>s.state==='stopped')
+  }
+  return
  }
  if(online){
   const value={aniId:154587,episode:1}
@@ -315,7 +358,7 @@ async function arabicPlayback(){
 }
 
 async function test(){
- if(process.argv.includes('--arabic')||process.argv.includes('--external'))return arabicPlayback()
+ if(process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -519,6 +562,6 @@ public class Bounds {
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||process.argv.includes('--sync')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

@@ -2,6 +2,7 @@
 #include <mutex>
 #include <map>
 #include "subtitles.h"
+#include "subtitle-sync.h"
 #include <deque>
 #include <string_view>
 
@@ -29,7 +30,7 @@ struct Snapshot {
     std::string style,font;
     double size=0;
 #endif
-    double delay = 0;
+    double delay = 0, autoDelay = 0;
     double time = 0, duration = 0, volume = 100, speed = 1;
     bool paused = false, muted = false, buffering = true;
     std::vector<Choice> audio, subs;
@@ -60,6 +61,46 @@ class Mailbox {
     bool dialogue=false, attached=false, known=false;
     int preferred=-1; // -1 locks a manual choice, 0 means Automatic
     std::map<std::wstring,std::string> external;
+    SubtitleSync sync;
+    std::string syncTarget, syncReference;
+    bool monitoring=false, manualTiming=false;
+    void endMonitor(mpv_handle* mpv) {
+        if (!monitoring) return;
+        mpv_set_property_string(mpv,"secondary-sid","no");
+        monitoring=false;
+    }
+    void resetMonitor(mpv_handle* mpv) {
+        endMonitor(mpv);
+        if (sync.correction && !manualTiming) mpv_set_property_string(mpv,"sub-delay","0");
+        sync={};
+        syncTarget.clear();
+        syncReference.clear();
+    }
+    void monitor(mpv_handle* mpv,double time) {
+        if (sync.done || manualTiming || syncReference.empty() || syncTarget.empty() || tracksDirty) return;
+        if (!monitoring) {
+            if (property(mpv,"sid")!=syncTarget) return;
+            auto secondary=property(mpv,"secondary-sid");
+            if ((secondary!="no" && secondary!="auto" && secondary!="unavailable") ||
+                mpv_set_property_string(mpv,"secondary-sub-visibility","no")<0 ||
+                mpv_set_property_string(mpv,"secondary-sid",syncReference.c_str())<0) {
+                sync.done=true;
+                return;
+            }
+            monitoring=true;
+        }
+        auto read=[&](const char* key){
+            double v{};
+            return mpv_get_property(mpv,key,MPV_FORMAT_DOUBLE,&v)>=0?v:-1.;
+        };
+        sync.sample(time,{read("sub-start"),read("sub-end")},
+                         {read("secondary-sub-start"),read("secondary-sub-end")});
+        if (sync.done) {
+            endMonitor(mpv);
+            if (sync.correction && mpv_set_property(mpv,"sub-delay",MPV_FORMAT_DOUBLE,&sync.correction)<0)
+                sync.correction=0;
+        }
+    }
     void notice(const wchar_t* text) {
         client.error=text;
         errorUntil=GetTickCount64()+2400;
@@ -70,7 +111,8 @@ class Mailbox {
         int64_t count{};
         if (mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count) < 0) return;
         std::string match;
-        int best=0;
+        int best=0, referenceScore=0;
+        std::string reference;
         known=count>0;
         dialogue=false;
         const int arabic=languageIndex("ar");
@@ -86,6 +128,11 @@ class Mailbox {
             int language=languageIndex(code);
             auto title = wide(read("title"));
             bool sidecar=kind=="sub" && read("external")=="yes";
+            if (kind=="sub" && !sidecar && language>0 && language!=arabic) {
+                int score=arabicPriority(subtitleWords(title),read("forced")=="yes",read("default")=="yes",true);
+                if (score && language==languageIndex("en")) score+=8;
+                if (score>referenceScore) { referenceScore=score; reference=id; }
+            }
             if (kind=="sub" && !sidecar) {
                 auto words=subtitleWords(title);
                 if (arabicTrack(code,words)) {
@@ -121,10 +168,15 @@ class Mailbox {
                 auto codec=read("codec");
                 if (codec=="ass" || codec=="ssa") title+=L" · ASS/SSA";
             }
-            bool selected = read("selected") == "yes";
+            bool selected = read("selected") == "yes" && !(kind=="sub" && monitoring && id==syncReference);
             if (kind == "sub" && selected) client.subs.front().selected = false;
             (kind == "audio" ? client.audio : client.subs).push_back({title,id,selected});
         }
+        if (best>=5 && !manualTiming) {
+            if (syncTarget!=match || syncReference!=reference) resetMonitor(mpv);
+            syncTarget=match;
+            syncReference=reference;
+        } else if (!syncTarget.empty()) resetMonitor(mpv);
         tracksDirty = false;
         if (!match.empty()) {
             if (preferred!=0 && preferred!=arabic) preferred=-1;
@@ -136,12 +188,13 @@ class Mailbox {
     }
 
 public:
+    const SubtitleSync& syncState() const { return sync; }
     bool needsArabic() const {
         return known && !tracksDirty && !dialogue && !attached && (preferred==0 || preferred==languageIndex("ar"));
     }
     bool externalArabic() const { return attached; }
     bool arabicCue(mpv_handle* mpv) const {
-        if (!attached) return false;
+        if (!attached && syncTarget.empty()) return false;
         auto text=wide(property(mpv,"sub-text"));
         return std::any_of(text.begin(),text.end(),[](wchar_t c){ return c>=0x621 && c<=0x64a; });
     }
@@ -193,6 +246,12 @@ public:
         }
         for (auto& a : work) {
             int result;
+            if (a.key=="sub-delay") {
+                manualTiming=true;
+                endMonitor(mpv);
+                sync.correction=0;
+            }
+            if (a.key=="sid" || a.key=="language" || a.key=="sub-add") resetMonitor(mpv);
             if (a.key=="language") {
                 prefer(std::stoi(a.value));
                 continue;
@@ -281,6 +340,8 @@ public:
         client.speed = number("speed",1);
         client.prompt=cues.at(time,client.duration,client.speed,next);
         if (tracksDirty) tracks(mpv);
+        monitor(mpv,time);
+        client.autoDelay=sync.correction;
         if (GetTickCount64() >= errorUntil) client.error.clear();
         std::lock_guard guard(lock);
         latest = client;
