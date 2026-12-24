@@ -24,6 +24,37 @@ inline int languageIndex(std::string code) {
     return 0;
 }
 
+// Track metadata only. Never infer a language from the script alone.
+inline std::wstring subtitleWords(std::wstring title) {
+    std::wstring words=L" ";
+    for (auto c:title) {
+        if (c>=L'A' && c<=L'Z') c+=L'a'-L'A';
+        if ((c>=0x064b && c<=0x065f) || c==0x0640) continue; // diacritics and tatweel
+        if ((c>=L'a' && c<=L'z') || (c>=L'0' && c<=L'9') ||
+            (c>=0x0621 && c<=0x064a)) words+=c;
+        else if (words.back()!=L' ') words+=L' ';
+    }
+    if (words.back()!=L' ') words+=L' ';
+    return words;
+}
+inline bool arabicTrack(const std::string& code,const std::wstring& words) {
+    if (languageIndex(code)==languageIndex("ar")) return true;
+    auto tag=subtitleWords(std::wstring(code.begin(),code.end()));
+    if (tag==L" arabic ") return true;
+    if (tag!=L" " && tag!=L" und " && tag!=L" unknown " && tag!=L" unavailable " && tag!=L" mul ") return false;
+    for (auto marker:{L" arabic ",L" العربية ",L" عربي ",L" عربية ",L" العربى ",L" عربيه ",L" بالعربية ",L" ara ",L" ar "})
+        if (words.find(marker)!=std::wstring::npos) return true;
+    return false;
+}
+inline int arabicPriority(const std::wstring& words,bool forced,bool isDefault,bool automatic) {
+    auto has=[&](const wchar_t* term){return words.find(term)!=std::wstring::npos;};
+    bool full=has(L" full ") || has(L" dialogue ") || has(L" كاملة ") || has(L" كامل ");
+    bool partial=forced || has(L" forced ") || has(L" commentary ") ||
+        (!full && (has(L" signs ") || has(L" songs ") || has(L" لافتات ") || has(L" أغاني ")));
+    if (partial) return automatic?0:1;
+    return 10 + (full?4:0) + (isDefault?1:0);
+}
+
 struct SubtitlePrefs {
     enum Row { LanguageRow, Delay, Size, Font, Color, Outline, Background, Position, Override, Reset, RowCount };
     struct Setting {

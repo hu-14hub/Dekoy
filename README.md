@@ -238,6 +238,10 @@ Start Dekoy through the Windows launcher after building the Phase 9 native playe
 
 ### Subtitles
 
+Phase 19.1 adds embedded Arabic detection in the native player. **Automatic** prefers Arabic dialogue. Use **C → Subtitle settings → Preferred language** to choose a different language. This step does not download subtitles or adjust their timing.
+
+After building Desktop, close the running app and use `node tests/desktop.cjs --arabic` for temporary-profile MKV and MP4 playback checks. The native UI test checks the decoded Arabic cue and manual overrides. The private swarm tests in tests/progressive.mjs check subtitle track selection after seeking and desktop recovery.
+
 In the native window, press **L** to add a local SRT, WebVTT, ASS or SSA subtitle, or drag a file onto the video. Press **C** and choose **Subtitle settings** for language, appearance and synchronization. Use **[** and **]** to shift subtitles earlier or later by 100 ms. Backspace resets the offset. See the [player guide](native/DekoyPlayer/README.md#subtitle-settings) for details.
 
 ### Anime playback

@@ -6,6 +6,8 @@ $ffmpeg="$root/ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe"
 $video=if ($Sample) { @('-stream_loop','-1','-i',(Resolve-Path -LiteralPath $Sample).Path,'-c:v','copy') }
 else { @('-f','lavfi','-i','testsrc2=size=960x540:rate=24','-c:v','libx264') }
 "1`n00:00:00,000 --> 00:00:30,000`nEnglish subtitles" | Set-Content -Encoding utf8 "$root/ui.srt"
+$arabic=-join [char[]](0x645,0x631,0x62D,0x628,0x627)
+"1`n00:00:00,000 --> 00:00:30,000`n$arabic" | Set-Content -Encoding utf8 "$root/arabic.srt"
 @"
 ;FFMETADATA1
 [CHAPTER]
@@ -30,8 +32,8 @@ END=30000
 title=Epilogue
 "@ | Set-Content -Encoding ascii "$root/chapters.txt"
 & $ffmpeg -nostdin -v error -y @($video[0..3]) -f lavfi -i anullsrc -i "$root/ui.srt" `
-    -f ffmetadata -i "$root/chapters.txt" -map_chapters 3 -map 0:v:0 -map 1:a -map 1:a -map 2:s -t 30 -c:v $video[5] -c:a aac -c:s srt `
-    -metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn -metadata:s:s:0 language=eng "$root/controls.mkv"
+    -f ffmetadata -i "$root/chapters.txt" -i "$root/arabic.srt" -map_chapters 3 -map 0:v:0 -map 1:a -map 1:a -map 2:s -map 4:s -t 30 -c:v $video[5] -c:a aac -c:s srt `
+    -metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn -metadata:s:s:0 language=eng -metadata:s:s:1 language=ara "$root/controls.mkv"
 if ($LASTEXITCODE) { throw 'UI fixture creation failed' }
 "1`n00:00:00,000 --> 00:00:29,000`nExternal SRT" | Set-Content -Encoding utf8 "$root/字幕 en.srt"
 "WEBVTT`n`n00:00:00.000 --> 00:00:29.000`nExternal VTT" | Set-Content -Encoding utf8 "$root/caption.vtt"

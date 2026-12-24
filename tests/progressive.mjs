@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {existsSync} from 'node:fs'
-import {mkdtemp,readdir,readFile,unlink,rmdir,copyFile,rm} from 'node:fs/promises'
+import {writeFile,mkdtemp,readdir,readFile,unlink,rmdir,copyFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {execFileSync,spawn} from 'node:child_process'
@@ -37,6 +37,7 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  const seeder=new WebTorrent({dht:false,tracker:false,lsd:false,utp:false,natUpnp:false,natPmp:false,
   torrentPort:{host:'127.0.0.1',port:0}})
  const engineOptions={root,discovery:false,downloadLimit:1024*1024}
+ const english=join(dir,'english.srt')
  let stream,child,server,bridge
  t.after(async()=>{
   if(app&&app.exitCode===null){
@@ -54,7 +55,8 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
   await stream?.close()
   server?.close()
   await new Promise(r=>seeder.destroy(r))
-  await unlink(file)
+  if(existsSync(english))await unlink(english)
+  if(existsSync(file))await unlink(file)
   if(existsSync(alternate))await unlink(alternate)
   if(existsSync(root)){
    assert.deepEqual(await readdir(root),[])
@@ -63,8 +65,13 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
   await rmdir(dir)
   if(app)assert.equal(app.exitCode,0)
  })
+ await writeFile(english,'1\n00:00:00,000 --> 00:01:39,000\nHello\n')
  execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=24',
-  '-t','100','-c:v','libx264','-g','24','-preset','ultrafast',...(ext==='mp4'?['-movflags','+faststart']:[]),file],{windowsHide:true})
+  '-i',english,'-f','srt','-i','pipe:0','-map','0:v','-map','1:s','-map','2:s',
+  '-metadata:s:s:0','language=eng','-metadata:s:s:1','language=ara','-disposition:s:0','default',
+  '-disposition:s:1','0','-c:s',ext==='mp4'?'mov_text':'srt',
+  '-t','100','-c:v','libx264','-g','24','-preset','ultrafast',...(ext==='mp4'?['-movflags','+faststart']:[]),file],{windowsHide:true,
+   input:'1\n00:00:00,000 --> 00:01:39,000\nمرحبا\n'})
  const data=await readFile(file)
  const seed=seeder.seed(file,{private:true,announce:[],pieceLength:65536})
  await once(seed,'seed')
@@ -85,7 +92,7 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
   assert.notEqual(other.infoHash,seed.infoHash)
   const backup={name:other.name,infoHash:other.infoHash}
   app=spawn(resolve('DEKOY.exe'),[],{env:{...process.env,
-   WEBVIEW2_USER_DATA_FOLDER:profile,NODE_OPTIONS:'--require=./tests/torrent-fixture.cjs',
+   LOCALAPPDATA:profile,WEBVIEW2_USER_DATA_FOLDER:profile,NODE_OPTIONS:'--require=./tests/torrent-fixture.cjs',
    DEKOY_SWARM_FIXTURE:JSON.stringify({backup,name:seed.name,infoHash:seed.infoHash,port:seeder.address().port,root,marker})}})
   for(let i=0;i<100;i++){
    assert.equal(app.exitCode,null)
@@ -127,6 +134,7 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  assert.equal((await post('torrent',value)).state,'loading')
  await post('torrent',value,409)
  const first=await until(s=>s.state==='playing'&&s.position>=0.6)
+ assert.equal(first.subtitleId,2)
  assert.equal(first.transferUI,1)
  const initial=first.transfer
  assert(!JSON.stringify(first).includes('127.0.0.1'))
@@ -148,12 +156,14 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  assert(after.requests>initial.requests&&after.downloaded<data.length)
  await post('seek',12)
  const back=await until(s=>s.position>=12.5&&s.position<16)
+ assert.equal(back.subtitleId,2)
  assert(back.transfer.downloaded<data.length)
  t.diagnostic('Backward seek reached '+back.position+' seconds before completion')
  if(desktop){
   const began=performance.now()
   await new Promise((resolve,reject)=>seeder.remove(seed.infoHash,e=>e?reject(e):resolve()))
   const retry=await until(s=>s.attempt===2&&s.state==='playing'&&s.position>=0.6)
+  assert.equal(retry.subtitleId,2)
   assert.equal(retry.transfer.provider,ext==='mp4'?'nekoBT':'AnimeTosho')
   assert.equal(retry.transfer.partial,false)
   assert(retry.transfer.downloaded<retry.transfer.length&&retry.transfer.peers>0)

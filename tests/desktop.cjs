@@ -180,7 +180,75 @@ async function publicStream(id){
  }
 }
 
+// Real embedded MPV playback, using silent video and known subtitle track IDs.
+async function arabicPlayback(){
+ const folder=path.join(library,'21')
+ fs.mkdirSync(folder,{recursive:true})
+ environment.LOCALAPPDATA=profile
+ const prefs=path.join(profile,'Dekoy','subtitles.ini')
+ fs.mkdirSync(path.dirname(prefs),{recursive:true})
+ const ffmpeg=path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe')
+ const tracks=[
+  ['eng','English','English dialogue'],
+  ['ara','Signs & Songs','لافتات'],
+  ['und','العَرَبِيَّة • كاملة','مرحبا بكم في الحلقة الأولى'],
+  ['ara','Arabic','أهلاً بكم']
+ ]
+ for(const [i,[,,text]] of tracks.entries()){
+  fs.writeFileSync(path.join(profile,i+'.srt'),'1\n00:00:00,000 --> 00:00:14,000\n'+text+'\n')
+ }
+ function make(episode,ext,ids){
+  const args=['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24']
+  for(const i of ids)args.push('-i',path.join(profile,i+'.srt'))
+  args.push('-map','0:v','-c:v','libx264','-preset','ultrafast','-c:s',ext==='mp4'?'mov_text':'srt')
+  ids.forEach((id,n)=>{
+   const [code,title]=tracks[id]
+   args.push('-map',(n+1)+':s','-metadata:s:s:'+n,'language='+code,'-metadata:s:s:'+n,'title='+title,
+    '-disposition:s:'+n,n===0?'default':id===1?'forced':'0')
+  })
+  execFileSync(ffmpeg,[...args,'-t','15',path.join(folder,episode+'.'+ext)],{windowsHide:true})
+ }
+ make(892,'mkv',[0,1,2])
+ make(893,'mp4',[0,3])
+ make(894,'mkv',[0])
+ make(895,'mkv',[0,1])
+ await start()
+ const token=crypto.randomUUID()
+ async function command(action,value){
+  const response=await fetch(origin+'player',{method:'POST',headers:{origin:origin.slice(0,-1),
+   'content-type':'application/json','x-dekoy-session':token},body:JSON.stringify({v:1,action,value})})
+  assert.equal(response.status,200)
+  return response.json()
+ }
+ async function waitFor(predicate){
+  let state
+  for(let i=0;i<100;i++){
+   state=await command('state')
+   if(predicate(state))return state
+   if(state.state==='error')break
+   await delay(100)
+  }
+  throw Error(JSON.stringify(state))
+ }
+ for(const [episode,preference,expected] of [[892,0,3],[893,0,2],[894,0,1],[895,0,1],[892,3,3],[892,1,1]]){
+  fs.writeFileSync(prefs,'[Subtitles]\r\nPreferred language='+preference+'\r\n')
+  const value={aniId:21,episode}
+  const {sources}=await command('sources',value)
+  await command('play',{...value,source:sources[0].id})
+  const first=await waitFor(s=>s.state==='playing'&&s.position>=1)
+  assert.equal(first.subtitleId,expected,JSON.stringify({episode,preference,first}))
+  await command('seek',7)
+  const after=await waitFor(s=>s.state==='playing'&&s.position>=7.5)
+  assert.equal(after.subtitleId,expected)
+  console.log({episode,preference,track:after.subtitleId,position:after.position})
+  await command('stop')
+  await waitFor(s=>s.state==='stopped')
+ }
+ assert.deepEqual(errors,[])
+}
+
 async function test(){
+ if(process.argv.includes('--arabic'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -384,6 +452,6 @@ public class Bounds {
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest)await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

@@ -27,7 +27,7 @@ void drive(HWND hwnd) {
     }
     switch (step) {
     case 0:
-        if (s.duration<29 || s.time<.4 || s.audio.size()!=2 || s.subs.size()!=2 || !s.subs[1].selected) return;
+        if (s.duration<29 || s.time<.4 || s.audio.size()!=2 || s.subs.size()!=3 || !s.subs[2].selected || s.text!="مرحبا") return;
         if (s.transfer.peers!=3 || s.transfer.kib!=768 || s.transfer.percent!=42 ||
             s.transfer.group!="Test group" || s.height<=0) return;
         key('D');
@@ -87,7 +87,7 @@ void drive(HWND hwnd) {
         if (!s.audio[1].selected) return;
         click(803,492);
         break;
-    case 14: click(790,308); break;
+    case 14: key(VK_HOME); key(VK_DOWN); key(VK_RETURN); break;
     case 15:
         if (!s.subs[1].selected) return;
         key('C'); key(VK_HOME); key(VK_RETURN);
@@ -111,7 +111,7 @@ void drive(HWND hwnd) {
         overlay.loadSub(folder/L"字幕 en.srt");
         break;
     case 18:
-        if (s.subs.size()!=3 || !s.subs.back().selected) return;
+        if (s.subs.size()!=4 || !s.subs.back().selected) return;
         overlay.loadSub(folder/L"caption.vtt");
         break;
     case 19:
@@ -288,7 +288,12 @@ int wmain(int argc,wchar_t** argv) {
     if (ui::subtitleFile(folder/L"missing.srt") || ui::subtitleFile(argv[1])) return 9;
     ui::SubtitlePrefs initial;
     initial.ini=folder/L"test-subtitles.ini";
-    initial.value[ui::SubtitlePrefs::LanguageRow]=1;
+    initial.value[ui::SubtitlePrefs::LanguageRow]=0;
+    if (!ui::arabicTrack("AR-sa",L"") || !ui::arabicTrack("ARA",L"") ||
+        !ui::arabicTrack("und",ui::subtitleWords(L"[Arabic]")) ||
+        ui::arabicTrack("fas",ui::subtitleWords(L"Arabic")) ||
+        ui::arabicTrack("und",ui::subtitleWords(L"Commentary")) ||
+        ui::arabicPriority(ui::subtitleWords(L"Signs & Songs"),false,true,true)) return 13;
     for (int i=0;i<ui::SubtitlePrefs::Reset;++i)
         if (i!=ui::SubtitlePrefs::Delay && !initial.save(i)) return 10;
     window.overlay.prefs.load(initial.ini);

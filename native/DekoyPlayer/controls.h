@@ -57,7 +57,7 @@ class Mailbox {
     bool unread=false;
     ULONGLONG nextStats=0;
     bool tracksDirty = true;
-    int preferred=0;
+    int preferred=-1; // -1 locks a manual choice, 0 means Automatic
     std::map<std::wstring,std::string> external;
     void notice(const wchar_t* text) {
         client.error=text;
@@ -69,6 +69,8 @@ class Mailbox {
         int64_t count{};
         if (mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count) < 0) return;
         std::string match;
+        int best=0;
+        const int arabic=languageIndex("ar");
         client.audio.clear();
         client.subs = {{L"Off", "no", true}};
         for (int64_t n = 0; n < count; ++n) {
@@ -79,14 +81,26 @@ class Mailbox {
             auto id = read("id");
             auto code=read("lang");
             int language=languageIndex(code);
-            std::wstring lang=language?languages[language].name:wide(code);
-            if (kind=="sub" && preferred && preferred==language && match.empty()) match=id;
             auto title = wide(read("title"));
+            bool sidecar=kind=="sub" && read("external")=="yes";
+            if (kind=="sub" && !sidecar) {
+                auto words=subtitleWords(title);
+                if (arabicTrack(code,words)) {
+                    language=arabic;
+                    if (preferred==0 || preferred==arabic) {
+                        int score=arabicPriority(words,read("forced")=="yes",read("default")=="yes",preferred==0);
+                        if (score>best) { match=id; best=score; }
+                    }
+                }
+            }
+            if (kind=="sub" && preferred>0 && preferred==language && match.empty() &&
+                (sidecar || language!=arabic)) match=id;
+            std::wstring lang=language?languages[language].name:wide(code);
             if (title.empty()) title = lang.empty() ?
                 (kind == "audio" ? L"Audio " : L"Subtitles ") + wide(id) : lang;
             else if (!lang.empty() && title.find(lang) == std::wstring::npos) title = lang + L" · " + title;
             if (kind=="sub") {
-                if (read("external")=="yes") {
+                if (sidecar) {
                     auto file=wide(read("external-filename"));
                     std::replace(file.begin(),file.end(),L'/',L'\\');
                     if (!file.empty()) {
@@ -104,9 +118,9 @@ class Mailbox {
         }
         tracksDirty = false;
         if (!match.empty()) {
-            preferred=0;
+            if (preferred!=0 && preferred!=arabic) preferred=-1;
             if (property(mpv,"sid")!=match) {
-                if (mpv_set_property_string(mpv,"sid",match.c_str())<0) notice(L"Language unavailable");
+                if (mpv_set_property_string(mpv,"sid",match.c_str())<0) { preferred=-1; notice(L"Language unavailable"); }
                 else tracksDirty=true;
             }
         }
@@ -159,7 +173,7 @@ public:
                     return !_wcsicmp(entry.first.c_str(),file.c_str());
                 });
                 if (loaded!=external.end()) {
-                    preferred=0;
+                    preferred=-1;
                     if (mpv_set_property_string(mpv,"sid",loaded->second.c_str())<0)
                         notice(L"Subtitle track unavailable");
                     tracksDirty=true;
@@ -168,13 +182,13 @@ public:
                 const char* cmd[]={"sub-add",a.value.c_str(),"cached",nullptr};
                 if (mpv_command(mpv,cmd)<0) notice(L"Could not load subtitle file");
                 else {
-                    preferred=0;
+                    preferred=-1;
                     tracksDirty=true;
                     client.error.clear();
                 }
                 continue;
             }
-            if (a.key=="sid") preferred=0;
+            if (a.key=="sid") preferred=-1;
             if (a.key == "cycle") {
                 const char* cmd[] = {"cycle", a.value.c_str(), nullptr};
                 result = mpv_command(mpv,cmd);

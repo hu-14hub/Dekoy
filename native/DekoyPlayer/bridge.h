@@ -192,12 +192,14 @@ struct Bridge {
         if (mpv_get_property(mpv, "pause", MPV_FORMAT_FLAG, &pause) < 0 ||
             mpv_get_property(mpv, "mute", MPV_FORMAT_FLAG, &mute) < 0 ||
             mpv_get_property(mpv, "volume", MPV_FORMAT_DOUBLE, &volume) < 0) return;
+        int64_t subtitle=0;
+        mpv_get_property(mpv,"sid",MPV_FORMAT_INT64,&subtitle);
         paused = pause;
         muted = mute;
         emit("{\"v\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
-                    "\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
-                    paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,volume,
+                    "\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
+                    paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,static_cast<long long>(subtitle),volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
     }
 };
