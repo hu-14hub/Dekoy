@@ -25,6 +25,7 @@ const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
 if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
 const publicSync=process.argv.includes('--public-sync')
+const monoTest=process.argv.includes('--mono')
 const external=publicSync||process.argv.includes('--public-external')
 const arabicStream=external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
@@ -162,6 +163,10 @@ async function publicStream(id){
  try{
   assert.deepEqual(req.postDataJSON().value,{aniId,episode,...(provider?{providers:[provider]}:{})})
   const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,flagged?210000:300000)
+  if(process.env.DEKOY_MONO_TEST){
+   const sample=await until(s=>s.mono?.signal>10,12000)
+   console.log('Public audio',sample.mono)
+  }
   if(provider)assert.deepEqual(first.transfer.providers,[provider])
   if(provider||arabicStream)assert(observed)
   if(external){
@@ -260,7 +265,7 @@ async function arabicPlayback(){
     '-map','0:v','-map','1:s','-map','2:s','-metadata:s:s:0','language=eng','-metadata:s:s:1','language=ara',
     '-t','28','-c:v','libx264','-preset','ultrafast','-c:s','srt',path.join(folder,episode+'.mkv')],{windowsHide:true})
   }
- }else{
+ }else if(!monoTest){
   make(892,'mkv',[0,1,2])
   make(893,'mp4',[0,3])
   make(894,'mkv',[0])
@@ -283,6 +288,40 @@ async function arabicPlayback(){
    await delay(100)
   }
   throw Error(JSON.stringify(state))
+ }
+ if(process.argv.includes('--mono')){
+  for(const [episode,ext] of [[892,'mp4'],[893,'mkv']]){
+   execFileSync(ffmpeg,['-nostdin','-v','error','-y','-stream_loop','5','-i',path.join(build,'Playback sample.mp4'),
+    '-map','0:v','-map','0:a','-c','copy',path.join(folder,episode+'.'+ext)],{windowsHide:true})
+   const key={aniId:21,episode}
+   const {sources}=await command('sources',key)
+   const start=performance.now()
+   await command('play',{...key,source:sources[0].id})
+   const first=await waitFor(s=>s.state==='playing'&&s.position>=1)
+   console.log('Local',ext,'to 1s',Math.round(performance.now()-start),first.mono)
+   if(!environment.DEKOY_DISABLE_MONO)assert(first.mono.ready&&first.mono.signal>10)
+   else assert.equal(first.mono.frames,0)
+   await command('pause',true)
+   await waitFor(s=>s.state==='paused')
+   await delay(200)
+   const paused=await command('state')
+   await delay(350)
+   assert.equal((await command('state')).mono.frames,paused.mono.frames)
+   await command('pause',false)
+   let previous=first
+   for(const target of [18,3]){
+    const began=performance.now()
+    await command('seek',target)
+    const reached=await waitFor(s=>s.position>=target+.5&&s.position<target+3)
+    console.log('Local',ext,'seek',target,Math.round(performance.now()-began),reached.mono)
+    assert(reached.mono.epoch>previous.mono.epoch)
+    if(!environment.DEKOY_DISABLE_MONO)assert(reached.mono.signal>previous.mono.signal)
+    previous=reached
+   }
+   await command('stop')
+   await waitFor(s=>s.state==='stopped')
+  }
+  return
  }
  if(syncTest){
   for(const [episode,expected] of [[892,-1.6],[893,.8],[894,0]]){
@@ -358,7 +397,7 @@ async function arabicPlayback(){
 }
 
 async function test(){
- if(process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--external'))return arabicPlayback()
+ if(monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -562,6 +601,6 @@ public class Bounds {
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||process.argv.includes('--sync')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||monoTest||process.argv.includes('--sync')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

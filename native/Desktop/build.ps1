@@ -34,7 +34,7 @@ if ($DistributionDir) {
     $flags=@('-DDEKOY_PACKAGED')
     $root=(Resolve-Path $DistributionDir).Path
 }
-& "$tools/clang++.exe" @flags -std=c++20 -O2 -Wall -Wextra -Werror -municode -mwindows -static -DUNICODE -D_UNICODE -fms-extensions -DDEKOY_EMBEDDED "-I$player/build/mpv/include" "$player/main.cpp" "$sdk/mpv.lib" "-Wl,--delayload=libmpv-2.dll" -ldelayimp -ld2d1 -ldwrite -ld3d11 -ldxgi -lcomdlg32 -lgdi32 -isystem "$native/include" "$PSScriptRoot/main.cpp" "$native/x64/WebView2Loader.dll.lib" "$sdk/desktop.res" -ldwmapi -lole32 -lshell32 -luuid -o "$root/DEKOY.exe"
+& "$tools/clang++.exe" @flags -std=c++20 -O2 -Wall -Wextra -Werror -municode -mwindows -static -DUNICODE -D_UNICODE -fms-extensions -DDEKOY_EMBEDDED "-I$player/build/mpv/include" "$player/main.cpp" "$sdk/mpv.lib" "-Wl,--delayload=libmpv-2.dll" -ldelayimp -lmmdevapi -ld2d1 -ldwrite -ld3d11 -ldxgi -lcomdlg32 -lgdi32 -isystem "$native/include" "$PSScriptRoot/main.cpp" "$native/x64/WebView2Loader.dll.lib" "$sdk/desktop.res" -ldwmapi -lole32 -lshell32 -luuid -o "$root/DEKOY.exe"
 if ($LASTEXITCODE) { throw 'Desktop build failed' }
 Copy-Item "$native/x64/WebView2Loader.dll" "$root/WebView2Loader.dll" -Force
 Copy-Item "$sdk/LICENSE.txt" "$root/WebView2Loader.LICENSE.txt" -Force

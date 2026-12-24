@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include "cues.h"
 #include "subtitle-sync.h"
+#include "mono.h"
 #include <charconv>
 #include <string_view>
 
@@ -189,7 +190,7 @@ struct Bridge {
         return true;
     }
 
-    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible,const ui::SubtitleSync& sync) {
+    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible,const ui::SubtitleSync& sync,const audio::Mono& mono) {
         double duration{};
         int pause{}, mute{};
         if (!std::isfinite(position)) return;
@@ -207,9 +208,11 @@ struct Bridge {
         emit("{\"v\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,"
+                    "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"
                     "\"syncCues\":[%zu,%zu],\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,
-                    needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",sync.arabic.size(),sync.reference.size(),sync.correction,static_cast<long long>(subtitle),volume,
+                    needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",
+                    mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),sync.arabic.size(),sync.reference.size(),sync.correction,static_cast<long long>(subtitle),volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
     }
 };

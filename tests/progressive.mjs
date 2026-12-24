@@ -28,6 +28,7 @@ test('range boundaries and adaptive buffer',()=>{
 
 for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  const desktop=process.env.DEKOY_EMBEDDED_TEST==='1'
+ const mono=desktop&&process.env.DEKOY_MONO_TEST==='1'
  const dir=await mkdtemp(join(tmpdir(),'dekoy-mpv-'))
  const marker=join(dir,'ready')
  let app,profile
@@ -67,7 +68,8 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  })
  await writeFile(english,'1\n00:00:00,000 --> 00:01:39,000\nHello\n')
  execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=24',
-  '-i',english,'-f','srt','-i','pipe:0','-map','0:v','-map','1:s','-map','2:s',
+  '-i',english,'-f','srt','-i','pipe:0',...(mono?['-stream_loop','-1','-i',join(build,'Playback sample.mp4')]:[]),
+  '-map','0:v','-map','1:s','-map','2:s',...(mono?['-map','3:a','-c:a','copy']:[]),
   '-metadata:s:s:0','language=eng','-metadata:s:s:1','language=ara','-disposition:s:0','default',
   '-disposition:s:1','0','-c:s',ext==='mp4'?'mov_text':'srt',
   '-t','100','-c:v','libx264','-g','24','-preset','ultrafast',...(ext==='mp4'?['-movflags','+faststart']:[]),file],{windowsHide:true,
@@ -131,9 +133,11 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
   await post('torrent',{...value,providers},400)
  }
  await post('torrent',{...value,url:'https://example.org'},400)
+ const started=performance.now()
  assert.equal((await post('torrent',value)).state,'loading')
  await post('torrent',value,409)
  const first=await until(s=>s.state==='playing'&&s.position>=0.6)
+ const startup=Math.round(performance.now()-started)
  assert.equal(first.transfer.arabic,'embedded')
  assert.deepEqual(first.transfer.arabicTrackIds,[2])
  assert.equal(first.subtitleId,2)
@@ -151,13 +155,26 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  }
  t.diagnostic(JSON.stringify({first:first.position,duration:first.duration,...initial}))
  assert(initial.downloaded<data.length&&first.duration>95&&initial.peers>0)
+ const forward=performance.now()
  await post('seek',78)
  const sought=await until(s=>s.position>=78.5)
+ const forwardMs=Math.round(performance.now()-forward)
  const after=sought.transfer
  t.diagnostic(JSON.stringify({sought:sought.position,...after}))
  assert(after.requests>initial.requests&&after.downloaded<data.length)
+ const backward=performance.now()
  await post('seek',12)
  const back=await until(s=>s.position>=12.5&&s.position<16)
+ if(mono){
+  t.diagnostic(JSON.stringify({ext,startup,forwardMs,backwardMs:Math.round(performance.now()-backward),
+   initial:first.mono,sought:sought.mono,back:back.mono,requests:back.transfer.requests}))
+  if(process.env.DEKOY_DISABLE_MONO)assert.equal(back.mono.frames,0)
+  else{
+   assert(back.mono.ready&&back.mono.signal>10)
+   assert(back.mono.epoch>sought.mono.epoch&&sought.mono.epoch>first.mono.epoch)
+   assert(back.mono.frames>sought.mono.frames&&sought.mono.frames>first.mono.frames)
+  }
+ }
  assert.equal(back.subtitleId,2)
  assert(back.transfer.downloaded<data.length)
  t.diagnostic('Backward seek reached '+back.position+' seconds before completion')

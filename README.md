@@ -256,6 +256,14 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Mono playback analysis (Phase 20.1)
+
+During playback on Windows build 20348 and newer, DEKOY uses WASAPI process loopback for its own process tree. The worker uses the current MPV audio selection and playback clock. This captures rendered output, including any other audio from DEKOY child processes. It never falls back to microphone or system-wide capture. Mute, volume and speed can affect samples. Unsupported or failed activation leaves playback available.
+
+The native Mono queue holds up to two seconds of signed 16-bit, 16 kHz mono PCM in memory. Each frame holds 320 samples with an estimated media time and generation. Pause, buffering, seeks, track changes and speed changes invalidate queued frames. The player bridge reports readiness, cumulative frame counts, non-silent counts and generation only. No samples are saved or sent to the browser. This phase does not perform speech detection or alter subtitle timing.
+
+After building Desktop and generating the existing Playback sample.mp4 fixture, run **node tests/desktop.cjs --mono** for local playback. Set DEKOY_EMBEDDED_TEST=1 and DEKOY_MONO_TEST=1 for **node --test tests/progressive.mjs** to exercise private Smart Stream playback. Repeat with DEKOY_DISABLE_MONO=1 for the baseline. Clear that variable before testing extraction. The optional public Arabic playback test also checks for a signal when DEKOY_MONO_TEST=1.
+
 ### Automatic Arabic subtitle synchronization (Phase 19.5)
 
 For automatically selected Arabic dialogue (embedded or downloaded), Desktop compares cue start and end times against a hidden embedded dialogue track in another recognized language. English is preferred. Timing stays local. The player needs at least seven consistent pairs spanning ten seconds of dialogue. It waits for a clear match, so a quiet opening can delay correction. A seek clears incomplete samples.

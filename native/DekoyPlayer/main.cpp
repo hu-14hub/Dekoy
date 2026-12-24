@@ -279,6 +279,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 }
 
 struct Client {
+    audio::Mono mono;
     Probe probe;
     double fps = 0;
     double position = 0;
@@ -291,7 +292,7 @@ struct Client {
             const auto file = path.u8string();
             const char* input = bridge.stream.empty() ?
                 reinterpret_cast<const char*>(file.c_str()) : bridge.stream.c_str();
-            if (!test) mailbox.watch(mpv);
+            if (!test) { mailbox.watch(mpv); mono.start(); }
             const char* args[] = {"loadfile", input, "replace", nullptr};
             check(mpv_command_async(mpv, 1, args), "loadfile");
             auto next = video::Clock::now();
@@ -307,6 +308,7 @@ struct Client {
                 if (!test && event->event_id==MPV_EVENT_FILE_LOADED) bridge.cues.readChapters(mpv);
                 if (event->event_id==MPV_EVENT_PROPERTY_CHANGE || event->event_id==MPV_EVENT_FILE_LOADED)
                     mailbox.changed();
+                if (event->event_id==MPV_EVENT_SEEK) next=video::Clock::now();
                 if (event->event_id == MPV_EVENT_COMMAND_REPLY) check(event->error, "loadfile");
                 if (event->event_id == MPV_EVENT_SHUTDOWN) break;
                 if (event->event_id == MPV_EVENT_END_FILE) {
@@ -324,7 +326,10 @@ struct Client {
                         enhancement.adapt(mpv,t);
                         if (!test) {
                             const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer);
-                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState());
+                            int64_t aid=0;
+                            mpv_get_property(mpv,"aid",MPV_FORMAT_INT64,&aid);
+                            mono.update(t,current.speed,aid,!current.paused&&!current.buffering,event->event_id==MPV_EVENT_SEEK);
+                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState(),mono);
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
                     }
