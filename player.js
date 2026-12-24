@@ -8,6 +8,40 @@ const LocalPlayer=(()=>{
  const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
  let autoplay=true,follow,transition,lastSettings,selectPlaying
  try{autoplay=localStorage.getItem('dekoy:autoplay')!=='false'}catch{}
+ const providers={tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT'}
+ const providerKey='dekoy:smart-providers'
+ const all=Object.keys(providers)
+ let enabled=all
+ try{
+  const saved=JSON.parse(localStorage.getItem(providerKey))
+  const valid=all.filter(id=>Array.isArray(saved)&&saved.includes(id))
+  if(valid.length)enabled=valid
+ }catch{}
+ function providerSettings(row){
+  const trigger=row.querySelector('.provider-toggle'),menu=row.querySelector('.provider-options')
+  const boxes=[...menu.querySelectorAll('input')]
+  const reset=menu.querySelector('[data-all]')
+  function sync(){
+   const auto=enabled.length===all.length
+   trigger.textContent='Providers · '+(auto?'All':enabled.length===1?providers[enabled[0]]:enabled.length)
+   trigger.title=enabled.map(id=>providers[id]).join(', ')
+   reset.disabled=auto
+   for(const input of boxes){
+    input.checked=enabled.includes(input.value)
+    input.disabled=input.checked&&enabled.length===1
+   }
+  }
+  function save(ids){
+   enabled=ids
+   sync()
+   try{localStorage.setItem(providerKey,JSON.stringify(ids))}
+   catch{menu.querySelector('small').textContent='Saved for this session only.'}
+  }
+  menu.onchange=()=>save(boxes.filter(box=>box.checked).map(box=>box.value))
+  reset.onclick=()=>save(all)
+  sync()
+  return trigger
+ }
  const playing=id=>running(current.state)&&nowPlaying?.aniId===id?nowPlaying.episode:undefined
  function checkpoint(){
   const ep=nowPlaying
@@ -153,6 +187,7 @@ const LocalPlayer=(()=>{
    if(running(current.state))return
    transition=null
    follow=0
+   if(action==='torrent'&&enabled.length!==all.length)value={...value,providers:enabled}
    if(episode)episode.torrent=action==='torrent'
    if(action!=='open'&&(episode.settings||(!episode.restart&&WatchHistory.entry(episode.i,episode.episode)?.position))){
     episode.prepared=true
@@ -244,6 +279,13 @@ const LocalPlayer=(()=>{
   row.className='episode-playback'
   row.innerHTML=`<button class="ts-button" data-play>${icon('play')}${icon('pause')}<span></span></button>
    <select aria-label="Playback source" hidden></select>
+   <button class="provider-toggle" popovertarget="provider-options" hidden></button>
+   <div class="provider-options" id="provider-options" popover role="group" aria-label="Smart Stream providers">
+    <strong>Smart Stream providers</strong>
+    <small>Choose at least one. Smart Stream compares the enabled providers automatically.</small>
+    ${all.map(id=>`<label>${providers[id]}<input type="checkbox" value="${id}"></label>`).join('')}
+    <div><button data-all>Enable all</button><button popovertarget="provider-options" popovertargetaction="hide">Done</button></div>
+   </div>
    <button class="episode-control skip" hidden></button>
    <button class="episode-control countdown" hidden></button>
    <button class="episode-control restart" hidden>Start over</button>
@@ -258,6 +300,7 @@ const LocalPlayer=(()=>{
    </div>`
   root.querySelector('.ep-copy').append(row)
   const play=row.querySelector('[data-play]'),stopButton=row.querySelector('.source-stop')
+  const providerButton=providerSettings(row)
   const caption=play.querySelector('span')
   const select=row.querySelector('select'),status=row.querySelector('[role=status]')
   const meter=row.querySelector('.stream-meter'),track=meter.firstElementChild
@@ -303,9 +346,11 @@ const LocalPlayer=(()=>{
    const controlling=same&&active(s)
    const preparing=same&&nowPlaying?.torrent&&(s==='loading'||s==='stopping')
    root.classList.toggle('stream-starting',Boolean(preparing))
-   meter.hidden=!preparing
+   const live=controlling&&nowPlaying.torrent&&current.transfer
+   meter.hidden=!preparing&&!live
+   track.hidden=!preparing
    stopButton.textContent=preparing?'Cancel':'Stop'
-   if(preparing){
+   if(preparing||live){
     const t=current.transfer
     const percent=t?.target>0?Math.min(100,Math.floor(t.buffered/t.target*100)):null
     if(percent===null)track.removeAttribute('aria-valuenow')
@@ -314,7 +359,9 @@ const LocalPlayer=(()=>{
     meter.lastElementChild.textContent=t?[
      t.provider,t.group,t.resolution&&t.resolution+'p',t.seeders!=null?t.seeders+' seeds':'',t.peers+(t.peers===1?' peer':' peers'),
      t.bytesPerSecond>=1048576?(t.bytesPerSecond/1048576).toFixed(1)+' MiB/s':Math.round(t.bytesPerSecond/1024)+' KiB/s',
-     percent!==null?percent+'% buffered':''
+     live&&t.length?Math.min(100,Math.floor(100*t.downloaded/t.length))+'% downloaded':'',
+     percent!==null?percent+'% buffered':'',current.attempt>1?'Attempt '+current.attempt:'',
+     t.partial?'Some providers unavailable':''
     ].filter(Boolean).join('  ·  '):''
    }
    skip.hidden=!controlling||!current.skip
@@ -331,6 +378,8 @@ const LocalPlayer=(()=>{
    stopButton.hidden=!busy&&!transition
    stopButton.disabled=s==='stopping'
    select.hidden=busy||loading||select.length<2
+   providerButton.hidden=select.hidden||select.value!=='torrent'
+   if(providerButton.hidden&&row.querySelector('.provider-options:popover-open'))row.querySelector('.provider-options').hidePopover()
    play.hidden=busy&&!controlling
    play.disabled=Boolean(transition)||loading&&!controlling
    play.classList.toggle('pausing',controlling&&s==='playing')

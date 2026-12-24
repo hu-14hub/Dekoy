@@ -185,3 +185,27 @@ if(process.argv.includes('--live'))test('live discovery through the DEKOY releas
   }
  }finally{server.close();server.closeAllConnections()}
 })
+
+test('all 15 provider combinations restrict lookups, merged attribution and expanded batches',async()=>{
+ const keys=['tsukihime','animetosho','nyaa','nekobt']
+ const calls=[]
+ const service=createMultiProvider(Object.fromEntries(keys.map(id=>[id,{
+  async discover(){calls.push(id);return {...primary,numbering:ids}},
+  async batches(){calls.push('batches');return []}
+ }])))
+ for(let mask=1;mask<16;mask++){
+  const enabled=keys.filter((_,i)=>mask&(1<<i))
+  calls.length=0
+  const result=await service.discover(value,{enabled,expand:true})
+  assert.deepEqual(calls,enabled.includes('animetosho')?[...enabled,'batches']:enabled)
+  assert.deepEqual(Object.keys(result.providers),enabled)
+  assert.equal(result.total,1)
+  assert.deepEqual(Object.keys(result.releases[0].providerIds),enabled)
+  assert.equal(result.partial,false)
+ }
+ calls.length=0
+ for(const enabled of [[],['unknown'],['nyaa','nyaa'],null,'all']){
+  await assert.rejects(service.discover(value,{enabled}),RangeError)
+ }
+ assert.deepEqual(calls,[])
+})

@@ -68,6 +68,7 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
   launches++
   return spawn(join(build,'bin/DekoyPlayer.exe'),['--bridge-source-test'],{windowsHide:true})
  },undefined,discovery,async(provider,value,signal,options)=>{
+  assert.deepEqual(options.enabled,['tsukihime','animetosho'])
   const stream=await prepareTorrent(provider,value,signal,{...options,
    engineOptions:{root,discovery:false,downloadLimit:1024*1024},
    selectionOptions:{peersFor:()=>['127.0.0.1:'+seeder.address().port],sampleMs:450,maxCandidates:1}})
@@ -96,7 +97,10 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
   return response.json()
  }
  await page.goto(origin)
- await page.click('#hero .ts-button')
+ await page.evaluate(()=>showEpisodes(0,true))
+ await page.click('.provider-toggle')
+ for(const id of ['nyaa','nekobt'])await page.locator('.provider-options input[value='+id+']').uncheck()
+ await page.getByText('Done',{exact:true}).click()
  const tile=page.locator('[data-watch="0-892"]')
  const status=page.locator('.episode-playback [role=status]')
  const stop=page.locator('.source-stop')
@@ -108,7 +112,7 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  const progress=page.getByRole('progressbar',{name:'Startup buffer'})
  await progress.waitFor()
  assert.equal(await progress.getAttribute('aria-valuenow'),null)
- await tile.click()
+ await tile.press('Enter')
  await status.filter({hasText:'Connecting to peers'}).waitFor()
  await status.filter({hasText:'Buffering'}).waitFor()
  await page.locator('.stream-track[aria-valuenow]').waitFor()
@@ -116,6 +120,7 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  if(process.env.DEKOY_CAPTURE)await page.screenshot({path:process.env.DEKOY_CAPTURE})
  await status.filter({hasText:'Playing · 0:01'}).waitFor()
  assert(!await progress.isVisible())
+ assert.match(await page.locator('.stream-meter span').innerText(),/AnimeTosho.*peers?.*iB\/s.*% downloaded/)
  assert.equal(launches,2)
  assert.equal(urls.length,2)
  assert.match(urls[1],/episodes\/892/)
@@ -171,9 +176,11 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
   assert(!(await stream.session.done).cleanupError)
   await assert.rejects(fetch(stream.url))
  }
+ await tile.press('ArrowRight')
  await page.locator('[data-watch="0-893"]').press('Enter')
  await status.filter({hasText:'No playable release'}).waitFor()
  await tile.click()
+ await tile.press('Enter')
  await stop.click()
  await stop.waitFor({state:'hidden'})
  assert.deepEqual(await readdir(root),[])

@@ -7,6 +7,13 @@ const {createIdentityClient}=require('./media-identity.cjs')
 const {ProviderError}=require('./json-client.cjs')
 const {episodeKey}=require('../media-sources.cjs')
 
+// Stable order for the native playback statistics bit mask.
+const providerNames=Object.freeze({tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT'})
+function validProviders(ids){
+ return ids===undefined||Array.isArray(ids)&&ids.length>0&&ids.length<=4&&
+  new Set(ids).size===ids.length&&ids.every(id=>typeof id==='string'&&Object.hasOwn(providerNames,id))
+}
+
 function failure(error){
  const status=error?.name==='TimeoutError'?504:
   [404,409,429,502,503,504].includes(error?.status)?error.status:502
@@ -45,8 +52,7 @@ function defaultSources(){
 
 // Explicitly supplied providers form a closed set (e.g. private test fixtures).
 function createMultiProvider(sources=defaultSources()){
- const {animetosho}=sources
- const entries=['tsukihime','animetosho','nyaa','nekobt'].filter(key=>sources[key])
+ const entries=Object.keys(providerNames).filter(key=>sources[key])
  if(!entries.length)throw RangeError('No discovery providers')
  // Indexer file lists are optional. Only accept a matching info hash and
  // always recheck the actual torrent files before opening a stream.
@@ -66,14 +72,18 @@ function createMultiProvider(sources=defaultSources()){
   }
   return []
  }
- async function discover(value,{signal,expand=false}={}){
+ async function discover(value,{signal,expand=false,enabled}={}){
+  if(!validProviders(enabled))throw RangeError('Invalid provider selection')
+  const selected=entries.filter(id=>!enabled||enabled.includes(id))
+  if(!selected.length)throw RangeError('No enabled providers')
+  const animetosho=selected.includes('animetosho')?sources.animetosho:null
   if(!episodeKey(value))throw RangeError('Invalid episode')
   signal?.throwIfAborted()
   const deadline=AbortSignal.timeout(25000)
   const combined=signal?AbortSignal.any([signal,deadline]):deadline
   // Each adapter owns its mapping even if its downstream feed fails.
   const mappings={}
-  const results=await Promise.all(entries.map(async source=>{
+  const results=await Promise.all(selected.map(async source=>{
    try{
     const data=await sources[source].discover(value,{signal:combined,expand,
      onMapping:ids=>{mappings[source]=ids}})
@@ -168,4 +178,4 @@ function createMultiProvider(sources=defaultSources()){
  }
  return {discover}
 }
-module.exports={createMultiProvider}
+module.exports={createMultiProvider,providerNames,validProviders}

@@ -52,3 +52,29 @@
  .stream-starting .episode-playback,.stream-track:not([aria-valuenow]) div{animation:none}
  .stream-track div{transition:none}
 }
+
+/* Smart Stream provider preferences */
+.episode-playback .provider-toggle{
+ height:max(44px,5.8dvh);font-size:clamp(14px,1.7dvh,20px)
+}
+.provider-options{
+ width:min(332px,92vw);max-height:90dvh;overflow:auto;padding:20px;
+ color:white;text-align:left;font-size:15px;line-height:1.4;
+ background:linear-gradient(145deg,#ffffff12,transparent),#131927dc;
+ border:1px solid #ffffff36;border-radius:22px;box-shadow:0 20px 64px #0007;
+ backdrop-filter:blur(32px) saturate(150%)
+}
+.provider-options::backdrop{background:#0508124d}
+.provider-options strong{font-size:18px}
+.provider-options small{display:block;color:#dbe1ee;font-size:13px;margin:6px 0 12px}
+.provider-options label,.provider-options>div{
+ display:flex;align-items:center;justify-content:space-between;gap:10px
+}
+.provider-options label{min-height:44px;padding:0 10px;border-radius:12px;cursor:pointer;font-weight:650}
+.provider-options label:is(:hover,:focus-within){background:#ffffff17}
+.provider-options input{width:19px;height:19px;accent-color:white;cursor:pointer}
+.provider-options>div{border-top:1px solid #ffffff26;margin-top:10px;padding-top:15px}
+.provider-options :disabled{cursor:default}
+.episode-playback .provider-options button:last-child{background:white;color:#10131c}
+.episode-playback .stream-meter{flex-basis:100%}
+@media(prefers-reduced-transparency:reduce){.provider-options{background:#1c2334;backdrop-filter:none}}

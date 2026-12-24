@@ -119,6 +119,10 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
   throw Error(JSON.stringify({state,stats:stream?.stats()}))
  }
  const value={aniId:21,episode:2}
+ if(desktop&&ext==='mp4')value.providers=['nyaa','nekobt']
+ for(const providers of [[],null,['nyaa','nyaa'],['unknown'],['constructor'],15]){
+  await post('torrent',{...value,providers},400)
+ }
  await post('torrent',{...value,url:'https://example.org'},400)
  assert.equal((await post('torrent',value)).state,'loading')
  await post('torrent',value,409)
@@ -127,8 +131,8 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  const initial=first.transfer
  assert(!JSON.stringify(first).includes('127.0.0.1'))
  if(desktop){
-  assert.equal(first.providerUI,1)
-  assert.equal(initial.provider,ext==='mp4'?'AnimeTosho':'TsukiHime')
+  assert.equal(first.providerUI,2)
+  assert.equal(initial.provider,ext==='mp4'?'Nyaa':'TsukiHime + Nyaa + nekoBT')
   assert.equal(initial.partial,true)
   assert.equal(initial.seeders,null)
   const modules=execFileSync('powershell.exe',['-NoProfile','-Command','(Get-Process -Id '+app.pid+').Modules.ModuleName'],{windowsHide:true}).toString()
@@ -150,7 +154,7 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
   const began=performance.now()
   await new Promise((resolve,reject)=>seeder.remove(seed.infoHash,e=>e?reject(e):resolve()))
   const retry=await until(s=>s.attempt===2&&s.state==='playing'&&s.position>=0.6)
-  assert.equal(retry.transfer.provider,ext==='mp4'?'TsukiHime':'AnimeTosho')
+  assert.equal(retry.transfer.provider,ext==='mp4'?'nekoBT':'AnimeTosho')
   assert.equal(retry.transfer.partial,false)
   assert(retry.transfer.downloaded<retry.transfer.length&&retry.transfer.peers>0)
   t.diagnostic(initial.provider+' -> '+retry.transfer.provider+' after peer loss: '+Math.round(performance.now()-began)+' ms')

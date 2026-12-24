@@ -2,7 +2,7 @@ const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 const path=require('node:path')
 
-const {createMultiProvider}=require('./streaming/multi-provider.cjs')
+const {createMultiProvider,providerNames,validProviders}=require('./streaming/multi-provider.cjs')
 const {createResolver,episodeKey}=require('./media-sources.cjs')
 const binary=path.join(__dirname,'native','DekoyPlayer','build','bin','DekoyPlayer.exe')
 const active=new Set(['playing','paused'])
@@ -31,12 +31,12 @@ function launchPlayer(resolved){
  return spawn(binary,[resolved?'--bridge-source':'--bridge'],{windowsHide:false,stdio:['pipe','pipe','pipe']})
 }
 // Load the P2P dependencies only on an explicit torrent request.
-async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOptions,durationSeconds,excluded=new Set(),stage=()=>{}}={}){
+async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,selectionOptions,durationSeconds,excluded=new Set(),stage=()=>{}}={}){
  const [{createTorrentEngine},{selectRelease},{openStream}]=await Promise.all([
   import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
  ])
  const {trackerEvidence}=await import('./streaming/release-score.mjs')
- const result=await discovery.discover(value,{signal})
+ const result=await discovery.discover(value,{signal,enabled})
  signal.throwIfAborted()
  const releases=result.releases.filter(r=>!excluded.has(r.infoHash))
  if(!result.total&&result.providers){
@@ -58,7 +58,7 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
    signal.throwIfAborted()
    if(!error.attempts||result.expanded||!result.numbering?.aid||result.numbering.specialTitles)throw error
    stage('Finding best release')
-   const extra=await discovery.discover(value,{signal,expand:true})
+   const extra=await discovery.discover(value,{signal,enabled,expand:true})
    const tried=new Set(releases.map(r=>r.infoHash))
    const remaining=(selectionOptions?.maxCandidates??60)-error.attempts.length
    const batches=extra.releases.filter(r=>r.batch&&!tried.has(r.infoHash)&&!excluded.has(r.infoHash))
@@ -70,13 +70,14 @@ async function prepareTorrent(discovery,value,signal,{engineOptions,selectionOpt
   stage('Buffering')
   const group=choice.release.group?.replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim().slice(0,48)
   const resolution=choice.media.resolution
-  const providers=Object.keys(choice.release.providerIds||{}).filter(p=>p==='tsukihime'||p==='animetosho')
-  const providerMask=(providers.includes('tsukihime')?1:0)|(providers.includes('animetosho')?2:0)
-  const provider=['','TsukiHime','AnimeTosho','TsukiHime + AnimeTosho'][providerMask]
+  const ids=Object.keys(providerNames)
+  const providers=ids.filter(id=>Object.hasOwn(choice.release.providerIds??{},id)||choice.release.provider===id)
+  const providerMask=providers.reduce((mask,id)=>mask|(1<<ids.indexOf(id)),0)
+  const provider=providers.map(id=>providerNames[id]).join(' + ')
   function metrics(stats){
    const tracker=trackerEvidence(stats.tracker,choice.release.tracker)
    const {peers,bytesPerSecond,downloaded,length}=stats
-   return {provider,group,resolution,peers,bytesPerSecond,downloaded,length,
+   return {provider,providers,group,resolution,peers,bytesPerSecond,downloaded,length,
     seeders:tracker?.seeders??null,leechers:tracker?.leechers??null,
     trackerSource:tracker?.source??null,partial:!!result.partial}
   }
@@ -98,8 +99,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   if(job.stream)await job.stream.close()
   if(torrent===job)torrent=null
  }
- function startTorrent(token,value,prepare){
-  const job=torrent={controller:new AbortController(),excluded:new Set(),attempt:0,token,value,prepare}
+ function startTorrent(token,value,prepare,enabled){
+  const job=torrent={controller:new AbortController(),excluded:new Set(),attempt:0,token,value,prepare,enabled}
   owner=token
   heartbeat()
   attemptTorrent(job)
@@ -113,7 +114,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   job.attempt++
   stage('Finding best release')
   try{
-   const stream=job.stream=await prepareStream(releaseLookup,job.value,signal,{excluded:job.excluded,stage})
+   const stream=job.stream=await prepareStream(releaseLookup,job.value,signal,{enabled:job.enabled,excluded:job.excluded,stage})
    signal.throwIfAborted()
    stream.session.done.then(()=>{
     if(torrent===job&&job.stream===stream&&!signal.aborted&&processHandle&&state.state!=='stopping'){
@@ -127,7 +128,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   }catch(error){
    if(!signal.aborted&&job.excluded.size>before&&job.attempt<3)return attemptTorrent(job)
    if(!signal.aborted)job.message=error.status===429?'Release discovery is rate limited. Try again later.':
-    error.status===404?'No episode mapping from either provider.':
+    error.status===404?'No episode mapping from the selected providers.':
     error.code==='ERR_MODULE_NOT_FOUND'?'Streaming dependencies are missing.':
     error.code==='NO_RELEASES'?'No playable releases listed for this episode.':
     error.code==='EXHAUSTED'?'All selected releases failed to start. Try another source.':
@@ -208,10 +209,11 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
      const group=Array.from(job.stream.group||'').slice(0,18).join('')
      const percent=Math.min(100,Math.floor(100*downloaded/Math.max(1,length)))
      const fields=[peers,Math.round(bytesPerSecond/1024),percent]
-     const extended=update.providerUI===1&&job.stream.metrics
+     const extended=[1,2].includes(update.providerUI)&&job.stream.metrics
      if(extended){
       const {seeders}=job.stream.metrics(stats)
-      fields.push(job.stream.providerMask,seeders!=null&&seeders<=10000000?seeders+1:0,job.attempt)
+      const mask=job.stream.providerMask&(update.providerUI===2?15:3)
+      fields.push(mask,seeders!=null&&seeders<=10000000?seeders+1:0,job.attempt)
      }
      child.stdin.write((extended?'transfer2 ':'transfer ')+fields.join(' ')+' '+group+'\n')
     }
@@ -270,14 +272,21 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   }catch{return reply(400,{message:'Invalid player request.'})}
   if(request?.v!==1||Object.keys(request).some(k=>!['v','action','value'].includes(k)))
    return reply(400,{message:'Unsupported player request.'})
-  const {action,value}=request
+  const {action}=request
+  let {value}=request
+  let enabled
+  if(['releases','torrent','torrent-prepare'].includes(action)&&value&&Object.hasOwn(value,'providers')){
+   enabled=value.providers
+   if(!validProviders(enabled))return reply(400,{message:'Select at least one valid provider.'})
+   delete value.providers
+  }
   if(['open','stop','state'].includes(action)&&value!==undefined)return reply(400,{message:'Unexpected argument.'})
   if(action==='releases'){
    if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
    const controller=new AbortController()
    res.once('close',()=>controller.abort())
    try{
-    const result=await releaseLookup.discover(value,{signal:controller.signal})
+    const result=await releaseLookup.discover(value,{signal:controller.signal,enabled})
     // Release metadata is not a playback source. Keep hashes on the Node side.
     return reply(200,{...result,releases:result.releases.map(({infoHash,...metadata})=>metadata)})
    }catch(error){
@@ -290,7 +299,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   if(action==='torrent'||action==='torrent-prepare'){
    if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
    if(processHandle||torrent)return reply(409,{message:'Player is busy.'})
-   startTorrent(token,value,action==='torrent-prepare')
+   startTorrent(token,value,action==='torrent-prepare',enabled)
    return reply(200,state)
   }
   if(action==='sources'||action==='play'||action==='prepare'){

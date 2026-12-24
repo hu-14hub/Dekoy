@@ -443,11 +443,17 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         c.box(RectF(x+17,top+85,x+283,top+88),1.5f,.25f);
         if (t.percent) c.box(RectF(x+17,top+85,x+17+2.66f*t.percent,top+88),1.5f);
         if (t.providers) {
-            std::wstring source=t.providers==3?L"TsukiHime + AnimeTosho":
-                                t.providers==2?L"AnimeTosho":L"TsukiHime";
-            if (t.attempt>1) source+=L"  #"+std::to_wstring(t.attempt);
-            if (t.seeds>=0) source+=L"  ·  "+std::to_wstring(t.seeds)+(t.seeds==1?L" seed":L" seeds");
-            c.text(source,RectF(x+17,top+94,x+288,top+120),13,true,.86f);
+            // Separate the indexers from the swarm counters, even on compact windows.
+            std::wstring source;
+            const wchar_t* names[]={L"TsukiHime",L"AnimeTosho",L"Nyaa",L"nekoBT"};
+            for (int i=0;i<4;i++) if (t.providers & (1<<i)) {
+                if (!source.empty()) source+=L" + ";
+                source+=names[i];
+            }
+            c.text(source,RectF(x+17,top+91,x+291,top+109),12,true,.95f);
+            std::wstring detail=t.seeds<0?L"Seeds unknown":std::to_wstring(t.seeds)+(t.seeds==1?L" seed":L" seeds");
+            if (t.attempt>1) detail+=L"  ·  Attempt "+std::to_wstring(t.attempt);
+            c.text(detail,RectF(x+17,top+108,x+288,top+126),12,true,.8f);
         }
         c.end();
     };

@@ -26,13 +26,19 @@ For a standalone special with no mapping, the server checks AniList for a single
 
 Run `node --test tests/episode-recovery.mjs` for offline checks. The optional `node tests/desktop.cjs --public-flagged` test uses a temporary profile and public torrents. It exposes the public IP to peers and may upload pieces. Append space-separated AniList IDs to limit the run. It reports missing sources as failures, checks both seek directions and verifies session cleanup.
 
-## Smart Stream playback integration (Phase 16.5)
+## Smart Stream providers and live statistics (Phase 18.6)
 
-Smart Stream uses the same combined lookup for new episodes, retries, resume and episode navigation. If one provider is unavailable, selection continues with the remaining results. With multiple providers and room in the first probe group, the selector includes a candidate from each when possible. Verified delivery determines the winning release. After a buffering failure, player rejection or transfer interruption, up to two replacement attempts exclude the previously selected torrent hashes across both indexes.
+On an episode page choose **Smart stream (P2P)** and open **Providers**. TsukiHime, AnimeTosho, Nyaa and nekoBT start enabled. Keep one or more checked, or choose **Enable all** to restore automatic selection. Changes are saved immediately in the current browser or desktop profile. Disabled providers are excluded from discovery, expanded lookups and retries. If the only selected provider fails, enable another and retry.
 
-The loading meter, status tooltip and optional native Stats panel identify the indexes that listed the selected torrent. Both names indicate a shared listing for one transfer. State responses include provider, partial discovery status, and fresh seeders, leechers and trackerSource when available. Counts remain unknown when missing or expired. The bridge negotiates extended transfer statistics with providerUI and retains the original transfer command for older builds.
+Press **D** during playback to show the native Stats panel. The episode page also displays live download progress while playing or paused. Rates, peers and download progress describe the selected torrent. Multiple provider names mean those indexes listed the same torrent.
 
-Rebuild using native/Desktop/build.ps1. Run node --test tests/one-click.mjs for automatic cross-provider recovery. Set DEKOY_EMBEDDED_TEST=1 and run node --test tests/progressive.mjs with the desktop app closed to test the embedded player with each provider unavailable in turn. These tests use controlled metadata, generated video and private TCP peers.
+The local player accepts an optional providers array on releases, torrent and torrent-prepare. Use unique IDs from tsukihime, animetosho, nyaa and nekobt. Omitting the array enables all configured providers. Empty and invalid selections are rejected before discovery.
+
+Smart Stream uses the same combined lookup for new episodes, retries, resume and episode navigation. If one provider is unavailable, selection continues with the remaining results. With multiple providers and room in the first probe group, the selector includes a candidate from each when possible. Verified delivery determines the winning release. After a buffering failure, player rejection or transfer interruption, up to two replacement attempts exclude the previously selected torrent hashes across all enabled indexes.
+
+The loading meter, status tooltip and optional native Stats panel identify the indexes that listed the selected torrent. State responses include provider, partial discovery status, and fresh seeders, leechers and trackerSource when available. Counts remain unknown when missing or expired. The bridge negotiates extended transfer statistics with providerUI and retains the original transfer command for older builds.
+
+Rebuild using native/Desktop/build.ps1. Run node --test tests/one-click.mjs for automatic cross-provider recovery. Set DEKOY_EMBEDDED_TEST=1 and run node --test tests/progressive.mjs with the desktop app closed to test the embedded player with a restricted provider pair and a shared listing. These tests use controlled metadata, generated video and private TCP peers.
 
 ## Cinematic loading and playback statistics
 
