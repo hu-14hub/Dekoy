@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <fstream>
+#include <sstream>
 #include <commdlg.h>
 
 namespace ui {
@@ -53,6 +55,72 @@ inline int arabicPriority(const std::wstring& words,bool forced,bool isDefault,b
         (!full && (has(L" signs ") || has(L" songs ") || has(L" لافتات ") || has(L" أغاني ")));
     if (partial) return automatic?0:1;
     return 10 + (full?4:0) + (isDefault?1:0);
+}
+
+// Inspect a bounded, read-only sample of a user-selected subtitle. MPV
+// still handles the file itself, including timing, styles and rendering.
+inline bool importedArabic(const std::filesystem::path& path) {
+    auto name=subtitleWords(path.stem().wstring());
+    if (!arabicPriority(name,false,false,true)) return false;
+    const bool tagged=arabicTrack("",name);
+    for (auto tag:{L" fa ",L" fas ",L" per ",L" persian ",L" farsi ",L" ur ",L" urd ",L" urdu "})
+        if (name.find(tag)!=std::wstring::npos) return false;
+    std::ifstream file(path,std::ios::binary);
+    std::string bytes(65536,0);
+    file.read(bytes.data(),bytes.size());
+    bytes.resize(file.gcount());
+    if (bytes.empty()) return false;
+    std::wstring text;
+    if (bytes.starts_with("\xff\xfe") || bytes.starts_with("\xfe\xff")) {
+        bool little=bytes[0]=='\xff';
+        for (size_t i=2;i+1<bytes.size();i+=2)
+            text+=wchar_t((unsigned char)bytes[i+little]*256+(unsigned char)bytes[i+!little]);
+    } else {
+        text.resize(bytes.size());
+        int n=MultiByteToWideChar(CP_UTF8,0,bytes.data(),int(bytes.size()),text.data(),int(text.size()));
+        text.resize(n);
+    }
+    auto ext=path.extension().wstring();
+    bool styled=!_wcsicmp(ext.c_str(),L".ass") || !_wcsicmp(ext.c_str(),L".ssa");
+    int letters=0,distinctive=0,hints=0,other=0;
+    std::wistringstream lines(text);
+    std::wstring line;
+    bool cue=false;
+    while (std::getline(lines,line)) {
+        if (styled) {
+            if (_wcsnicmp(line.c_str(),L"Dialogue:",9)) continue;
+            size_t pos=0;
+            for (int i=0;i<9;++i) {
+                pos=line.find(L',',pos);
+                if (pos==std::wstring::npos) break;
+                ++pos;
+            }
+            if (pos==std::wstring::npos) continue;
+            line.erase(0,pos);
+        } else {
+            if (line.find(L"-->")!=std::wstring::npos) { cue=true; continue; }
+            if (line.find_first_not_of(L" \t\r")==std::wstring::npos) cue=false;
+            if (!cue) continue;
+        }
+        // Ignore style overrides and markup when evaluating the dialogue.
+        wchar_t closing=0;
+        for (auto& c:line) {
+            if (!closing && (c==L'{' || c==L'<')) closing=c==L'{'?L'}':L'>';
+            if (closing) {
+                if (c==closing) closing=0;
+                c=L' ';
+                continue;
+            }
+            if ((c>=0x621 && c<=0x63a) || (c>=0x641 && c<=0x64a)) ++letters;
+            if (c==0x629 || c==0x649 || c==0x623 || c==0x625) ++distinctive;
+            if (c==0x6cc || c==0x6a9 || c==0x67e || c==0x6af || c==0x6ba || c==0x6d2) ++other;
+        }
+        auto words=subtitleWords(line);
+        for (auto word:{L" \u0645\u0631\u062d\u0628\u0627 ",L" \u0647\u0630\u0627 ",L" \u0641\u064a ",L" \u0645\u0627\u0630\u0627 ",L" \u0644\u0627 ",L" \u0647\u0644 ",L" \u0639\u0644\u0649 "})
+            if (words.find(word)!=std::wstring::npos) ++hints;
+    }
+    if (other>=3 && other>distinctive) return false;
+    return (tagged && letters>=3) || (letters>=10 && hints+distinctive>=2);
 }
 
 struct SubtitlePrefs {

@@ -327,6 +327,16 @@ int wmain(int argc,wchar_t** argv) {
     if (!hwnd) return 4;
     folder=std::filesystem::absolute(argv[1]).parent_path();
     if (ui::subtitleFile(folder/L"missing.srt") || ui::subtitleFile(argv[1])) return 9;
+    // Filename hints alone must not turn English or signs into dialogue.
+    for (auto name:{"english.ar.srt","show.fa.srt","show.signs.ar.srt","dialogue.srt"}) {
+        auto file=folder/name;
+        std::ofstream out(file,std::ios::binary);
+        out<<"1\n00:00:00,000 --> 00:00:02,000\n";
+        if (std::string_view(name)=="english.ar.srt") out<<"Hello there";
+        else out<<"\u0645\u0631\u062d\u0628\u0627 \u0645\u0627\u0630\u0627 \u062a\u0641\u0639\u0644";
+        out.close();
+        if (ui::importedArabic(file)!=(std::string_view(name)=="dialogue.srt")) return 42;
+    }
     // A regular cadence has multiple plausible offsets. Sparse or interrupted
     // samples and implausibly large differences must also remain untouched.
     for (int mode=0; mode<5; ++mode) {

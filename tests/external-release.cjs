@@ -20,7 +20,12 @@ if(process.env.DEKOY_SYNC_TEST==='1'){
  api.subtitleSession=(value,release,send)=>session(value,release,send,async(...args)=>{
   const text=await discover(...args)
   const drift=process.env.DEKOY_DRIFT_TEST==='1'
-  return text?.replace(/(\d\d):(\d\d):(\d\d),(\d{3})/g,(_,h,m,s,ms)=>
+  const shifted=text?.replace(/(\d\d):(\d\d):(\d\d),(\d{3})/g,(_,h,m,s,ms)=>
    new Date(Math.round(((+h*3600 + +m*60 + +s)*1000 + +ms)*(drift?1.025:1)+(drift?0:2000))).toISOString().slice(11,23).replace('.',','))
+  if(process.env.DEKOY_IMPORT_TEST && shifted){
+   require('node:fs').writeFileSync(process.env.DEKOY_IMPORT_TEST,shifted,{flag:'wx'})
+   return text
+  }
+  return shifted
  })
 }

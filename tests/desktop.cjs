@@ -25,12 +25,15 @@ const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
 if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
 const publicAudioSync=process.argv.includes('--public-audio-sync')
-const publicDrift=process.argv.includes('--public-drift')
+const publicImport=process.argv.includes('--public-import')
+const publicDrift=publicImport||process.argv.includes('--public-drift')
 const publicSync=publicDrift||publicAudioSync||process.argv.includes('--public-sync')
 const vadTest=process.argv.includes('--vad')
-const driftTest=process.argv.includes('--drift')
+const importFormats=process.argv.includes('--import-formats')
+const importDrift=process.argv.includes('--import-drift')
+const driftTest=importDrift||process.argv.includes('--drift')
 const audioSyncTest=driftTest||process.argv.includes('--audio-sync')
-const monoTest=audioSyncTest||vadTest||process.argv.includes('--mono')
+const monoTest=importFormats||audioSyncTest||vadTest||process.argv.includes('--mono')
 const external=publicSync||process.argv.includes('--public-external')
 const arabicStream=external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
@@ -103,6 +106,7 @@ async function publicStream(id){
  const added=()=>sessions().filter(n=>!before.has(n))
  const aniId=id||(mushoku?127720:21234)
  if(publicAudioSync)environment.DEKOY_AUDIO_SYNC_ONLY='1'
+ if(publicImport)environment.DEKOY_IMPORT_TEST=path.join(profile,'Imported episode.srt')
  if(publicDrift)environment.DEKOY_DRIFT_TEST='1'
  if(publicSync)environment.DEKOY_SYNC_TEST='1'
  if(external)environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'external-release.cjs'))
@@ -179,6 +183,12 @@ async function publicStream(id){
   if(external){
    const loaded=await until(s=>s.externalArabic&&s.subtitleId>0,25000)
    console.log('External Arabic track',loaded.subtitleId)
+   let unchanged
+   if(publicImport){
+    unchanged=importSubtitle(environment.DEKOY_IMPORT_TEST)
+    const imported=await until(s=>s.subtitleId>0&&s.subtitleId!==loaded.subtitleId&&s.autoSync.source==='Reference track',12000)
+    console.log('Manual import',imported.subtitleId,JSON.stringify(imported.autoSync))
+   }
    if(publicSync){
     await command('seek',127)
     if(publicDrift){
@@ -211,6 +221,7 @@ async function publicStream(id){
    await command('seek',21)
    const back=await until(s=>s.arabicCue&&s.position>=21,18000)
    assert(back.externalArabic)
+   unchanged?.()
    if(publicDrift){
     console.log('Backward drift',back.position,back.autoSyncSeconds)
     assert(Math.abs(back.autoSyncSeconds+.025*back.position)<.3)
@@ -257,6 +268,7 @@ const resize=action=>execFileSync('powershell.exe',['-NoProfile','-Command',`
 using System;
 using System.Runtime.InteropServices;
 public class Bounds {
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h,int msg,int key,string text);
  [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr h,IntPtr after,string cls,string name);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,int msg,int key,int flags);
@@ -265,6 +277,22 @@ public class Bounds {
  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int index);
  [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
  public struct Rect { public int x,y,w,height; }
+ [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id);
+ public static bool Pick(IntPtr dialog,uint pid,string file) {
+  uint owner;
+  GetWindowThreadProcessId(dialog,out owner);
+  if(owner!=pid || !IsWindowVisible(dialog))return false;
+  var combo=FindWindowEx(dialog,IntPtr.Zero,"ComboBoxEx32",null);
+  if(combo==IntPtr.Zero)return false;
+  var box=FindWindowEx(combo,IntPtr.Zero,"ComboBox",null);
+  if(box==IntPtr.Zero)return false;
+  var edit=FindWindowEx(box,IntPtr.Zero,"Edit",null);
+  if(edit==IntPtr.Zero)return false;
+  System.Threading.Thread.Sleep(600);
+  if(SendMessage(edit,12,0,file)==IntPtr.Zero)throw new Exception("Could not enter subtitle path");
+  System.Threading.Thread.Sleep(200);
+  return PostMessage(GetDlgItem(dialog,1),245,0,0);
+ }
  public static void Check(IntPtr host,uint pid,int key) {
   var video=FindWindowEx(host,IntPtr.Zero,"DekoyPlayer",null);
   uint owner;
@@ -283,6 +311,23 @@ public class Bounds {
   ${action}
  `],{windowsHide:true})
 const keys=(...codes)=>resize(codes.map(k=>'[Bounds]::Check($window,'+app.pid+','+k+')').join('; '))
+// Exercise the native file picker in the test window. Never send global input.
+function importSubtitle(file){
+ const original=fs.readFileSync(file)
+ const encoded=Buffer.from(file,'utf16le').toString('base64')
+ resize(`
+  [Bounds]::Check($window,${app.pid},76)
+  for($i=0;$i -lt 60;$i++){
+   Start-Sleep -Milliseconds 100
+   $dialog=[Bounds]::GetLastActivePopup($window)
+   if($dialog -eq $window -or $dialog -eq [IntPtr]::Zero){continue}
+   $file=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('${encoded}'))
+   if([Bounds]::Pick($dialog,${app.pid},$file)){return}
+  }
+  throw 'No subtitle filename field'
+ `)
+ return ()=>assert(fs.readFileSync(file).equals(original),'Imported subtitle changed')
+}
 function openAutoSync(){
  keys(67,35,13,36,40,40,13) // C > Subtitle settings > AutoSync
 }
@@ -327,7 +372,7 @@ async function arabicPlayback(){
    fs.copyFileSync(path.join(library,'154587','1.mp4'),path.join(library,id,'1.mp4'))
   }
  }
- const syncTest=process.argv.includes('--sync')
+ const syncTest=importFormats||process.argv.includes('--sync')
  if(syncTest){
   const times=[1,2.4,4.5,6,8.7,10.1,11.8,13.6,15.4,18.2,20.8,23.4]
   const stamp=t=>new Date(Math.round(t*1000)).toISOString().slice(11,23).replace('.',',')
@@ -360,11 +405,64 @@ async function arabicPlayback(){
   let state
   for(let i=0;i<(driftTest?500:audioSyncTest?340:syncTest?250:online?200:100);i++){
    state=await command('state')
-   if(predicate(state))return state
+   if(predicate(state,i))return state
    if(state.state==='error')break
    await delay(100)
   }
   throw Error(JSON.stringify(state))
+ }
+ if(importFormats){
+  const key={aniId:21,episode:892}
+  const {sources}=await command('sources',key)
+  await command('play',{...key,source:sources[0].id})
+  await waitFor(s=>s.state==='playing')
+  const originals=[]
+  let previous=0
+  for(const ext of ['ass','ssa','vtt','srt']){
+   await command('pause',true)
+   await waitFor(s=>s.state==='paused')
+   const source=path.join(profile,'1.srt')
+   const file=path.join(profile,'Test '+ext+'.'+ext)
+   if(ext==='srt')fs.copyFileSync(source,file)
+   else if(ext==='ssa'){
+    const lines=fs.readFileSync(source,'utf8').split('\n\n').map(block=>{
+     const [,range,text]=block.split('\n')
+     const times=range.split(' --> ').map(t=>t.slice(1,-1).replace(',','.'))
+     return 'Dialogue: Marked=0,'+times.join(',')+',Default,,0,0,0,,'+text
+    })
+    fs.writeFileSync(file,'[Script Info]\nScriptType: v4.00\n[Events]\nFormat: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'+lines.join('\n')+'\n')
+   }else execFileSync(ffmpeg,['-v','error','-i',source,file],{windowsHide:true})
+   originals.push(importSubtitle(file))
+   const loaded=await waitFor(s=>s.externalArabic&&s.subtitleId!==previous&&s.autoSync.source==='Reference track')
+   previous=loaded.subtitleId
+   assert.equal(loaded.autoSync.matches,0)
+   await command('seek',0)
+   await waitFor(s=>s.position<1)
+   await command('pause',false)
+   const fit=await waitFor(s=>s.position>=16)
+   console.log('Imported',ext,fit.subtitleId,fit.autoSyncSeconds,fit.autoSync)
+   assert.equal(fit.subtitleId,previous)
+   assert.equal(fit.autoSyncSeconds,-1.6)
+   assert.equal(fit.autoSync.status,'Corrected')
+   assert(fit.autoSync.matches>=7)
+   if(ext==='srt'){
+    openAutoSync()
+    keys(35,13)
+    await waitFor(s=>s.autoSync.matches===0&&s.autoSyncSeconds===0)
+    keys(27,27,27)
+    await command('seek',0)
+    await waitFor(s=>s.position<2)
+    assert.equal((await waitFor(s=>s.position>=16)).autoSyncSeconds,-1.6)
+   }
+  }
+  originals.push(importSubtitle(path.join(profile,'0.srt')))
+  const en=await waitFor(s=>s.subtitleId!==previous&&!s.externalArabic)
+  assert.equal(en.autoSyncSeconds,0)
+  await command('stop')
+  await waitFor(s=>s.state==='stopped')
+  for(const verify of originals)verify()
+  console.log('Reanalysis, English exclusion and original bytes passed')
+  return
  }
  if(audioSyncTest){
   // Only one subtitle track. Space real speech excerpts irregularly with
@@ -385,12 +483,22 @@ async function arabicPlayback(){
    fs.writeFileSync(file,times.map((t,n)=>[n+1,timing(t)+' --> '+timing(t+1.2),
     '\u0645\u0631\u062d\u0628\u0627 '+n].join('\n')).join('\n\n'))
    execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24:duration='+duration,
-    '-f','s16le','-ar','16000','-ac','1','-i',sample,'-i',file,'-map','0:v','-map','1:a','-map','2:s',
-    '-metadata:s:s:0','language=ara','-c:s','srt','-c:v','libx264','-preset','ultrafast','-c:a','alac',
+    '-f','s16le','-ar','16000','-ac','1','-i',sample,...(importDrift?[]:['-i',file]),'-map','0:v','-map','1:a',
+    ...(importDrift?[]:['-map','2:s','-metadata:s:s:0','language=ara','-c:s','srt']),'-c:v','libx264','-preset','ultrafast','-c:a','alac',
     path.join(folder,episode+'.mkv')],{windowsHide:true,timeout:15000})
    const key={aniId:21,episode}
    const {sources}=await command('sources',key)
    await command('play',{...key,source:sources[0].id})
+   let unchanged
+   if(importDrift){
+    await waitFor(s=>s.state==='playing')
+    await command('pause',true)
+    unchanged=importSubtitle(file)
+    const loaded=await waitFor((s,i)=>s.externalArabic&&s.subtitleId>0||i>=65)
+    assert(loaded.externalArabic,JSON.stringify(loaded))
+    console.log('Picked Arabic file',loaded.autoSync)
+    await command('pause',false)
+   }
    const state=await waitFor(s=>driftTest?s.position>=40:s.audioMatched||s.position>=30)
    console.log('Arabic only',offset,state.position,state.syncCues,state.speechCues,state.autoSyncSeconds)
    assert.equal(state.subtitleId,1)
@@ -410,6 +518,7 @@ async function arabicPlayback(){
    if(driftTest)assert(Math.abs(after.autoSyncSeconds+offset-.035*after.position)<.3)
    else assert.equal(after.autoSyncSeconds,state.autoSyncSeconds)
    assert(after.arabicCue)
+   unchanged?.()
    await command('stop')
    await waitFor(s=>s.state==='stopped')
   }

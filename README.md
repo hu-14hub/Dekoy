@@ -256,6 +256,16 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Manual Arabic subtitle AutoSync (Phase 20.7)
+
+During playback press **L**, choose **Add subtitle file** in the subtitle menu, or drop a local SRT, ASS, SSA or VTT file onto the player. The selected file stays active. When the player recognizes Arabic dialogue it starts AutoSync using the current mode, without changing the preferred language. The reference track takes priority. If none is available, speech detection needs audible playback. Automatic mode also tracks progressive drift.
+
+Use **C > Subtitle settings > AutoSync** to see the timing source, status, confidence and current delay. Choose **Analyze again** to start fresh. Off and manual timing overrides are respected until you enable or resume AutoSync. Estimates are applied in MPV only. The original file is never rewritten.
+
+Detection examines the filename and up to 64 KiB of local subtitle text, looking for Arabic dialogue cues in UTF-8 or BOM-marked UTF-16. Short samples, legacy encodings and languages sharing Arabic script can be ambiguous. A filename such as episode.ar.srt helps identify Arabic. Signs-only and forced tags can exclude a file from matching.
+
+Run **node tests/desktop.cjs --import-formats** to test reference matching, reanalysis, switching and file integrity, and **--import-drift** for speech-only matching. **--public-import** opens a temporary Arabic copy with a known timing error through the native file picker during live playback. This optional test uses public P2P, exposes your IP and can upload pieces.
+
 ### AutoSync settings (Phase 20.5)
 
 In the native player press **C** and choose **Subtitle settings > AutoSync**. Use the mouse or the arrow keys and Enter. Escape returns to the parent menu. The selected mode is saved in the existing local subtitle preferences.
@@ -264,7 +274,7 @@ In the native player press **C** and choose **Subtitle settings > AutoSync**. Us
 - **Offset only** applies a single timing decision and stops monitoring that track.
 - **Off** clears automatic correction while preserving any manual delay. It controls subtitle correction independently of the playback audio analysis worker.
 
-**Analyze again** clears the previous decision and gathers fresh evidence. With correction disabled, **Enable and analyze** starts Automatic. Adjusting Sync manually or resetting appearance and sync takes precedence for the current session. **Resume AutoSync** clears the manual delay and starts a new analysis. Automatic matching applies to automatically selected Arabic dialogue, including downloaded subtitles.
+**Analyze again** clears the previous decision and gathers fresh evidence. With correction disabled, **Enable and analyze** starts Automatic. Adjusting Sync manually or resetting appearance and sync takes precedence for the current session. **Resume AutoSync** clears the manual delay and starts a new analysis. Automatic matching supports embedded, downloaded and manually imported Arabic dialogue.
 
 The panel shows the current MPV delay in seconds, timing source, status and confidence. **Aligned** means no change was needed. **Corrected** indicates a fixed offset and **Tracking drift** indicates a changing offset. Confidence describes the evidence supporting the timing estimate. Pending means evidence is still being collected. Low means enough cues have accumulated to compare but no reliable match has been accepted. Accepted estimates show Moderate or High. High requires at least nine matching pairs, at least 75% coverage of the smaller sample and consistent timing. These are qualitative indicators, not probability estimates.
 

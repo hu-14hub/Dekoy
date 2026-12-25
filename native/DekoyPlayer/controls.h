@@ -1,6 +1,7 @@
 #pragma once
 #include <mutex>
 #include <map>
+#include <set>
 #include "subtitles.h"
 #include "subtitle-sync.h"
 #include <deque>
@@ -62,6 +63,8 @@ class Mailbox {
     bool dialogue=false, attached=false, known=false;
     int preferred=-1; // -1 locks a manual choice, 0 means Automatic
     std::map<std::wstring,std::string> external;
+    std::set<std::string> arabicImports;
+    bool imported=false,selectedExternalArabic=false;
     SubtitleSync sync;
     std::string syncTarget, syncReference;
     int syncMode=0;
@@ -154,6 +157,8 @@ class Mailbox {
     void tracks(mpv_handle* mpv) {
         int64_t count{};
         if (mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count) < 0) return;
+        const auto selectedId=property(mpv,"sid");
+        imported=selectedExternalArabic=false;
         std::string match;
         int best=0, referenceScore=0;
         std::string reference;
@@ -196,6 +201,12 @@ class Mailbox {
             else if (!lang.empty() && title.find(lang) == std::wstring::npos) title = lang + L" · " + title;
             if (kind=="sub") {
                 if (sidecar) {
+                    if (arabicImports.contains(id)) {
+                        if (id==selectedId) imported=true;
+                        if (language!=arabic) title=L"Arabic - "+title;
+                        language=arabic;
+                    }
+                    if (id==selectedId && language==arabic) selectedExternalArabic=true;
                     if (language==arabic && arabicPriority(subtitleWords(title),read("forced")=="yes",false,true)>0) {
                         dialogue=true;
                         // A full sidecar beats signs-only tracks. Embedded dialogue still wins.
@@ -216,6 +227,9 @@ class Mailbox {
             if (kind == "sub" && selected) client.subs.front().selected = false;
             (kind == "audio" ? client.audio : client.subs).push_back({title,id,selected});
         }
+        // A manual import owns the selection. It can still use the timing
+        // engine without switching the preferred language or replacing it.
+        if (preferred<0 && imported) { match=selectedId; best=5; }
         if (reference==match || GetEnvironmentVariableW(L"DEKOY_AUDIO_SYNC_ONLY",nullptr,0))
             reference.clear();
         if (best>=5 && !manualTiming && syncMode!=2) {
@@ -238,9 +252,9 @@ public:
     bool needsArabic() const {
         return known && !tracksDirty && !dialogue && !attached && (preferred==0 || preferred==languageIndex("ar"));
     }
-    bool externalArabic() const { return attached; }
+    bool externalArabic() const { return selectedExternalArabic; }
     bool arabicCue(mpv_handle* mpv) const {
-        if (!attached && syncTarget.empty()) return false;
+        if (!externalArabic() && syncTarget.empty()) return false;
         auto text=wide(property(mpv,"sub-text"));
         return std::any_of(text.begin(),text.end(),[](wchar_t c){ return c>=0x621 && c<=0x64a; });
     }
@@ -281,6 +295,7 @@ public:
     void watch(mpv_handle* mpv) {
         tracksDirty = true;
         external.clear();
+        arabicImports.clear();
         check(mpv_observe_property(mpv, 10, "track-list", MPV_FORMAT_NONE), "observe tracks");
     }
     void changed() { tracksDirty = true; }
@@ -313,7 +328,7 @@ public:
                 endMonitor(mpv);
                 sync={};
             }
-            if (a.key=="sid" || a.key=="language" || a.key=="sub-add") resetMonitor(mpv);
+            if (a.key=="sid" || a.key=="language") resetMonitor(mpv);
             if (a.key=="language") {
                 prefer(std::stoi(a.value));
                 continue;
@@ -324,20 +339,18 @@ public:
                 auto loaded=std::find_if(external.begin(),external.end(),[&](const auto& entry) {
                     return !_wcsicmp(entry.first.c_str(),file.c_str());
                 });
-                if (loaded!=external.end()) {
-                    preferred=-1;
-                    if (mpv_set_property_string(mpv,"sid",loaded->second.c_str())<0)
-                        notice(L"Subtitle track unavailable");
-                    tracksDirty=true;
-                    continue;
-                }
                 const char* cmd[]={"sub-add",a.value.c_str(),"cached",nullptr};
-                if (mpv_command(mpv,cmd)<0) notice(L"Could not load subtitle file");
-                else {
-                    preferred=-1;
-                    tracksDirty=true;
-                    client.error.clear();
-                }
+                int status=loaded!=external.end()
+                    ?mpv_set_property_string(mpv,"sid",loaded->second.c_str())
+                    :mpv_command(mpv,cmd);
+                if (status<0) { notice(L"Could not load subtitle file"); continue; }
+                resetMonitor(mpv);
+                preferred=-1;
+                tracksDirty=true;
+                client.error.clear();
+                const auto id=property(mpv,"sid");
+                if (id!="no" && id!="unavailable" && importedArabic(file))
+                    arabicImports.insert(id);
                 continue;
             }
             if (a.key=="sid") preferred=-1;
