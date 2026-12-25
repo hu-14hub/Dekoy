@@ -130,6 +130,7 @@ class Mailbox {
         };
         SubtitleSync::Cue cue{read("sub-start"),read("sub-end")};
         sync.allowDrift=syncMode==0;
+        sync.duration=client.duration;
         const double previous=sync.correction;
         if (monitoring) {
             if (epoch!=sync.epoch) {
@@ -233,7 +234,12 @@ class Mailbox {
         if (reference==match || GetEnvironmentVariableW(L"DEKOY_AUDIO_SYNC_ONLY",nullptr,0))
             reference.clear();
         if (best>=5 && !manualTiming && syncMode!=2) {
-            if (syncTarget!=match || syncReference!=reference) resetMonitor(mpv);
+            if (syncTarget!=match || syncReference!=reference) {
+                resetMonitor(mpv);
+                if (syncMode==0)
+                    for (const auto& [file,id]:external)
+                        if (id==match) { sync.loadTimings(file); break; }
+            }
             syncTarget=match;
             syncReference=reference;
         } else if (!syncTarget.empty()) resetMonitor(mpv);

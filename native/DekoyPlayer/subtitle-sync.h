@@ -3,6 +3,9 @@
 #include <cmath>
 #include <vector>
 #include <set>
+#include <filesystem>
+#include <fstream>
+#include <cstdio>
 
 namespace ui {
 // Compare cue boundaries, never dialogue text.
@@ -22,6 +25,7 @@ struct SubtitleSync {
     // Qualitative support for the accepted estimate, not a probability.
     void evidence(int pairs,size_t available,bool consistent) {
         matched=pairs;
+        if (pairs<3) { confidence="Low"; return; }
         confidence=consistent && pairs>=9 && size_t(pairs)*4>=available*3 ? "High" : "Moderate";
     }
     static bool append(std::vector<Cue>& cues,Cue c) {
@@ -47,7 +51,167 @@ struct SubtitleSync {
         double margin=std::max(180.,4*(to-from));
         return projected(std::clamp(time,from-margin,to+margin));
     }
+    // Timings only. Index local sidecars so a seek or a late subtitle
+    // can be matched without waiting for both clocks to overlap.
+    std::vector<Cue> index;
+    void loadTimings(const std::filesystem::path& path) {
+        std::ifstream in(path,std::ios::binary|std::ios::ate);
+        if (!in || in.tellg()>4*1024*1024) return;
+        in.seekg(0);
+        auto stamp=[](const char* s) {
+            int h=0,m=0,sec=0,ms=0;
+            char sep=0;
+            if (std::sscanf(s,"%3d:%2d:%2d%c%3d",&h,&m,&sec,&sep,&ms)!=5 ||
+                (sep!='.' && sep!=',') || m>=60 || sec>=60) return -1.;
+            return h*3600.+m*60+sec+ms*.001;
+        };
+        std::string line;
+        while (index.size()<20000 && std::getline(in,line)) {
+            auto pos=line.find("-->");
+            double a,b;
+            if (pos!=std::string::npos) {
+                a=stamp(line.c_str());
+                b=stamp(line.c_str()+pos+3);
+            } else if (line.starts_with("Dialogue:")) {
+                auto comma=line.find(',');
+                if (comma==line.npos) continue;
+                auto next=line.find(',',comma+1);
+                if (next==line.npos) continue;
+                auto ass=[](const char* s) {
+                    int h,m,sec,cs;
+                    if (std::sscanf(s,"%3d:%2d:%2d.%2d",&h,&m,&sec,&cs)!=4) return -1.;
+                    return h*3600.+m*60+sec+cs*.01;
+                };
+                a=ass(line.c_str()+comma+1);
+                b=ass(line.c_str()+next+1);
+            } else continue;
+            if (a>=0 && b-a>=.3 && b-a<=12) index.push_back({a,b});
+        }
+        std::sort(index.begin(),index.end(),[](Cue a,Cue b){return a.start<b.start;});
+    }
+
+    // Boundaries are in media time, never subtitle time. A new manual
+    // selection, reanalysis or timing override discards the whole map.
+    struct Segment { double start,offset; int pairs; };
+    std::vector<Segment> segments;
+    double activeStart=-1;
+    void remember(double start,double offset,int pairs) {
+        if (segments.size()>=128) return;
+        auto at=std::lower_bound(segments.begin(),segments.end(),start,
+            [](Segment s,double t){return s.start<t;});
+        if (at!=segments.end() && std::abs(at->start-start)<.5) *at={start,offset,pairs};
+        else segments.insert(at,{start,offset,pairs});
+    }
+    void accept(double start,double offset,int pairs,bool audio) {
+        if (segments.empty()) remember(0,correction,matched);
+        correction=std::round(offset*100)/100;
+        remember(start,correction,pairs);
+        activeStart=start;
+        evidence(pairs,pairs,true);
+        audioMatched=audio;
+        done=true;
+        rate=0;
+        history.clear();
+        arabic.clear();
+        reference.clear();
+        speech.clear();
+    }
+
+    // Short post-credit dialogue rarely supplies a full window. Only
+    // reconsider a learned clock for an isolated final pair with matching
+    // spacing, a matching final end, and a bounded change near media end.
+    double duration=0;
+    bool closingPair() {
+        if (!allowDrift || !done || rate || segments.empty() || duration<=0 ||
+            index.size()<4 || reference.size()<2) return false;
+        const auto a=index.end()-2,b=reference.end()-2;
+        if (duration-b[1].end>45 || duration<b[1].end ||
+            (a->start-a[-1].end<55 && a[-1].start-a[-2].end<55) ||
+            (reference.size()>2 && b->start-b[-1].end<45)) return false;
+        double d=b->start-a->start,second=b[1].start-a[1].start;
+        if (a[1].start-a->start<2.5 || a[1].start-a->start>8 ||
+            std::abs(d-second)>.12 || std::abs(b[1].end-a[1].end-second)>.55 ||
+            std::abs(d-correction)<1 || std::abs(d-correction)>8 || std::abs(d)>60) return false;
+        accept(b->start-.35,(d+second)/2,2,false);
+        return true;
+    }
+
+    // Score the newest dialogue independently of old scenes. Require a
+    // unique ordered alignment and agreement on durations as well as starts.
+    bool jump(const std::vector<Cue>& target,bool audio) {
+        if (!allowDrift || target.empty()) return false;
+        const auto& source=index.empty()?arabic:index;
+        const size_t minimum=audio?8:6;
+        if (source.size()<minimum || target.size()<minimum) return false;
+        const auto begin=target.end()-std::min<size_t>(target.size(),audio?12:10);
+        const double tolerance=audio?.32:.23;
+        auto lower=[&](double t){
+            return std::lower_bound(source.begin(),source.end(),t,
+                [](Cue a,double v){return a.start<v;});
+        };
+        auto lo=lower(begin->start-60),hi=lower(target.back().start+60);
+        if (hi-lo>256) return false;
+        struct Fit { double shift,start; int score,count; };
+        std::vector<Fit> fits;
+        std::set<int> tested;
+        Fit best{};
+        for (auto x=begin;x!=target.end();++x) for (auto y=lo;y!=hi;++y) {
+            double d=x->start-y->start;
+            if (std::abs(d)>60 || !tested.insert(int(std::round(d*25))).second) continue;
+            std::vector<double> offsets;
+            int ends=0;
+            double first=0,lastMatch=0;
+            auto a=lo;
+            for (auto b=begin;b!=target.end();++b) {
+                while (a!=hi && a->start<b->start-d-tolerance) ++a;
+                if (a==hi) break;
+                if (a->start>b->start-d+tolerance) continue;
+                if (offsets.empty()) first=b->start;
+                lastMatch=b->start;
+                offsets.push_back(b->start-a->start);
+                ends+=std::abs(b->end-a->end-d)<(audio?.8:.46);
+                ++a;
+            }
+            int n=int(offsets.size());
+            if (n<4 || ends*2<n) continue;
+            std::sort(offsets.begin(),offsets.end());
+            Fit f{offsets[n/2],first,2*n+ends,n};
+            fits.push_back(f);
+            if (f.score>best.score && lastMatch==target.back().start &&
+                lastMatch-first>=(audio?15:10) && offsets.back()-offsets.front()<=(audio?.47:.36))
+                best=f;
+        }
+        if (best.count<int(minimum) || std::abs(best.shift-correction)<(rate?2.:.85)) return false;
+        // Preserve conservative initial calibration for unindexed tracks.
+        if (!done && (index.empty() || std::abs(best.shift)<=3)) return false;
+        for (auto f:fits)
+            if (std::abs(f.shift-best.shift)>.55 && f.score>=best.score*.78) return false;
+        // Include a split or merged first line when its onset agrees
+        // within half a second. Keep it out of the offset estimator.
+        for (auto b=begin;b!=target.end() && b->start<best.start;++b) {
+            auto a=lower(b->start-best.shift-.5);
+            if (a!=source.end() && std::abs(a->start+best.shift-b->start)<.5 &&
+                best.start-b->start<15) best.start=b->start;
+        }
+        accept(std::max(0.,best.start-.35),best.shift,best.count,audio);
+        return true;
+    }
+
     void advance(double time) {
+        if (allowDrift && !segments.empty()) {
+            auto it=std::upper_bound(segments.begin(),segments.end(),time,
+                [](double t,Segment s){return t<s.start;});
+            if (it!=segments.begin()) {
+                auto s=*--it;
+                if (s.start!=activeStart) {
+                    activeStart=s.start;
+                    rate=0;
+                    correction=s.offset;
+                    evidence(s.pairs,s.pairs,true);
+                    arabic.clear(); reference.clear(); speech.clear(); history.clear();
+                }
+            }
+        }
         if (!rate) return;
         double value=predicted(time);
         if (std::abs(value-correction)>=.035) correction=std::round(value*100)/100;
@@ -171,7 +335,9 @@ struct SubtitleSync {
         last=time;
         if (!count) return;
         bool changed=append(arabic,cue);
-        changed=append(speech,interval) || changed;
+        bool fresh=append(speech,interval);
+        if (fresh && jump(speech,true)) return;
+        changed=fresh || changed;
         if (!changed || arabic.size()<7 || speech.size()<7) return;
 
         if (allowDrift) drift(time,speech,true);
@@ -223,7 +389,9 @@ struct SubtitleSync {
         if (time<last-.3 || time>last+1) { arabic.clear(); reference.clear(); history.clear(); }
         last=time;
         bool changed=append(arabic,a);
-        changed=append(reference,b) || changed;
+        bool fresh=append(reference,b);
+        if (fresh && (closingPair() || jump(reference,false))) return;
+        changed=fresh || changed;
         if (!changed || arabic.size()<7 || reference.size()<7) return;
         if (allowDrift) drift(time,reference,false);
         if (done) return;

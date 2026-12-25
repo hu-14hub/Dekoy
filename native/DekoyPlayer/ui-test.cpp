@@ -353,6 +353,60 @@ int wmain(int argc,wchar_t** argv) {
         }
         if (sync.correction!=(mode==4?-1.25:0)) { std::fprintf(stderr,"sync %d: %.2f\n",mode,sync.correction); return 14; }
     }
+    // Reacquire after an edit even when the earlier alignment is still
+    // in the observation window. A seek must restore the correct segment.
+    for (int mode=0;mode<4;++mode) {
+        ui::SubtitleSync sync;
+        sync.allowDrift=mode!=2;
+        const bool audio=mode==1;
+        const double offsets[]={1.6,19.2,-3.5};
+        for (int scene=0;scene<3;++scene) {
+            double t=40+scene*90;
+            for (int i=0;i<15;++i) {
+                double d=offsets[scene],len=.8+.13*(i%5);
+                if (mode==3) sync.index.push_back({t-d,t-d+len});
+                t+=1.9+.17*((i*i+3*i)%13);
+            }
+        }
+        unsigned count=0;
+        for (int scene=0;scene<3;++scene) {
+            double t=40+scene*90;
+            for (int i=0;i<15;++i) {
+                double d=offsets[scene],len=.8+.13*(i%5);
+                auto sample=[&](double time,ui::SubtitleSync::Cue a,ui::SubtitleSync::Cue b){
+                    if (audio) sync.sampleSpeech(time,a,b,1,++count);
+                    else sync.sample(time,a,b);
+                };
+                sample(t,{t-d,t-d+len},{t,t+len});
+                double next=t+1.9+.17*((i*i+3*i)%13);
+                for (double u=t+.5;u<next;u+=.5) sample(u,{-1,-1},{-1,-1});
+                t=next;
+            }
+            if (std::abs(sync.correction-offsets[mode==2?0:scene])>.05) {
+                std::fprintf(stderr,"Segment %d mode %d: %.2f\n",scene,mode,sync.correction);
+                return 43;
+            }
+        }
+        if (mode==2) continue;
+        for (int scene:{1,0,2}) {
+            sync.advance(45+90*scene);
+            if (std::abs(sync.correction-offsets[scene])>.05) return 44;
+        }
+    }
+    // A single end card or an unrelated pair must never move the clock.
+    for (int mode=0;mode<4;++mode) {
+        ui::SubtitleSync sync;
+        sync.duration=300;
+        sync.accept(20,6,9,false);
+        sync.index={{100,103},{180,183},{260,263},{264,266}};
+        sync.reference={{270,273}};
+        if (sync.closingPair()) return 45;
+        sync.reference.push_back({mode==1?275.:274.,276});
+        if (mode==2) sync.duration=600;
+        if (mode==3) sync.index[1].end=250,sync.index[0].end=150;
+        if (sync.closingPair()!=(mode==0)) return 46;
+        if (mode==0 && (sync.correction!=10 || sync.matched!=2)) return 47;
+    }
     // Simulate 100 ms polling. Completed intervals arrive after the quiet
     // period. Reject periodic, interrupted, silent and incompatible evidence.
     for (int mode=0;mode<8;++mode) {

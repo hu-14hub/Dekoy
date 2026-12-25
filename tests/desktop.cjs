@@ -35,7 +35,8 @@ const driftTest=importDrift||process.argv.includes('--drift')
 const audioSyncTest=driftTest||process.argv.includes('--audio-sync')
 const monoTest=importFormats||audioSyncTest||vadTest||process.argv.includes('--mono')
 const external=publicSync||process.argv.includes('--public-external')
-const arabicStream=external||process.argv.includes('--public-arabic')
+const segmentFile=process.argv[2]==='--public-bleach-segments'?path.resolve(process.argv[3]):null
+const arabicStream=!!segmentFile||external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
 const live=process.argv.includes('--live')
 let app,p
@@ -174,6 +175,27 @@ async function publicStream(id){
  try{
   assert.deepEqual(req.postDataJSON().value,{aniId,episode,...(provider?{providers:[provider]}:{})})
   const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,flagged?210000:300000)
+  if(segmentFile){
+   assert(Math.abs(first.duration-1475.157)<.5,'Expected the 24:35 cut of God of Thunder')
+   const unchanged=importSubtitle(segmentFile)
+   await until(s=>s.externalArabic&&s.subtitleId>0,12000)
+   for(const [start,end,expected] of [[38,77,9],[222,251,21.1],[765,801,26],[1333,1336,26],[1447,1455,30.1],[1449,1451,30.1],[224,227,21.1],[39,42,9]]){
+    await command('seek',start)
+    let last=-1,visible=false
+    const state=await until(s=>{
+     if(s.position<start||s.position>end+5)return false
+     if(Math.floor(s.position/6)!==last){
+      console.log('Segment',s.position,s.autoSyncSeconds,s.syncCues,s.autoSync.matches)
+      last=Math.floor(s.position/6)
+     }
+     if(s.arabicCue&&Math.abs(s.autoSyncSeconds-expected)<.35)visible=true
+     return s.position>=end
+    },(end-start+35)*1000)
+    assert(state.externalArabic&&Math.abs(state.autoSyncSeconds-expected)<.35&&visible,JSON.stringify(state.autoSync))
+   }
+   unchanged()
+   return
+  }
   if(process.env.DEKOY_MONO_TEST){
    const sample=await until(s=>s.mono?.signal>10,12000)
    console.log('Public audio',sample.mono)
@@ -708,6 +730,7 @@ async function test(){
   }
   return
  }
+ if(segmentFile)return publicStream(185874)
  if(provider||arabicStream)return publicStream(Number(process.argv[3]||154587))
  if(publicTest)return publicStream()
  if(process.argv.includes('--benchmark'))return benchmark()
