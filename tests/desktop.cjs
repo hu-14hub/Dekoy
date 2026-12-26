@@ -8,6 +8,7 @@ const {setTimeout:delay}=require('node:timers/promises')
 const {once}=require('node:events')
 const root=path.resolve(__dirname,'..')
 const openSubs=process.argv.includes('--opensubtitles')
+const localAkudama=process.argv.includes('--local-akudama')
 const multiSubs=process.argv.includes('--multi-subtitles')
 const wyzieFixture=process.argv.includes('--wyzie-fixture')
 const wyzieLive=process.argv.includes('--wyzie-subtitles')
@@ -42,7 +43,8 @@ const publicSegments=process.argv.includes('--public-provider-segments')
 const smartPublic=publicSegments||process.argv.includes('--public-smart-subtitles')
 const external=smartPublic||publicSync||process.argv.includes('--public-external')
 const segmentFile=process.argv[2]==='--public-bleach-segments'?path.resolve(process.argv[3]):null
-const arabicStream=!!segmentFile||external||process.argv.includes('--public-arabic')
+const akudama=process.argv.includes('--public-akudama')
+const arabicStream=akudama||!!segmentFile||external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
 const live=process.argv.includes('--live')
 let app,p
@@ -118,15 +120,16 @@ async function publicStream(id){
  if(publicSync)environment.DEKOY_SYNC_TEST='1'
  if(external)environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'external-release.cjs'))
  if(arabicStream)environment.LOCALAPPDATA=profile
- if(smartPublic){
+ if(smartPublic||akudama){
   const folder=path.join('Dekoy','SubtitleKeys')
   fs.mkdirSync(path.join(profile,folder),{recursive:true})
-  for(const id of ['subdl','subsource']){
+  for(const id of akudama?['subdl','subsource','wyzie']:['subdl','subsource']){
+   if(akudama&&!fs.existsSync(path.join(process.env.LOCALAPPDATA,folder,id+'.dpapi')))continue
    const key=path.join(folder,id+'.dpapi')
    fs.copyFileSync(path.join(process.env.LOCALAPPDATA,key),path.join(profile,key))
   }
   if(publicSegments)environment.DEKOY_SEGMENT_TEST='1'
-  environment.DEKOY_SCORE_REPORT=path.join(profile,'selection.json')
+  if(!akudama)environment.DEKOY_SCORE_REPORT=path.join(profile,'selection.json')
  }
  if(provider||arabicStream){await start();await p.click('nav [data-route=browse]');await p.waitForSelector('input[type=search]')}
  if(flagged||provider||arabicStream){
@@ -191,6 +194,23 @@ async function publicStream(id){
  try{
   assert.deepEqual(req.postDataJSON().value,{aniId,episode,...(provider?{providers:[provider]}:{})})
   const first=await until(s=>s.state==='playing'&&s.position>=1&&s.transfer,flagged?210000:300000)
+  if(akudama){
+   assert(first.duration>1200&&first.duration<1800)
+   const loaded=await until(s=>s.externalArabic&&s.subtitleId>0&&s.autoSync.indexedCues>50,25000)
+   const provider=['subdl','subsource','wyzie','animeTosho'].find(id=>loaded[id+'Subtitle'])||'opensubtitles'
+   console.log('Selected',provider,loaded.subtitleId,loaded.autoSync)
+   const cacheFile=path.join(profile,'Dekoy','subtitle-id-cache.json')
+   if(fs.existsSync(cacheFile))assert(JSON.parse(fs.readFileSync(cacheFile,'utf8')).some(([k,id])=>k.startsWith('116566:')&&id==='tt12331342'))
+   console.log('Recovered IMDb cached',fs.existsSync(cacheFile))
+   for(const time of [83,145,83]){
+    await command('seek',time)
+    const cue=await until(s=>s.position>=time&&s.position<time+25&&s.state==='playing'&&s.arabicCue&&s.externalArabic,120000)
+    assert.equal(cue.subtitleId,loaded.subtitleId)
+    console.log('Akudama Drive Arabic cue',cue.position,cue.autoSync)
+   }
+   assert.deepEqual(errors,[])
+   return
+  }
   if(segmentFile){
    assert(Math.abs(first.duration-1475.157)<.5,'Expected the 24:35 cut of God of Thunder')
    const unchanged=importSubtitle(segmentFile)
@@ -417,7 +437,7 @@ async function arabicPlayback(){
   execFileSync(ffmpeg,[...args,'-t','15',path.join(folder,episode+'.'+ext)],{windowsHide:true})
  }
  const tosho=process.argv.includes('--animetosho-subtitles')
- const subdl=multiSubs||process.argv.includes('--subdl-subtitles')
+ const subdl=localAkudama||multiSubs||process.argv.includes('--subdl-subtitles')
  const subsource=multiSubs||process.argv.includes('--subsource-subtitles')
  if(wyzieFixture){
   // Real dialogue from SubSource, simulated Wyzie HTTP only in this temporary profile.
@@ -443,7 +463,7 @@ async function arabicPlayback(){
  }
  const online=liveSync||process.argv.includes('--external')
  if(online){
-  const target=path.join(library,'154587')
+  const target=path.join(library,localAkudama?'116566':'154587')
   fs.mkdirSync(target,{recursive:true})
   // Live Arabic cues against a synthetic English reference shifted by 1.2 s.
   const ref=path.join(profile,'reference.srt')
@@ -460,7 +480,7 @@ async function arabicPlayback(){
    ...(liveSync?['-i',ref,'-c:s','mov_text','-metadata:s:s:0','language=eng']:[]),
    '-t',liveSync?'270':'80','-c:v','libx264','-preset','ultrafast',path.join(target,'1.mp4')],{windowsHide:true})
  }
- if(online){
+ if(online&&!localAkudama){
   for(const id of ['145064','21519']){
    fs.mkdirSync(path.join(library,id),{recursive:true})
    fs.copyFileSync(path.join(library,'154587','1.mp4'),path.join(library,id,'1.mp4'))
@@ -733,6 +753,21 @@ async function arabicPlayback(){
   }
   return
  }
+ if(localAkudama){
+  const value={aniId:116566,episode:1}
+  const {sources}=await command('sources',value)
+  await command('play',{...value,source:sources[0].id})
+  const loaded=await waitFor(s=>s.externalArabic&&s.subdlSubtitle&&s.autoSync.indexedCues>50)
+  for(const time of [83,145,83]){
+   await command('seek',time)
+   const cue=await waitFor(s=>s.position>=time&&s.position<time+8&&s.arabicCue)
+   assert.equal(cue.subtitleId,loaded.subtitleId)
+   console.log('Local Akudama subtitle seek verified',cue.position)
+  }
+  await command('stop')
+  await waitFor(s=>s.state==='stopped')
+  return
+ }
  if(online){
   const value={aniId:154587,episode:1}
   const {sources}=await command('sources',value)
@@ -904,7 +939,7 @@ async function providerSettings(){
 }
 async function test(){
  if(process.argv.includes('--subtitle-settings'))return providerSettings()
- if(openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
+ if(localAkudama||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -916,6 +951,10 @@ async function test(){
    await delay(2300)
   }
   return
+ }
+ if(akudama){
+  if(process.argv.includes('--season-packs'))environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'season-packs.cjs'))
+  return publicStream(116566)
  }
  if(segmentFile)return publicStream(185874)
  if(provider||arabicStream)return publicStream(Number(process.argv[3]||154587))
@@ -1078,6 +1117,6 @@ async function test(){
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(process.argv.includes('--subtitle-settings')||publicTest||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(localAkudama||process.argv.includes('--subtitle-settings')||publicTest||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

@@ -256,6 +256,14 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Subtitle identity recovery (Phase 21.11)
+
+When AniZip lacks a usable IMDb ID, Desktop tries TVmaze using the mapped TVDB series ID, then TMDB external IDs for a TV series or movie if TMDB_READ_TOKEN is configured in the service environment. Only the TMDB API receives that bearer token. Successful ID recoveries are cached for 30 days in %LOCALAPPDATA%/Dekoy/subtitle-id-cache.json (up to 512 mappings). No keys or subtitle text are stored in that cache.
+
+Without a recovered IMDb ID, SubDL can search by TMDB ID directly. SubDL and SubSource also support title lookup with exact alias, year and media type checks. Series still require season and episode evidence. AnimeTosho can inspect up to 12 releases within the existing time and rate limits. Actual coverage depends on the providers and available subtitles.
+
+Run **node --test tests/subtitle-identity.cjs** for isolated checks. The opt-in **node tests/desktop.cjs --public-akudama** streams Akudama Drive episode 1 in a temporary profile. Add **--season-packs** to test the same episode from batch releases. Optionally set DEKOY_TEST_PACK_GROUP to limit that test to a specific release group. Public peers see your IP and may receive uploads.
+
 ### Subtitle providers and manual selection (Phase 21.9)
 
 Open **Profile → Subtitle providers** in DEKOY Desktop. Enable any combination of providers. Disabling all five stops external searches and leaves embedded subtitles and local imports available. Changes apply to the next lookup. They do not unload tracks already playing.
@@ -286,7 +294,7 @@ Run `node --test tests/subtitle-selection.cjs tests/multi-subtitles.cjs` for off
 
 When the player requests external Arabic dialogue, DEKOY searches all eligible providers concurrently. SubDL, SubSource and Wyzie each require their own Windows-protected key. Missing keys skip those services. AnimeTosho uses AniDB episode IDs and OpenSubtitles uses IMDb. Each service can see requests even when a different service supplies the selected track. Parallel search may consume more provider quota.
 
-Each provider tries up to three distinct candidates in its own release order and contributes its selected Arabic subtitle. The backend collects results for up to 3.5 seconds after the first success, finishing earlier when all providers settle. The overall deadline remains 16 seconds. Failed searches and rate limits are isolated. Closing playback cancels outstanding work.
+AnimeTosho tries up to twelve distinct candidates and each other provider tries up to three in its own release order and contributes its selected Arabic subtitle. The backend collects results for up to 3.5 seconds after the first success, finishing earlier when all providers settle. The overall deadline remains 16 seconds. Failed searches and rate limits are isolated. Closing playback cancels outstanding work.
 
 The backend groups identical timed subtitles across providers, ignoring cue numbering, whitespace, wrapping and Unicode composition. It retains the original text and contributing provider names. Different timings and translations stay separate. Playback attaches distinct ranked tracks and applies AutoSync to the selected track.
 
@@ -326,7 +334,7 @@ Install streaming dependencies with `npm ci --prefix streaming`. Run `node --tes
 
 OpenSubtitles participates in parallel discovery with the lowest selection priority. It uses the existing Stremio endpoint without an API key. During playback DEKOY requests Arabic subtitles for a mapped title when no full Arabic track is available. A successful lookup uses the same temporary SRT and MPV AutoSync path as before.
 
-The Node service registers adapters with `createSubtitleEngine` in `streaming/subtitle-engine.cjs`. An adapter supplies an ID and a factory receiving a scoped HTTP client builder and an asynchronous key reader. Its `search(query, signal)` returns ordered candidates with an opaque ID, language and format. Its `download(candidate, signal)` must validate the destination and return sanitized Arabic SRT. Use release metadata for local matching only. Pass cancellation signals through every request. The engine tries at most three distinct candidates per lookup.
+The Node service registers adapters with `createSubtitleEngine` in `streaming/subtitle-engine.cjs`. An adapter supplies an ID and a factory receiving a scoped HTTP client builder and an asynchronous key reader. Its `search(query, signal)` returns ordered candidates with an opaque ID, language and format. Its `download(candidate, signal)` must validate the destination and return sanitized Arabic SRT. Use release metadata for local matching only. Pass cancellation signals through every request. The engine checks up to three candidates per provider, except for AnimeTosho where it can inspect up to twelve releases for attachments.
 
 Search and downloads share one queue and cooldown per provider. OpenSubtitles spaces requests by 450 ms, retries transient failures once and respects Retry-After on 429 and 503 responses. The lookup budget including mapping is 16 seconds. Separate in-memory caches coalesce pending reads and respect no-store, no-cache, Age and max-age, with 60 seconds by default and a five-minute cap. Each cache holds at most 128 entries or 8 MiB by response size.
 

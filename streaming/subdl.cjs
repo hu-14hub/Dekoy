@@ -3,14 +3,18 @@ const {normalize}=require('./media-identity.cjs')
 const {releaseTags}=require('./subtitle-text.cjs')
 const {extract,matches}=require('./subtitle-archive.cjs')
 
+const {titleMatches,valid}=require('./subtitle-identity.cjs')
 const base='https://api.subdl.com/api/v2/subtitles/'
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(id)
 const arabic=code=>/^(ar|ara|arabic)$/i.test(code)
 
 function searchPath(identity){
  const {imdb,movie,season,episode}=identity
- if(!/^tt[0-9]{7,12}$/.test(imdb))return
- const params=new URLSearchParams({imdb_id:imdb,type:movie?'movie':'tv',languages:'ar',unpack:1})
+ const query=valid(imdb)?{imdb_id:imdb}:
+  Number.isSafeInteger(identity.tmdbId)&&identity.tmdbId>0?{tmdb_id:identity.tmdbId}:
+  identity.name&&identity.year?{film_name:identity.name}:null
+ if(!query)return
+ const params=new URLSearchParams({...query,type:movie?'movie':'tv',languages:'ar',unpack:1})
  if(!movie){
   if(![season,episode].every(v=>Number.isSafeInteger(v)&&v>0))return
   params.set('season',season)
@@ -20,7 +24,10 @@ function searchPath(identity){
 }
 function rank(data,identity,release={}){
  const title=data.results?.[0]
- if(data.results?.length!==1||title?.imdb_id!==identity.imdb||title.type!==(identity.movie?'movie':'tv'))return []
+ if(data.results?.length!==1||!title||title.type!==(identity.movie?'movie':'tv'))return []
+ if(valid(identity.imdb)?title.imdb_id!==identity.imdb:
+    identity.tmdbId?Number(title.tmdb_id)!==identity.tmdbId:
+    !titleMatches(identity,title.name,title.year,title.tmdb_id))return []
  const video=releaseTags(release.name||'')
  const group=normalize(typeof release==='string'?release:release.group)
  const candidates=[]
@@ -74,10 +81,17 @@ const subdl={
     if(!path)return []
     if(active?.key!==key)active=clients(key)
     const {index,archives}=active
-    const data=await index.get(path,data=>{
+    const get=path=>index.get(path,data=>{
      if(data?.status!==true||!Array.isArray(data.subtitles))throw new ProviderError('Invalid SubDL results')
      return data
     },signal)
+    let data=await get(path)
+    if(!identity.imdb&&identity.tmdbId&&identity.name&&identity.year&&data.results?.length===0){
+     const byName={...identity,tmdbId:null}
+     data=await get(searchPath(byName))
+     if(data.results?.some(t=>t?.tmdb_id&&Number(t.tmdb_id)!==identity.tmdbId))return []
+     identity=byName
+    }
     const candidates=rank(data,identity,release)
     for(const row of candidates)sessions.set(row,archives)
     return candidates

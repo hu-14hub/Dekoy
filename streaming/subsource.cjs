@@ -3,11 +3,14 @@ const {normalize}=require('./media-identity.cjs')
 const {releaseTags}=require('./subtitle-text.cjs')
 const {extract,matches}=require('./subtitle-archive.cjs')
 
+const {titleMatches,valid}=require('./subtitle-identity.cjs')
 const validId=id=>Number.isSafeInteger(id)&&id>0
-function searchPath({imdb,movie,season,episode}){
- if(!/^tt\d{7,12}$/.test(imdb))return
+function searchPath({imdb,movie,season,episode,name,year}){
+ const query=valid(imdb)?'searchType=imdb&imdb='+imdb:
+  name&&year?'searchType=text&q='+encodeURIComponent(name):null
+ if(!query)return
  if(!movie&&(!validId(season)||!validId(episode)))return
- return 'movies/search?searchType=imdb&imdb='+imdb+(movie?'&type=movie':'&type=series&season='+season)
+ return 'movies/search?'+query+(movie?'&type=movie':'&type=series&season='+season)
 }
 function rows(data){
  if(data?.success!==true||!Array.isArray(data.data))throw new ProviderError('Invalid SubSource response')
@@ -57,7 +60,8 @@ const subsource={
     if(!path)return []
     if(active?.key!==key)active=clients(key)
     const {index,archives}=active
-    const titles=(await index.get(path,rows,signal)).filter(t=>validId(t?.movieId)&&t.imdbId===identity.imdb&&
+    const titles=(await index.get(path,rows,signal)).filter(t=>validId(t?.movieId)&&
+     (valid(identity.imdb)?t.imdbId===identity.imdb:titleMatches(identity,t.title,t.releaseYear,t.tmdbId))&&
      (identity.movie?t.type==='movie':t.type==='tvseries'&&t.season===identity.season))
     if(titles.length!==1)return []
     const movieId=titles[0].movieId

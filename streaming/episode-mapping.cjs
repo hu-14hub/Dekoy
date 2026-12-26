@@ -2,6 +2,7 @@ const {createJsonClient,ProviderError}=require('./json-client.cjs')
 const {episodeKey}=require('../media-sources.cjs')
 
 const {normalize}=require('./media-identity.cjs')
+const {createRecovery,valid}=require('./subtitle-identity.cjs')
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const special=k=>typeof k==='string'&&/^S[1-9]\d{0,4}$/.test(k)
 function positive(v){
@@ -18,7 +19,6 @@ function indexAnime(raw,aniId){
  if(!record(raw?.mappings)||positive(raw.mappings.anilist_id)!==aniId)
   throw new ProviderError('Unexpected AniZip anime identity.')
  const aid=positive(raw.mappings.anidb_id)
- if(!aid)throw missing('anime')
  if(raw.episodes!=null&&!record(raw.episodes))throw new ProviderError('Invalid AniZip episode table.')
  const entries=new Map(),absolute=new Map(),seen=new Map()
  for(const [key,row] of Object.entries(raw.episodes??{})){
@@ -36,14 +36,19 @@ function indexAnime(raw,aniId){
   if(absoluteEpisode)absolute.set(absoluteEpisode,absolute.has(absoluteEpisode)?null:entry)
  }
  const prologue=raw.episodes?.[1]?.seasonNumber===0&&/^(?:episode\s*0+\b|prologue\b)/i.test(raw.episodes[1].title?.en||'')
- return {aid,entries,absolute,prologue,imdb:raw.mappings.imdb_id,movie:raw.mappings.type==='MOVIE',titles:Object.values(raw.titles||{}).filter(t=>typeof t==='string')}
+ return {aid,entries,absolute,prologue,tvdb:positive(raw.mappings.thetvdb_id),tmdbId:positive(raw.mappings.themoviedb_id),
+  name:[raw.titles?.en,raw.titles?.['x-jat'],raw.titles?.ja].find(t=>typeof t==='string'&&t.trim()&&t.length<=180),
+  year:positive(entries.get('1')?.date?.slice?.(0,4)),imdb:raw.mappings.imdb_id,movie:raw.mappings.type==='MOVIE',titles:Object.values(raw.titles||{}).filter(t=>typeof t==='string')}
 }
 
 function createEpisodeMapping(options){
+ const recover=createRecovery(options)
  const {get}=createJsonClient({base:'https://api.ani.zip/mappings',name:'AniZip',spacing:1000,timeoutMs:12000},options)
- async function lookup(aniId,signal){
+ async function lookup(aniId,signal,requireAniDB=true){
   if(!episodeKey({aniId,episode:1}))throw RangeError('Invalid AniList ID')
-  return get('?anilist_id='+aniId,raw=>indexAnime(raw,aniId),signal)
+  const anime=await get('?anilist_id='+aniId,raw=>indexAnime(raw,aniId),signal)
+  if(requireAniDB&&!anime.aid)throw missing('anime')
+  return anime
  }
  async function mapAnime(aniId,{signal}={}){
   const {aid}=await lookup(aniId,signal)
@@ -74,12 +79,15 @@ function createEpisodeMapping(options){
  async function seriesTitles(aniId,signal){return (await lookup(aniId,signal)).titles}
  async function subtitleIdentity(value,signal){
   if(!episodeKey(value))return
-  const {imdb,movie,entries,prologue,titles,absolute}=await lookup(value.aniId,signal)
-  if(typeof imdb!=='string'||!/^tt[0-9]{7,12}$/.test(imdb))return
-  if(movie)return value.episode===1?{movie,imdb,titles}:undefined
+  const anime=await lookup(value.aniId,signal,false)
+  const {movie,entries,prologue,titles,absolute,tmdbId,name,year}=anime
   const entry=entries.get(String(value.episode+Number(prologue)))
-  if(entry&&!entry.conflict&&entry.season&&entry.seasonEpisode)
-   return {imdb,titles,season:entry.season,episode:entry.seasonEpisode,
+  if(movie?value.episode!==1:!entry||entry.conflict||!entry.season||!entry.seasonEpisode)return
+  const imdb=valid(anime.imdb)?anime.imdb:await recover(anime,value.aniId,signal)
+  if(!imdb&&!tmdbId&&!(name&&year))return
+  const identity=imdb?{imdb,titles}:{titles,name,year,tmdbId}
+  if(movie)return {...identity,movie}
+  return {...identity,season:entry.season,episode:entry.seasonEpisode,
     absoluteEpisode:absolute.get(entry.absoluteEpisode)===entry?entry.absoluteEpisode:null}
  }
  return {mapAnime,mapEpisode,parentSpecial,seriesTitles,subtitleIdentity}

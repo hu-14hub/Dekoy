@@ -29,6 +29,8 @@ function createSubtitleEngine(factories,{keys=createKeyStore(),timeoutMs=16000,.
   const rows=await provider.search(query,signal)
   signal.throwIfAborted()
   if(!Array.isArray(rows))throw new ProviderError('Invalid subtitle results')
+  // AnimeTosho candidates are torrent metadata, often without Arabic attachments.
+  const limit=id==='animetosho'?12:3
   const seen=new Set()
   let best
   const ranked=rows.map(row=>({row,match:smart?releaseScore(query.release,row?.hint):0}))
@@ -45,7 +47,7 @@ function createSubtitleEngine(factories,{keys=createKeyStore(),timeoutMs=16000,.
      const quality=dialogueScore(text)
      const score=selectionScore(match,quality)
      if(!best||score>best.score)best={...track,match,quality,score}
-     // Retry sparse or suspect dialogue within the existing three-file limit.
+     // Retry sparse or suspect dialogue within the provider budget.
      if(quality>=0)return best
     }
    }catch(error){
@@ -55,7 +57,7 @@ function createSubtitleEngine(factories,{keys=createKeyStore(),timeoutMs=16000,.
      throw error
     }
    }
-   if(seen.size>=3)break
+   if(seen.size>=limit)break
   }
   return best
  }
