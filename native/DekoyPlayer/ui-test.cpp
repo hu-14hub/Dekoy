@@ -393,6 +393,29 @@ int wmain(int argc,wchar_t** argv) {
             if (std::abs(sync.correction-offsets[scene])>.05) return 44;
         }
     }
+    // Learning the second scene first must not lock the earlier scene at zero.
+    for (bool audio:{false,true}) {
+        ui::SubtitleSync sync;
+        sync.accept(100,8.4,9,audio);
+        sync.advance(10);
+        if (sync.done || sync.correction || sync.matched) return 46;
+        double t=10;
+        for (int i=0;i<15;++i) {
+            double next=t+1.9+.17*((i*i+3*i)%13);
+            for (double u=t;u<next;u+=.5) {
+                ui::SubtitleSync::Cue a{-1,-1},b{-1,-1};
+                if (u==t) { a={t-1.2,t-.4}; b={t,t+.8}; }
+                if (audio) sync.sampleSpeech(u,a,b,1,100+i);
+                else sync.sample(u,a,b);
+            }
+            t=next;
+        }
+        if (!sync.done || std::abs(sync.correction-1.2)>.05) return 47;
+        sync.advance(115);
+        if (sync.correction!=8.4) return 48;
+        sync.advance(20);
+        if (std::abs(sync.correction-1.2)>.05) return 49;
+    }
     // A single end card or an unrelated pair must never move the clock.
     for (int mode=0;mode<4;++mode) {
         ui::SubtitleSync sync;

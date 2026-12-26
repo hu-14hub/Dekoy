@@ -7,6 +7,7 @@ const {spawn,execFileSync}=require('node:child_process')
 const {setTimeout:delay}=require('node:timers/promises')
 const {once}=require('node:events')
 const root=path.resolve(__dirname,'..')
+const openSubs=process.argv.includes('--opensubtitles')
 const multiSubs=process.argv.includes('--multi-subtitles')
 const wyzieFixture=process.argv.includes('--wyzie-fixture')
 const wyzieLive=process.argv.includes('--wyzie-subtitles')
@@ -37,7 +38,8 @@ const importDrift=process.argv.includes('--import-drift')
 const driftTest=importDrift||process.argv.includes('--drift')
 const audioSyncTest=driftTest||process.argv.includes('--audio-sync')
 const monoTest=importFormats||audioSyncTest||vadTest||process.argv.includes('--mono')
-const smartPublic=process.argv.includes('--public-smart-subtitles')
+const publicSegments=process.argv.includes('--public-provider-segments')
+const smartPublic=publicSegments||process.argv.includes('--public-smart-subtitles')
 const external=smartPublic||publicSync||process.argv.includes('--public-external')
 const segmentFile=process.argv[2]==='--public-bleach-segments'?path.resolve(process.argv[3]):null
 const arabicStream=!!segmentFile||external||process.argv.includes('--public-arabic')
@@ -123,6 +125,7 @@ async function publicStream(id){
    const key=path.join(folder,id+'.dpapi')
    fs.copyFileSync(path.join(process.env.LOCALAPPDATA,key),path.join(profile,key))
   }
+  if(publicSegments)environment.DEKOY_SEGMENT_TEST='1'
   environment.DEKOY_SCORE_REPORT=path.join(profile,'selection.json')
  }
  if(provider||arabicStream){await start();await p.click('nav [data-route=browse]');await p.waitForSelector('input[type=search]')}
@@ -225,6 +228,17 @@ async function publicStream(id){
     const flag={animetosho:'animeToshoSubtitle',subdl:'subdlSubtitle',subsource:'subsourceSubtitle',wyzie:'wyzieSubtitle'}[scores[0].provider]
     if(flag)assert(loaded[flag])
     else assert.equal(scores[0].provider,'opensubtitles')
+    if(publicSegments){
+     assert(loaded.autoSync.indexedCues>50)
+     for(const [time,offset] of [[127,1.2],[209,8.4],[131,1.2],[214,8.4]]){
+      await command('seek',time)
+      const state=await until(s=>s.position>=time&&s.position<time+50&&s.arabicCue&&
+       Math.abs(s.autoSyncSeconds-offset)<.5,60000)
+      console.log('Provider segment',time,state.autoSyncSeconds,state.autoSync)
+      assert(state.externalArabic&&state.subtitleId===loaded.subtitleId)
+      if(offset===8.4)assert(state.autoSync.segments>=2)
+     }
+    }
    }
    let unchanged
    if(publicImport){
@@ -422,7 +436,11 @@ async function arabicPlayback(){
   fs.mkdirSync(path.dirname(path.join(profile,key)),{recursive:true})
   fs.copyFileSync(path.join(process.env.LOCALAPPDATA,key),path.join(profile,key))
  }
- const liveSync=tosho||subdl||subsource||wyzieFixture||wyzieLive
+ const liveSync=openSubs||tosho||subdl||subsource||wyzieFixture||wyzieLive
+ if(liveSync&&!multiSubs){
+  environment.DEKOY_TEST_SUBTITLE_PROVIDER=openSubs?'opensubtitles':tosho?'animetosho':subdl?'subdl':subsource?'subsource':'wyzie'
+  environment.NODE_OPTIONS=((wyzieFixture?environment.NODE_OPTIONS+' ':'')+'--require='+JSON.stringify(path.join(__dirname,'only-subtitle-provider.cjs')))
+ }
  const online=liveSync||process.argv.includes('--external')
  if(online){
   const target=path.join(library,'154587')
@@ -432,12 +450,15 @@ async function arabicPlayback(){
   if(liveSync){
    const times=[[128560,130580],[130580,135240],[137840,140890],[140890,143000],
     [143510,145120],[145120,148710],[148710,151180],[152000,153830],[153830,155930]]
-   const stamp=t=>new Date(t+1200).toISOString().slice(11,23).replace('.',',')
+   // A second dialogue scene from the same live track has a different reference clock.
+   times.push([210900,212500],[212980,214820],[214820,216600],[216600,219000],
+    [219300,223390],[223390,228010],[243140,247460],[247460,254330])
+   const stamp=t=>new Date(t+(t>=210900?8400:1200)).toISOString().slice(11,23).replace('.',',')
    fs.writeFileSync(ref,times.map(([a,b],i)=>[i+1,stamp(a)+' --> '+stamp(b),'Test '+i].join('\n')).join('\n\n'))
   }
   execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24',
    ...(liveSync?['-i',ref,'-c:s','mov_text','-metadata:s:s:0','language=eng']:[]),
-   '-t',liveSync?'170':'80','-c:v','libx264','-preset','ultrafast',path.join(target,'1.mp4')],{windowsHide:true})
+   '-t',liveSync?'270':'80','-c:v','libx264','-preset','ultrafast',path.join(target,'1.mp4')],{windowsHide:true})
  }
  if(online){
   for(const id of ['145064','21519']){
@@ -718,7 +739,8 @@ async function arabicPlayback(){
   await command('play',{...value,source:sources[0].id})
   const loaded=await waitFor(s=>s.externalArabic&&s.subtitleId===(liveSync?2:1))
   if(liveSync){
-   const flag=multiSubs?'subdlSubtitle':wyzieFixture||wyzieLive?'wyzieSubtitle':subsource?'subsourceSubtitle':subdl?'subdlSubtitle':'animeToshoSubtitle'
+   const flag=multiSubs||openSubs?'externalArabic':wyzieFixture||wyzieLive?'wyzieSubtitle':subsource?'subsourceSubtitle':subdl?'subdlSubtitle':'animeToshoSubtitle'
+   if(openSubs)assert(!loaded.animeToshoSubtitle&&!loaded.subdlSubtitle&&!loaded.subsourceSubtitle&&!loaded.wyzieSubtitle)
    assert(loaded[flag],'Expected '+flag+', not fallback')
    console.log(flag,'Arabic track attached',loaded.position,loaded.autoSync)
    for(const time of [129,21,138]){
@@ -732,6 +754,35 @@ async function arabicPlayback(){
    assert.equal(synced.autoSync.source,'Reference track')
    assert.equal(synced.autoSyncSeconds,1.2)
    console.log(flag,'AutoSync',synced.autoSyncSeconds,synced.autoSync)
+   assert(synced.autoSync.indexedCues>50)
+   await command('seek',218)
+   const changed=await waitFor(s=>s.position>=218&&s.autoSyncSeconds===8.4)
+   assert(changed.autoSync.segments>=2)
+   for(const [time,expected] of [[132,1.2],[221.5,8.4]]){
+    await command('seek',time)
+    const restored=await waitFor(s=>s.position>=time&&s.position<time+2&&s.autoSyncSeconds===expected&&s.arabicCue)
+    assert(restored.externalArabic&&restored[flag])
+    console.log(flag,'restored segment',time,restored.autoSyncSeconds,restored.autoSync)
+   }
+   if(multiSubs){
+    await command('pause',true)
+    await waitFor(s=>s.state==='paused')
+    keys(67,36,13) // Captions > Off
+    await waitFor(s=>!s.externalArabic&&s.autoSync.indexedCues===0)
+    keys(67,36,40,40,13) // Explicitly reselect the downloaded Arabic track.
+    const selected=await waitFor(s=>s.externalArabic&&s.autoSync.indexedCues>0)
+    assert.equal(selected.autoSync.segments,0)
+    assert.equal(selected.autoSync.indexedCues,loaded.autoSync.indexedCues)
+    assert.equal(selected.autoSync.source,'Reference track')
+    keys(221)
+    await waitFor(s=>s.autoSync.status==='Manual timing')
+    openAutoSync()
+    keys(36,40,40,13)
+    await waitFor(s=>s.autoSync.mode===2)
+    keys(36,13)
+    await waitFor(s=>s.autoSync.mode===0&&s.autoSync.indexedCues>0&&s.autoSync.status==='Paused')
+    console.log('Provider re-selection, manual timing, Off and Automatic verified')
+   }
    await command('stop')
    await waitFor(s=>s.state==='stopped')
    return
@@ -787,7 +838,7 @@ async function arabicPlayback(){
 }
 
 async function test(){
- if(multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
+ if(openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -961,6 +1012,6 @@ async function test(){
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

@@ -38,6 +38,15 @@ if(process.env.DEKOY_SCORE_REPORT){
   const tracks=await search(...args)
   const scores=tracks.map(({provider,providers,match,quality,score})=>({provider,providers,match,quality,score}))
   require('node:fs').writeFileSync(process.env.DEKOY_SCORE_REPORT,JSON.stringify(scores),{flag:'wx'})
+  // Simulate two edits only in the temporary test profile, after real selection.
+  if(process.env.DEKOY_SEGMENT_TEST==='1'&&tracks[0]){
+   const track=tracks[0]
+   const text=track.text.replace(/(\d\d):(\d\d):(\d\d),(\d{3})/g,(_,h,m,s,ms)=>{
+    const t=(+h*3600 + +m*60 + +s)*1000 + +ms
+    return new Date(Math.max(0,t-(t>=200000?8400:1200))).toISOString().slice(11,23).replace('.',',')
+   })
+   return {...track,text}
+  }
   return tracks[0]
  })
 }

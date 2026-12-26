@@ -87,7 +87,13 @@ struct SubtitleSync {
             } else continue;
             if (a>=0 && b-a>=.3 && b-a<=12) index.push_back({a,b});
         }
-        std::sort(index.begin(),index.end(),[](Cue a,Cue b){return a.start<b.start;});
+        // Overlapping ASS layers can produce identical timings after conversion.
+        std::sort(index.begin(),index.end(),[](Cue a,Cue b){
+            return a.start==b.start?a.end<b.end:a.start<b.start;
+        });
+        index.erase(std::unique(index.begin(),index.end(),[](Cue a,Cue b){
+            return a.start==b.start && a.end==b.end;
+        }),index.end());
     }
 
     // Boundaries are in media time, never subtitle time. A new manual
@@ -207,7 +213,10 @@ struct SubtitleSync {
                     activeStart=s.start;
                     rate=0;
                     correction=s.offset;
-                    evidence(s.pairs,s.pairs,true);
+                    // A late first match leaves the earlier timeline uncalibrated.
+                    done=s.pairs>0;
+                    if (done) evidence(s.pairs,s.pairs,true);
+                    else { matched=0; confidence="Pending"; audioMatched=false; }
                     arabic.clear(); reference.clear(); speech.clear(); history.clear();
                 }
             }
@@ -383,6 +392,11 @@ struct SubtitleSync {
         evidence(matches,std::min(arabic.size(),speech.size()),ends*4>=matches*3);
         done=audioMatched=true;
         if (std::abs(shift)>=.5) correction=std::round(shift*100)/100;
+        saveBaseline();
+    }
+    void saveBaseline() {
+        if (!allowDrift || segments.empty() || activeStart!=0) return;
+        remember(0,correction,matched);
     }
     void sample(double time,Cue a,Cue b) {
         advance(time);
@@ -431,6 +445,7 @@ struct SubtitleSync {
         evidence(best,std::min(arabic.size(),reference.size()),nearMedian*4>=best*3);
         done=true;
         if (std::abs(shift)>=.35) correction=std::round(shift*100)/100;
+        saveBaseline();
     }
 };
 }

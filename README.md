@@ -256,6 +256,14 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Provider Multi-Segment AutoSync (Phase 21.8)
+
+In **Automatic** mode, the player indexes the selected Arabic SRT from SubDL, SubSource, Wyzie, AnimeTosho or OpenSubtitles. It ignores duplicate timestamp pairs in the timing index while preserving displayed text. The player compares cues with an eligible reference subtitle or, when unavailable, detected speech. Confirmed scene offsets are restored on seeks. If the first correction was learned later in the episode, earlier scenes can still calibrate independently.
+
+Selecting another track clears the current timing map. Reselecting the downloaded track rebuilds its index. Manual timing takes precedence until automatic analysis is enabled again. The player state reports the number of indexed cues and stored segments under `autoSync`. Timing estimates require sufficient distinct dialogue and may take several lines to settle.
+
+Run `node tests/desktop.cjs --multi-subtitles` for a generated video with a shifted reference, real Frieren subtitles, two timing regions, seeks, track reselection and manual controls. Individual tests use `--subdl-subtitles`, `--subsource-subtitles`, `--animetosho-subtitles`, `--opensubtitles` or `--wyzie-subtitles`. The separate `--wyzie-fixture` simulates Wyzie HTTP with real SubSource dialogue. The opt-in `node tests/desktop.cjs --public-provider-segments 154587` uses public P2P and injects two known shifts into the selected Arabic text in the test profile only. Peers can see your IP and may receive uploaded pieces.
+
 ### Smart Arabic subtitle selection (Phase 21.7)
 
 For external Arabic dialogue, DEKOY compares the five providers on one scale. Episode and language filters still run first. Release evidence includes the selected AnimeTosho release ID, CRC tags in filenames, matching filenames, release groups, source, resolution and codec. A conflicting checksum tag or source lowers the score. All comparisons happen locally.

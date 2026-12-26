@@ -64,6 +64,9 @@ class Mailbox {
     int preferred=-1; // -1 locks a manual choice, 0 means Automatic
     std::map<std::wstring,std::string> external;
     std::set<std::string> arabicImports;
+    // Bind the generated SRT to the actual MPV track, independent of its provider label.
+    std::wstring providerFile;
+    std::string providerTrack;
     bool imported=false,selectedExternalArabic=false;
     SubtitleSync sync;
     std::string syncTarget, syncReference;
@@ -202,7 +205,10 @@ class Mailbox {
             else if (!lang.empty() && title.find(lang) == std::wstring::npos) title = lang + L" · " + title;
             if (kind=="sub") {
                 if (sidecar) {
-                    if (arabicImports.contains(id)) {
+                    auto file=wide(read("external-filename"));
+                    std::replace(file.begin(),file.end(),L'/',L'\\');
+                    if (!providerFile.empty() && !_wcsicmp(file.c_str(),providerFile.c_str())) providerTrack=id;
+                    if (arabicImports.contains(id) || (!providerTrack.empty() && id==providerTrack)) {
                         if (id==selectedId) imported=true;
                         if (language!=arabic) title=L"Arabic - "+title;
                         language=arabic;
@@ -213,8 +219,6 @@ class Mailbox {
                         // A full sidecar beats signs-only tracks. Embedded dialogue still wins.
                         if ((preferred==0 || preferred==arabic) && best<5) { best=5; match=id; }
                     }
-                    auto file=wide(read("external-filename"));
-                    std::replace(file.begin(),file.end(),L'/',L'\\');
                     if (!file.empty()) {
                         external[file]=id;
                         if (lang.empty()) title=std::filesystem::path(file).filename().wstring();
@@ -236,9 +240,11 @@ class Mailbox {
         if (best>=5 && !manualTiming && syncMode!=2) {
             if (syncTarget!=match || syncReference!=reference) {
                 resetMonitor(mpv);
-                if (syncMode==0)
-                    for (const auto& [file,id]:external)
+                if (syncMode==0) {
+                    if (match==providerTrack && !providerFile.empty()) sync.loadTimings(providerFile);
+                    else for (const auto& [file,id]:external)
                         if (id==match) { sync.loadTimings(file); break; }
+                }
             }
             syncTarget=match;
             syncReference=reference;
@@ -273,6 +279,8 @@ public:
         auto file=(dir/("dekoy-"+token+".ar.srt")).u8string();
         const char* cmd[]={"sub-add",reinterpret_cast<const char*>(file.c_str()),"select",wyzie?"Arabic - Wyzie":subsource?"Arabic - SubSource":subdl?"Arabic - SubDL":tosho?"Arabic - AnimeTosho":"Arabic - OpenSubtitles","ara",nullptr};
         if (mpv_command(mpv,cmd)>=0) {
+            providerFile=std::filesystem::path(file).wstring();
+            providerTrack=property(mpv,"sid");
             attached=true;
             tracksDirty=true;
         }

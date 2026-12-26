@@ -29,7 +29,7 @@ struct Bridge {
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     HANDLE output = nullptr;
     void emit(const char* format, ...) {
-        char line[1024];
+        char line[2048];
         va_list args;
         va_start(args,format);
         int length=std::vsnprintf(line,sizeof(line),format,args);
@@ -215,13 +215,13 @@ struct Bridge {
                     "\"subtitleProviders\":true,\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,\"animeToshoSubtitle\":%s,\"subdlSupported\":true,\"subdlSubtitle\":%s,\"subsourceSupported\":true,\"subsourceSubtitle\":%s,\"wyzieSupported\":true,\"wyzieSubtitle\":%s,"
                     "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"
                     "\"vad\":{\"ready\":%s,\"windows\":%u,\"speaking\":%s,\"onset\":%.3f,\"segments\":%u,\"start\":%.3f,\"end\":%.3f,\"peak\":%.3f},"
-                    "\"autoSync\":{\"mode\":%d,\"status\":\"%s\",\"source\":\"%s\",\"confidence\":\"%s\",\"matches\":%d},"
+                    "\"autoSync\":{\"mode\":%d,\"status\":\"%s\",\"source\":\"%s\",\"confidence\":\"%s\",\"matches\":%d,\"indexedCues\":%zu,\"segments\":%zu},"
                     "\"syncCues\":[%zu,%zu],\"audioMatched\":%s,\"speechCues\":%zu,\"driftRate\":%.6f,\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,
                     needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",animeTosho?"true":"false",subdl?"true":"false",subsource?"true":"false",wyzie?"true":"false",
                     mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),
                     vad.ready?"true":"false",vad.windows,vad.speaking?"true":"false",vad.onset,vad.segments,vad.start,vad.end,vad.peak,
-                    timing.mode,timing.state,timing.source,timing.confidence,sync.matched,
+                    timing.mode,timing.state,timing.source,timing.confidence,sync.matched,sync.index.size(),sync.segments.size(),
                     sync.arabic.size(),sync.reference.size(),sync.audioMatched?"true":"false",sync.speech.size(),sync.rate,sync.correction,static_cast<long long>(subtitle),volume,
                     muted ? "true" : "false", fullscreen.load() ? "true" : "false");
     }
