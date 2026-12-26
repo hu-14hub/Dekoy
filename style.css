@@ -16,7 +16,7 @@ body{margin:0;background:var(--base);color:var(--text);font:16px/1.45 var(--ui-f
 body:has(dialog[open]){overflow:hidden}
 button,input,a{font:inherit;color:inherit;background:none;border:0;text-decoration:none;padding:0}
 button,a{cursor:pointer;font-weight:600;transition:transform var(--ease),background-color var(--ease),opacity var(--ease);touch-action:manipulation}
-button,a,header,nav,aside,.actions,.arrows,.meta,.heading,.paging,.dots,label{display:flex;align-items:center;gap:10px}
+button,a,header,nav,.actions,.arrows,.meta,.heading,.paging,.dots,label{display:flex;align-items:center;gap:10px}
 button,a{justify-content:center}
 button:active,a:active{transform:scale(.96)}
 :focus-visible{outline:3px solid white;outline-offset:4px;box-shadow:0 0 0 6px #000a}
@@ -51,30 +51,25 @@ p{font-size:clamp(16px,1.22vw,22px);line-height:1.52;color:#efeff2;max-width:31e
 #notice.visible{opacity:1;transform:translate(-50%,0)}
 @media(min-width:761px){
  body header{top:clamp(21px,3.4vh,34px)}
- header nav{--nav-inset:5px;gap:3px}
- header nav button{font-size:clamp(15px,1.125vw,18px);padding:13px clamp(15px,2vw,32px);gap:11px;font-weight:650}
- header nav svg{width:21px;height:21px}
- header aside{border-radius:44px;background:#0d101669;backdrop-filter:blur(20px);box-shadow:inset 0 0 0 1px #fff3}
- header .avatar{margin:6px 34px 6px 6px}
- header .avatar:after{content:'';position:absolute;inset:-6px -34px -6px -6px;border-radius:44px}
- header .avatar:before{content:'';position:absolute;right:-18px;top:38%;width:7px;height:7px;border:solid white;border-width:0 2px 2px 0;transform:rotate(45deg)}
 }
 /* Floating navigation */
 header{position:absolute;inset:26px var(--edge) auto;z-index:5;justify-content:space-between;height:56px}
 #brand{width:44px;height:44px;justify-content:center;color:white;filter:drop-shadow(0 2px 8px #0007)}
-nav{position:absolute;left:50%;transform:translateX(-50%)}
-nav{
- --nav-inset:6px;padding:var(--nav-inset);gap:4px;white-space:nowrap;border-radius:var(--pill);
- background:#10111772;backdrop-filter:blur(27px) saturate(145%);
- box-shadow:inset 0 0 0 1px #fff2,0 6px 20px #0002
+header:before{
+ content:'';position:absolute;pointer-events:none;top:-77px;left:50%;transform:translateX(-50%);
+ width:min(650px,100vw);height:210px;background:radial-gradient(ellipse closest-side,#080f2680,transparent);z-index:-1
 }
-nav button{border-radius:var(--pill);padding:11px 22px;font-size:15px;color:#f1f4fa;font-weight:550;gap:8px}
-nav svg{width:18px;height:18px}
-nav:before{content:'';position:absolute;inset:var(--nav-inset) auto var(--nav-inset) 0;width:var(--active-w);transform:translateX(var(--active-x));border-radius:var(--pill);box-shadow:0 3px 9px #0003;background:#fffffff5;transition:transform .3s cubic-bezier(.2,.75,.25,1),width var(--ease),opacity var(--ease);pointer-events:none}
-nav:not(:has([aria-current=page])):before{opacity:0}
-nav button{position:relative;transition:color var(--ease),background-color var(--ease),transform var(--ease)}
-nav [aria-current=page]{color:#101115}
-aside{gap:16px}
+nav{position:absolute;left:50%;transform:translateX(-50%);gap:22px}
+nav button{width:52px;height:52px;border-radius:50%;color:#ffffffed;filter:drop-shadow(0 2px 5px #09102c88)}
+nav svg{width:25px;height:25px;stroke-width:1.8}
+nav [aria-current=page]{color:white}
+nav:before{
+ content:'';position:absolute;bottom:0;left:0;width:18px;height:3px;border-radius:var(--pill);
+ transform:translateX(calc(var(--active-x) - 50%));background:white;pointer-events:none;
+ box-shadow:0 0 8px #fff9,0 2px 5px #0b142e66;transition:transform .28s cubic-bezier(.22,.78,.22,1)
+}
+nav button:focus-visible{outline:2px solid white;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){nav:before{transition:none}}
 .avatar{background:url(art/21.jpg) 31% center/cover;box-shadow:inset 0 0 0 2px #ffffff60,var(--shadow)}
 /* Media */
 .image,.image img,.scene,.scene:after,#feature{position:absolute;inset:0;width:100%;height:100%}
@@ -309,20 +304,18 @@ dialog:has(> .profile) .close:not(:hover,:focus-visible){background:#eff6ff1f;bo
  [data-tip]:not(:disabled):hover:after{opacity:1;transition-delay:.45s}
 }
 @media(max-width:1100px){
- nav button{padding:11px 14px}
  #hero .wano{font-size:6.9vw}
 }
 @media(max-width:940px){
- nav svg{display:none}
  #hero .meta{font-size:14px;gap:8px}
 }
 @media(max-width:760px){
  :root{--edge:5vw}
  header{top:12px;height:44px}
- nav{top:56px;--nav-inset:4px;gap:0}
- nav button{padding:10px 3.2vw;font-size:14px}
+ nav{top:56px;gap:clamp(4px,4vw,22px)}
+ nav button{width:46px;height:46px}
+ header:before{top:-26px}
  #brand svg{width:36px}
- aside{gap:10px}
  .avatar{width:40px;height:40px}
  #hero{--hero-height:570px}
  #hero .meta{flex-wrap:wrap;gap:6px;font-size:13px}

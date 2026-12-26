@@ -1021,10 +1021,10 @@ async function test(){
   await p.waitForSelector(n===1?'#hero':'.library')
  }
  await p.click('#hero .save0')
- await p.click('nav button:last-child')
+ await p.click('nav [data-route=my-list]')
  await p.click('.card[data-id="0"]')
  await p.keyboard.press('Escape')
- await p.click('aside .avatar')
+ await p.click('nav [aria-label=Profile]')
  await p.click('summary')
  await p.locator('details input[type=file]').setInputFiles({name:'library.json',mimeType:'application/json',
   buffer:Buffer.from(JSON.stringify({version:1,list:[199],recent:[21],autoplay:false,cards:[],

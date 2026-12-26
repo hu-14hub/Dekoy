@@ -18,6 +18,13 @@ const paths={
 const icon=k=>`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="${k==='play'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[k]}"/></svg>`
 
 const routes={0:'home',4:'browse',3:'my-list'}
+const navIcons={
+ home:'<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.3 10.7Q2.3 9 3.7 7.9L10 2.9Q12 1.35 14 2.9L20.3 7.9Q21.7 9 21.7 10.7L21 18.3Q20.7 21.5 17.5 21.5H6.5Q3.3 21.5 3 18.3ZM10 10.2Q9.4 9.9 9.4 10.7V17Q9.4 17.8 10.1 17.4L15.5 14.3Q16.2 13.85 15.5 13.4Z"/>',
+ search:'<circle cx="12" cy="12" r="9.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M17.8 6.2 14 14 6.2 17.8 10 10ZM13.3 12a1.3 1.3 0 1 0-2.6 0 1.3 1.3 0 1 0 2.6 0"/>',
+ list:'<path d="M8 2.5h8M5 6h14"/><rect x="2.6" y="9.5" width="18.8" height="11.8" rx="3"/><path d="M9.5 15.4h5M12 12.9v5"/>',
+ profile:'<circle cx="12" cy="7" r="4.2"/><path d="M4 20.7v-1.4c0-3.5 3.3-5.2 8-5.2s8 1.7 8 5.2v1.4Z"/>'
+}
+const navIcon=key=>`<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none">${navIcons[key]}</svg>`
 const navigation=[[0,'home'],[4,'search'],[3,'list']]
 let features=[]
 const isWano=i=>i===0&&features===offlineFeatures
@@ -376,8 +383,7 @@ function alignNav(){
  const active=$('nav [aria-current=page]')
  if(!active)return
  const nav=$('nav')
- nav.style.setProperty('--active-x',active.offsetLeft+'px')
- nav.style.setProperty('--active-w',active.offsetWidth+'px')
+ nav.style.setProperty('--active-x',active.offsetLeft+active.offsetWidth/2+'px')
 }
 function render(){
  heroObserver.disconnect()
@@ -391,7 +397,7 @@ function render(){
  const preset=route==='series'?'SERIES':route==='movies'?'MOVIE':''
  page=preset||route==='search'?4:navigation.find(([id])=>routes[id]===route)?.[0]??0
  document.title=tabs[page]+' · Wano'
- document.querySelectorAll('nav button').forEach(btn=>btn.setAttribute('aria-current',btn.dataset.route===routes[page]?'page':'false'))
+ document.querySelectorAll('nav [data-route]').forEach(btn=>btn.setAttribute('aria-current',btn.dataset.route===routes[page]?'page':'false'))
  alignNav()
  if(!page)home()
  else{
@@ -550,7 +556,9 @@ document.addEventListener('keydown',e=>{
   if(e.target.closest('.dots'))$('.dots [aria-pressed=true]').focus({preventScroll:true})
  }
 })
-$('nav').innerHTML=navigation.map(([i,glyph])=>`<button data-route="${routes[i]}" onclick="go(${i})">${icon(glyph)}${tabs[i]}</button>`).join('')
+$('nav').innerHTML=navigation.map(([i,glyph])=>
+ `<button data-route="${routes[i]}" aria-label="${tabs[i]}" onclick="go(${i})">${navIcon(glyph)}</button>`
+).join('')+`<button aria-label="Profile" aria-haspopup="dialog" onclick="profile()">${navIcon('profile')}</button>`
 window.onhashchange=render
 window.onresize=()=>{alignNav();updateRails()}
 render()
