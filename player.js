@@ -112,6 +112,7 @@ const LocalPlayer=(()=>{
     detect(ep,current.duration)
    }
    if(ep.seeking&&(Math.abs(current.position-ep.start)<1||Date.now()-ep.seeking>3500))ep.seeking=0
+   Dashboard.sample(ep,current)
    if(!ep.saved||Date.now()-ep.saved>=2000||ep.paused!==(current.state==='paused'))checkpoint()
    ep.paused=current.state==='paused'
   }else if(!running(current.state)){

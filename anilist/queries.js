@@ -36,5 +36,11 @@ const AniQueries=(()=>{
    externalLinks{site url type}
   }
  } ${card}`
- return {home,search,detail}
+ const calendar=`query Calendar($ids:[Int],$start:Int,$end:Int,$page:Int){
+  Page(page:$page,perPage:50){
+   pageInfo{hasNextPage}
+   airingSchedules(mediaId_in:$ids,airingAt_greater:$start,airingAt_lesser:$end,sort:TIME){mediaId episode airingAt}
+  }
+ }`
+ return {home,search,detail,calendar}
 })()

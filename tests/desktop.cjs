@@ -903,6 +903,7 @@ async function providerSettings(){
  await start()
  const open=async()=>{
   await p.click('button[aria-label="Profile"]')
+  await p.click('#db-settings')
   await p.click('.subtitle-providers summary')
   await p.waitForSelector('[data-provider="wyzie"]')
  }
@@ -1025,6 +1026,7 @@ async function test(){
  await p.click('.card[data-id="0"]')
  await p.keyboard.press('Escape')
  await p.click('nav [aria-label=Profile]')
+  await p.click('#db-settings')
  await p.click('summary')
  await p.locator('details input[type=file]').setInputFiles({name:'library.json',mimeType:'application/json',
   buffer:Buffer.from(JSON.stringify({version:1,list:[199],recent:[21],autoplay:false,cards:[],

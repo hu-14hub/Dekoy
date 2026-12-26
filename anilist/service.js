@@ -25,7 +25,7 @@ const Anime=(()=>{
   const c=catalog[i]
   try{localStorage.setItem('dekoy:card:'+i,JSON.stringify({
    id:c.aniId,title:c.title,type:'ANIME',genres:c.genres,format:c.format,
-   bannerImage:c.banner,coverImage:{large:c.cover,extraLarge:c.poster},averageScore:c.score,status:c.status,seasonYear:c.year
+   episodes:c.episodes,bannerImage:c.banner,coverImage:{large:c.cover,extraLarge:c.poster},averageScore:c.score,status:c.status,seasonYear:c.year
   }))}catch{}
  }
  function restore(i){
@@ -36,5 +36,13 @@ const Anime=(()=>{
    return MediaModel.valid(raw)&&MediaModel.key(raw.id)===i&&registerAnime(raw)===i
   }catch{return false}
  }
- return {home,search,details,remember,restore}
+ async function calendar(ids,start,end){
+  const rows=[]
+  for(let page=1; ;page++){
+   const {data}=await client.request('calendar',{ids,start,end,page})
+   rows.push(...data.Page.airingSchedules)
+   if(!data.Page.pageInfo.hasNextPage)return rows
+  }
+ }
+ return {home,search,details,remember,restore,calendar}
 })()

@@ -21,6 +21,7 @@ function mapAnime(raw){
   banner:safeURL(raw.bannerImage),cover:safeURL(raw.coverImage?.large),
   logo:logos[raw.id],...playback(raw.id)
  }
+ if(raw.episodes)result.episodes=raw.episodes
  if('trailer' in raw)result.trailer=raw.trailer
  if('description' in raw)Object.assign(result,{
   description:plain(raw.description),popularity:raw.popularity,season:raw.season,

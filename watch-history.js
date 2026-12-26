@@ -34,6 +34,7 @@ const WatchHistory=(()=>{
  function save(ep,position,duration,done=false){
   const {i,episode,arc}=ep,h=history(i)
   const before=h.latest
+  h.updated=Date.now()
   h.episodes[episode]={position:done?0:position,duration,done}
   h.arc=arc
   h.latest=done?ep.numbers.slice(ep.index+1).find(n=>!entry(i,n)?.done):episode

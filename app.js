@@ -17,7 +17,7 @@ const paths={
  left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7'}
 const icon=k=>`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="${k==='play'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[k]}"/></svg>`
 
-const routes={0:'home',4:'browse',3:'my-list'}
+const routes={0:'home',4:'browse',3:'my-list',5:'profile'}
 const navIcons={
  home:'<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.3 10.7Q2.3 9 3.7 7.9L10 2.9Q12 1.35 14 2.9L20.3 7.9Q21.7 9 21.7 10.7L21 18.3Q20.7 21.5 17.5 21.5H6.5Q3.3 21.5 3 18.3ZM10 10.2Q9.4 9.9 9.4 10.7V17Q9.4 17.8 10.1 17.4L15.5 14.3Q16.2 13.85 15.5 13.4Z"/>',
  search:'<circle cx="12" cy="12" r="9.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M17.8 6.2 14 14 6.2 17.8 10 10ZM13.3 12a1.3 1.3 0 1 0-2.6 0 1.3 1.3 0 1 0 2.6 0"/>',
@@ -25,7 +25,7 @@ const navIcons={
  profile:'<circle cx="12" cy="7" r="4.2"/><path d="M4 20.7v-1.4c0-3.5 3.3-5.2 8-5.2s8 1.7 8 5.2v1.4Z"/>'
 }
 const navIcon=key=>`<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none">${navIcons[key]}</svg>`
-const navigation=[[0,'home'],[4,'search'],[3,'list']]
+const navigation=[[0,'home'],[4,'search'],[3,'list'],[5,'profile']]
 let features=[]
 const isWano=i=>i===0&&features===offlineFeatures
 let page,slide=0,timer,opener,limited=false
@@ -399,7 +399,8 @@ function render(){
  document.title=tabs[page]+' · Wano'
  document.querySelectorAll('nav [data-route]').forEach(btn=>btn.setAttribute('aria-current',btn.dataset.route===routes[page]?'page':'false'))
  alignNav()
- if(!page)home()
+ if(page===5)Dashboard.render()
+ else if(!page)home()
  else{
   main.innerHTML=`<section class="library${page===4?' browse-page':''}"><h1>${tabs[page]}</h1>
   ${page===4?`<label>${icon('search')}<input type="search" placeholder="Search anime by title or genre" aria-label="Search by title or genre"></label>`:''}
@@ -513,14 +514,15 @@ function record(i){
  persist('wanoRecent',recent)
  refreshPersonal(i)
 }
-function profile(){
- show(`<article class="profile"><div class="avatar"></div><h2 id="dialog-title">Wano Guest</h2><p>${saved.length} saved · ${recent.length} recently opened</p>
+function profileSettings(){
+ show(`<article class="profile"><h2 id="dialog-title">Settings</h2><p>${saved.length} saved · ${recent.length} recently opened</p>
  <p>${limited?'Storage is limited. Changes may be lost on reload.':'Your list and recent titles stay on this device.'} Dekoy saves episode progress on this device. External services manage their own playback history.</p>
  <button class="ts-button" onclick="modal.close();go(3)">${icon('list')} My List</button></article>`)
  LibraryTransfer.mount(modal.querySelector('.profile'))
  LocalPlayer.mount(modal.querySelector(".profile"))
 }
 modal.onclose=()=>{
+ if(page===5&&!modal.open)Dashboard.render()
  if(opener&&!opener.isConnected){
   const replacement=opener.dataset.id?$('.card[data-id="'+opener.dataset.id+'"]'):$('#hero .ts-button')
   ;(replacement?.querySelector('.card-open')||replacement||$('.card-open')||$('.empty button')||$('#brand')).focus({preventScroll:true})
@@ -558,7 +560,7 @@ document.addEventListener('keydown',e=>{
 })
 $('nav').innerHTML=navigation.map(([i,glyph])=>
  `<button data-route="${routes[i]}" aria-label="${tabs[i]}" onclick="go(${i})">${navIcon(glyph)}</button>`
-).join('')+`<button aria-label="Profile" aria-haspopup="dialog" onclick="profile()">${navIcon('profile')}</button>`
+).join('')
 window.onhashchange=render
 window.onresize=()=>{alignNav();updateRails()}
 render()

@@ -36,7 +36,7 @@ const mkv=path.join(bin,'再生 test.mkv')
   p.setDefaultTimeout(8000)
   await p.route('https://**/*',r=>r.abort())
   await p.goto(origin)
-  const profile=()=>p.click('nav [aria-label=Profile]')
+  const profile=async()=>{await p.click('nav [aria-label=Profile]');await p.click('#db-settings')}
   const control=k=>p.locator('[data-player="'+k+'"]')
   const click=k=>control(k).click()
   const wait=(key,text)=>control(key).filter({hasText:text}).waitFor()

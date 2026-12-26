@@ -19,6 +19,7 @@ const {once}=require('node:events')
   assert.deepEqual(await nav.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-label'))),['Home','Browse','My List','Profile'])
   assert.equal(await nav.locator('svg:visible').count(),4)
   await page.getByRole('button',{name:'Profile',exact:true}).press('Enter')
+  await page.click('#db-settings')
   await page.locator('dialog .profile').waitFor()
   await page.keyboard.press('Escape')
   for(const [route,format] of [['series','SERIES'],['movies','MOVIE'],['search','']]){
