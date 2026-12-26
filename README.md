@@ -256,13 +256,21 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Smart Arabic subtitle selection (Phase 21.7)
+
+For external Arabic dialogue, DEKOY compares the five providers on one scale. Episode and language filters still run first. Release evidence includes the selected AnimeTosho release ID, CRC tags in filenames, matching filenames, release groups, source, resolution and codec. A conflicting checksum tag or source lowers the score. All comparisons happen locally.
+
+DEKOY measures the share of Arabic dialogue and letters and penalizes sparse or duplicated cues. A weak track can trigger another attempt within the three-candidate limit. These heuristics cannot assess translation accuracy or prove timing alignment. The highest scoring available track wins. Duplicate subtitles retain their strongest attribution. Equal scores use SubDL, SubSource, Wyzie, AnimeTosho and OpenSubtitles in that order. Embedded Arabic, manual selection and AutoSync behavior are unchanged.
+
+Run `node --test tests/subtitle-selection.cjs tests/multi-subtitles.cjs` for offline checks. The optional `node tests/desktop.cjs --public-smart-subtitles 154587` uses a temporary profile with encrypted copies of the configured SubDL and SubSource keys. It streams a public Frieren release listed without Arabic and checks the selected track, visible dialogue, seeking and cleanup. Public P2P exposes your IP to peers and may upload pieces.
+
 ### Parallel Arabic subtitle discovery (Phase 21.6)
 
 When the player requests external Arabic dialogue, DEKOY searches all eligible providers concurrently. SubDL, SubSource and Wyzie each require their own Windows-protected key. Missing keys skip those services. AnimeTosho uses AniDB episode IDs and OpenSubtitles uses IMDb. Each service can see requests even when a different service supplies the selected track. Parallel search may consume more provider quota.
 
-Each provider tries up to three distinct candidates in its own release order and contributes its first valid Arabic subtitle. The backend collects results for up to 3.5 seconds after the first success, finishing earlier when all providers settle. The overall deadline remains 16 seconds. Failed searches and rate limits are isolated. Closing playback cancels outstanding work.
+Each provider tries up to three distinct candidates in its own release order and contributes its selected Arabic subtitle. The backend collects results for up to 3.5 seconds after the first success, finishing earlier when all providers settle. The overall deadline remains 16 seconds. Failed searches and rate limits are isolated. Closing playback cancels outstanding work.
 
-The backend groups identical timed subtitles across providers, ignoring cue numbering, whitespace, wrapping and Unicode composition. It retains the original text and contributing provider names. Different timings and translations stay separate. Playback attaches one track in priority order (SubDL, SubSource, Wyzie, AnimeTosho, OpenSubtitles) and uses the existing AutoSync settings.
+The backend groups identical timed subtitles across providers, ignoring cue numbering, whitespace, wrapping and Unicode composition. It retains the original text and contributing provider names. Different timings and translations stay separate. Playback attaches one ranked track and uses the existing AutoSync settings.
 
 Run `node --test tests/multi-subtitles.cjs` for deterministic parallel search checks. With SubDL and SubSource keys configured, `node tests/desktop.cjs --multi-subtitles` tests live Frieren subtitles with a generated video and shifted reference in a temporary profile. The test copies only encrypted SubDL and SubSource keys and also queries the two keyless providers.
 

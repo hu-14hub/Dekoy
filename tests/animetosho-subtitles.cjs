@@ -37,7 +37,9 @@ test('AniDB-only lookup, exact group, cached extraction, no transmitted release 
  assert.equal(result.provider,'animetosho')
  assert.match(result.text,/00:00:01,000/)
  assert.deepEqual(await lookup(release),result)
- assert.equal(calls.length,4)
+ // The two-cue fixture is sparse, so inspect the other release before settling.
+ assert.equal(calls.length,5)
+ assert.match(calls[4],/id=8$/)
  assert.match(calls[2],/id=7$/)
  assert(!calls.join('').includes('private'))
  assert.equal(calls[3],storage)

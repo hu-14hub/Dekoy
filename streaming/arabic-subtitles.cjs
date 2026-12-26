@@ -14,7 +14,8 @@ const os=require('node:os')
 // but preserve dialogue, punctuation and cue times (different cuts matter).
 function mergeTracks(results){
  const unique=new Map()
- for(const result of results){
+ // Keep the strongest release attribution when providers share a track.
+ for(const result of results.filter(Boolean).sort((a,b)=>(b.score??0)-(a.score??0))){
   if(!result?.text)continue
   const key=result.text.normalize('NFC').trim().replace(/\r\n?/g,'\n')
    .split(/\n[ \t]*\n+/).map(block=>block.replace(/^\d+\n/,'').replace(/\s+/gu,' ').trim()).join('\n')
@@ -48,7 +49,7 @@ function createArabicSearch(options={}){
     query={identity:mapped,release}
    }else query={resolveIdentity,release}
    // Keep each provider's ranked candidates and retry budget independent.
-   const track=await engine.find(provider.id,query,{signal})
+   const track=await engine.find(provider.id,query,{signal,smart:true})
    if(!track||signal.aborted)return
    results[index]=track
    // Allow slower providers to contribute without waiting out a stalled lookup.

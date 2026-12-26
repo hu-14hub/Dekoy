@@ -35,7 +35,7 @@ test('five parallel searches, one mapping, one failed source and duplicate timed
    if(p.endsWith('/subtitles'))return Response.json({success:true,data:[{movieId:1,subtitleId:1,language:'arabic',files:1}]})
    return new Response(zip(['S01E01.srt'],text.replace('01,000','01,500')))
   }
-  if(host==='sub.wyzie.io'&&p==='/search')return Response.json([{url:'https://sub.wyzie.io/c/test/id/1?tok=x',language:'ar',format:'srt'}])
+  if(host==='sub.wyzie.io'&&p==='/search')return Response.json([{url:'https://sub.wyzie.io/c/test/id/1?tok=x',release:'[ExampleGroup] Example.S01E01',language:'ar',format:'srt'}])
   if(host==='sub.wyzie.io')return new Response(text.replace('مرحبا بكم','مرحبا\nبكم'))
   throw Error('Unexpected provider')
  }})
@@ -44,6 +44,10 @@ test('five parallel searches, one mapping, one failed source and duplicate timed
  assert.equal(lookups,1)
  assert.deepEqual(tracks.map(t=>t.providers),[['subdl','wyzie','opensubtitles'],['subsource']])
  assert.equal(tracks[0].text,text)
+ const matched=await search(value,{name:'[ExampleGroup] Example.S01E01.mkv'})
+ assert.equal(matched[0].provider,'wyzie')
+ assert(matched[0].score>matched[1].score)
+ assert.deepEqual(matched[0].providers,['wyzie','subdl','opensubtitles'])
 })
 test('merge ignores numbering, whitespace and line endings but preserves different translations and cuts',()=>{
  const track=(provider,text)=>({provider,text})

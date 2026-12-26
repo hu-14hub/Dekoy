@@ -29,3 +29,15 @@ if(process.env.DEKOY_SYNC_TEST==='1'){
   return shifted
  })
 }
+
+if(process.env.DEKOY_SCORE_REPORT){
+ const api=appRequire('./streaming/arabic-subtitles.cjs')
+ const search=api.createArabicSearch()
+ const session=api.subtitleSession
+ api.subtitleSession=(value,release,send)=>session(value,release,send,async(...args)=>{
+  const tracks=await search(...args)
+  const scores=tracks.map(({provider,providers,match,quality,score})=>({provider,providers,match,quality,score}))
+  require('node:fs').writeFileSync(process.env.DEKOY_SCORE_REPORT,JSON.stringify(scores),{flag:'wx'})
+  return tracks[0]
+ })
+}

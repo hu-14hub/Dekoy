@@ -47,7 +47,7 @@ function rank(data,identity,release={}){
   if(tags.source&&video.source)score+=tags.source===video.source?15:-15
   if(tags.resolution===(release.resolution||video.resolution))score+=6
   if(tags.codec&&tags.codec===video.codec)score+=3
-  candidates.push({id:row.n_id,language:'ar',format:'srt',identity,pack,score})
+  candidates.push({id:row.n_id,language:'ar',format:'srt',identity,pack,score,hint:{labels}})
  }
  return candidates.sort((a,b)=>b.score-a.score)
 }

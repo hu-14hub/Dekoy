@@ -33,7 +33,7 @@ function rank(list,movieId,identity,release={}){
   if(video.source&&tags.source)score+=video.source===tags.source?15:-15
   if(tags.resolution===(release.resolution||video.resolution))score+=6
   if(tags.codec&&tags.codec===video.codec)score+=3
-  candidates.push({id:item.subtitleId,language:'ar',format:'srt',identity,requireEpisode:!identity.movie&&!exact,score})
+  candidates.push({id:item.subtitleId,language:'ar',format:'srt',identity,requireEpisode:!identity.movie&&!exact,score,hint:{labels,source:item.releaseType}})
  }
  return candidates.sort((a,b)=>b.score-a.score)
 }

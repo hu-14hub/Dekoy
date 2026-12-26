@@ -42,7 +42,8 @@ const openSubtitles={
      if(!Array.isArray(data?.subtitles))throw new ProviderError('Invalid OpenSubtitles index')
      return data.subtitles.filter(row=>row?.lang==='ara')
     },signal)
-    return candidates(rows,identity,release).map(row=>({id:row.url,language:'ar',format:'srt'}))
+    return candidates(rows,identity,release).map(row=>({id:row.url,language:'ar',format:'srt',
+     hint:{labels:[row.subtitleFileName,row.movieReleaseName],group:row.releaseGroup,source:row.releaseFormat}}))
    },
    async download({id},signal){
     if(typeof id!=='string'||!allowed.test(id))throw new ProviderError('Invalid subtitle URL',400)

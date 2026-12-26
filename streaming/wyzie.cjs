@@ -47,7 +47,7 @@ function rank(rows,identity,release={}){
   if(video.source&&tags.source)score+=video.source===tags.source?15:-15
   if(tags.resolution===(release.resolution||video.resolution))score+=6
   if(tags.codec&&tags.codec===video.codec)score+=3
-  found.push({id:path.split('?')[0],path,score})
+  found.push({id:path.split('?')[0],path,score,hint:{labels,source:row.origin}})
  }
  return found.sort((a,b)=>b.score-a.score)
 }
@@ -84,8 +84,8 @@ const wyzie={
      if(e.status===404)return []
      throw e
     }
-    return rank(rows,identity,release).map(({id,path})=>{
-     const candidate={id,language:'ar',format:'srt'}
+    return rank(rows,identity,release).map(({id,path,hint})=>{
+     const candidate={id,hint,language:'ar',format:'srt'}
      downloads.set(candidate,{files,path})
      return candidate
     })

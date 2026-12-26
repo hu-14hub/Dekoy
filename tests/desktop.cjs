@@ -37,7 +37,8 @@ const importDrift=process.argv.includes('--import-drift')
 const driftTest=importDrift||process.argv.includes('--drift')
 const audioSyncTest=driftTest||process.argv.includes('--audio-sync')
 const monoTest=importFormats||audioSyncTest||vadTest||process.argv.includes('--mono')
-const external=publicSync||process.argv.includes('--public-external')
+const smartPublic=process.argv.includes('--public-smart-subtitles')
+const external=smartPublic||publicSync||process.argv.includes('--public-external')
 const segmentFile=process.argv[2]==='--public-bleach-segments'?path.resolve(process.argv[3]):null
 const arabicStream=!!segmentFile||external||process.argv.includes('--public-arabic')
 const publicTest=arabicStream||provider||flagged||mushoku||process.argv.includes('--public-erased')
@@ -115,6 +116,15 @@ async function publicStream(id){
  if(publicSync)environment.DEKOY_SYNC_TEST='1'
  if(external)environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'external-release.cjs'))
  if(arabicStream)environment.LOCALAPPDATA=profile
+ if(smartPublic){
+  const folder=path.join('Dekoy','SubtitleKeys')
+  fs.mkdirSync(path.join(profile,folder),{recursive:true})
+  for(const id of ['subdl','subsource']){
+   const key=path.join(folder,id+'.dpapi')
+   fs.copyFileSync(path.join(process.env.LOCALAPPDATA,key),path.join(profile,key))
+  }
+  environment.DEKOY_SCORE_REPORT=path.join(profile,'selection.json')
+ }
  if(provider||arabicStream){await start();await p.click('nav [data-route=browse]');await p.waitForSelector('input[type=search]')}
  if(flagged||provider||arabicStream){
   await p.evaluate(async id=>{
@@ -208,6 +218,14 @@ async function publicStream(id){
   if(external){
    const loaded=await until(s=>s.externalArabic&&s.subtitleId>0,25000)
    console.log('External Arabic track',loaded.subtitleId)
+   if(smartPublic){
+    const scores=JSON.parse(fs.readFileSync(environment.DEKOY_SCORE_REPORT,'utf8'))
+    console.log('Arabic selection',scores)
+    assert(scores.length&&scores.every(r=>r.score<=scores[0].score))
+    const flag={animetosho:'animeToshoSubtitle',subdl:'subdlSubtitle',subsource:'subsourceSubtitle',wyzie:'wyzieSubtitle'}[scores[0].provider]
+    if(flag)assert(loaded[flag])
+    else assert.equal(scores[0].provider,'opensubtitles')
+   }
    let unchanged
    if(publicImport){
     unchanged=importSubtitle(environment.DEKOY_IMPORT_TEST)

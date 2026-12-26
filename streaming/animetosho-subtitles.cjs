@@ -80,7 +80,7 @@ const animeTosho={
    async search({ids,release={}},signal){
     const rows=await feed.episode(ids.eid,{limit:100,signal})
     return rows.filter(row=>valid(row,ids)).map(row=>({row,score:rank(row,release)}))
-     .sort((a,b)=>b.score-a.score).map(({row})=>({id:row.id,language:'ar',format:'srt',ids,release,hash:row.info_hash}))
+     .sort((a,b)=>b.score-a.score).map(({row})=>({id:row.id,language:'ar',format:'srt',ids,release,hint:{labels:[row.title],animeToshoId:row.id},hash:row.info_hash}))
    },
    async download({id,ids,release,hash},signal){
     const row=await feed.torrent(id,{signal})
