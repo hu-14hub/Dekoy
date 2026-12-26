@@ -37,7 +37,8 @@ struct Snapshot {
     bool paused = false, muted = false, buffering = true;
     bool canSearch=false;
     std::vector<Choice> audio, subs;
-    std::wstring error,series,episode;
+    std::wstring error,series,episode,captionLanguage;
+    std::vector<double> chapters;
 };
 
 inline std::wstring wide(const std::string& text) {
@@ -173,6 +174,7 @@ class Mailbox {
         dialogue=false;
         const int arabic=languageIndex("ar");
         client.audio.clear();
+        client.captionLanguage=L"Off";
         client.subs = {{L"Off", "no", true}};
         for (int64_t n = 0; n < count; ++n) {
             auto prefix = "track-list/" + std::to_string(n) + "/";
@@ -236,7 +238,10 @@ class Mailbox {
                 if (codec=="ass" || codec=="ssa") title+=L" · ASS/SSA";
             }
             bool selected = read("selected") == "yes" && !(kind=="sub" && monitoring && id==syncReference);
-            if (kind == "sub" && selected) client.subs.front().selected = false;
+            if (kind == "sub" && selected) {
+                client.subs.front().selected = false;
+                client.captionLanguage=language?languages[language].name:L"On";
+            }
             (kind == "audio" ? client.audio : client.subs).push_back({title,id,selected});
         }
         // A manual import owns the selection. It can still use the timing
@@ -449,6 +454,16 @@ public:
         else client.text.clear();
 #endif
         client.speed = number("speed",1);
+        client.chapters=cues.chapters;
+        for (auto range:{cues.intro.valid(client.duration)?cues.intro:cues.onlineIntro,
+                         cues.outro.valid(client.duration)?cues.outro:cues.onlineOutro}) {
+            if (!range.valid(client.duration)) continue;
+            for (double mark:{range.start,range.end}) {
+                if (mark<=0 || mark>=client.duration) continue;
+                auto it=std::lower_bound(client.chapters.begin(),client.chapters.end(),mark);
+                if (it==client.chapters.end() || *it!=mark) client.chapters.insert(it,mark);
+            }
+        }
         client.prompt=cues.at(time,client.duration,client.speed,next);
         if (tracksDirty) tracks(mpv);
         int64_t aid=0;

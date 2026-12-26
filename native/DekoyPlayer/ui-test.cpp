@@ -27,12 +27,13 @@ void drive(HWND hwnd) {
     }
     switch (step) {
     case 0:
+        if (s.captionLanguage!=L"Arabic" || s.chapters!=std::vector<double>{5,24,28}) return;
         if (s.series!=L"Test series" || s.episode!=L"S1 E3") return;
         if (s.duration<29 || s.time<.4 || s.audio.size()!=2 || s.subs.size()!=3 || !s.subs[2].selected || s.text!="مرحبا") return;
         if (s.transfer.peers!=3 || s.transfer.kib!=768 || s.transfer.percent!=42 ||
             s.transfer.group!="Test group" || s.height<=0) return;
         key('D');
-        click(480,480);
+        click(70,488);
         break;
     case 1:
         if (!overlay.statistics || !s.paused || std::string_view(s.prompt.kind)!="intro") return;
@@ -59,42 +60,42 @@ void drive(HWND hwnd) {
         break;
     case 6:
         if (s.time>2 || !s.paused) return;
-        click(551,480);
+        click(230,488);
         break;
     case 7:
         if (s.time<10) return;
-        click(409,480);
+        click(180,488);
         break;
     case 8:
         if (s.time>4) return;
-        PostMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(110,419));
-        PostMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(480,419));
-        PostMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(480,419));
+        PostMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(110,439));
+        PostMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(480,439));
+        PostMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(480,439));
         break;
     case 9:
         if (std::abs(s.time-s.duration*.5)>1) return;
-        click(129,480);
+        click(437,488);
         break;
     case 10:
         if (s.volume<47 || s.volume>53 || s.muted) return;
-        click(48,480);
+        click(368,488);
         break;
     case 11:
         if (!s.muted) return;
-        click(800,480);
+        click(729,488);
         break;
     case 12: key(VK_END); key(VK_RETURN); break;
     case 13:
         if (!s.audio[1].selected) return;
-        click(852,480);
+        click(817,488);
         break;
     case 14: key(VK_HOME); key(VK_DOWN); key(VK_RETURN); break;
     case 15:
-        if (!s.subs[1].selected) return;
+        if (s.captionLanguage!=L"English" || !s.subs[1].selected) return;
         key('C'); key(VK_HOME); key(VK_RETURN);
         break;
     case 16:
-        if (!s.subs.front().selected) return;
+        if (s.captionLanguage!=L"Off" || !s.subs.front().selected) return;
         {
             // Simulate an Explorer drop, exercising the real Unicode Win32 file handler.
             std::wstring path=(folder/L"字幕 en.srt").wstring();
@@ -163,7 +164,7 @@ void drive(HWND hwnd) {
         break;
     case 29:
         if (!s.subs.front().selected) return;
-        click(745,480);
+        click(669,488);
         break;
     case 30: key(VK_DOWN); key(VK_RETURN); break;
     case 31:
@@ -214,7 +215,7 @@ void drive(HWND hwnd) {
         break;
     case 45:
         if (!overlay.selectedPreset(anime4k::Off)) return;
-        click(904,480);
+        click(904,488);
         break;
     case 46:
         if (!window.fullscreen) return;
@@ -303,6 +304,7 @@ int wmain(int argc,wchar_t** argv) {
        std::abs(detector.result.start-12*.032)>.0001 ||
        std::abs(detector.result.end-26*.032)>.0001) return 23;
     if (argc!=2) return 2;
+    if (ui::timestamp(522)!=L"08:42" || ui::timestamp(3700)!=L"1:01:40") return 6;
     Window window;
     // Check both native episode commands and the disabled state without ending playback.
     for (auto [mask,key,name] : {std::tuple{1,'P',"previous"},std::tuple{2,'N',"next"}}) {

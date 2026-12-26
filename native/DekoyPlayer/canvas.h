@@ -21,7 +21,7 @@ inline std::wstring timestamp(double seconds) {
     int t = std::max(0,static_cast<int>(seconds));
     wchar_t buf[40];
     if (t >= 3600) swprintf(buf,40,L"%d:%02d:%02d",t/3600,t/60%60,t%60);
-    else swprintf(buf,40,L"%d:%02d",t/60,t%60);
+    else swprintf(buf,40,L"%02d:%02d",t/60,t%60);
     return buf;
 }
 

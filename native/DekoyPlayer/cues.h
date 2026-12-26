@@ -16,6 +16,7 @@ struct EpisodeCues {
         int countdown=0;
     };
     Range intro, outro, onlineIntro, onlineOutro;
+    std::vector<double> chapters;
     bool countdownEnabled=false;
     std::atomic<bool> canceled{false};
 
@@ -32,6 +33,7 @@ struct EpisodeCues {
         return 0;
     }
     void readChapters(mpv_handle* mpv) {
+        chapters.clear();
         intro=outro={};
         int64_t count{};
         double duration{};
@@ -44,6 +46,7 @@ struct EpisodeCues {
             double start{};
             if (mpv_get_property(mpv,(prefix+"time").c_str(),MPV_FORMAT_DOUBLE,&start)<0 ||
                 !std::isfinite(start) || start<0 || start>=end) {
+                chapters.clear();
                 intro=outro={};
                 return;
             }
@@ -53,8 +56,10 @@ struct EpisodeCues {
                 if (type==1 && n+1<count) intro=chapter;
                 if (type==2 && !outro.end) outro=chapter;
             }
+            if (start>0) chapters.push_back(start);
             end=start;
         }
+        std::reverse(chapters.begin(),chapters.end());
     }
     Prompt at(double time,double duration,double speed,bool next) const {
         Prompt result;
