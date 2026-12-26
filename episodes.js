@@ -79,7 +79,7 @@ async function showEpisodes(i,arc=false){
  applyLogo(i,label)
  const numbers=episodes.map((_,n)=>episodeNumber(n))
  const playback=LocalPlayer.episodes(root,c.aniId,{
-  i,arc,numbers,choose:n=>chooseEpisode(n,true),
+  i,arc,numbers,episodeName:n=>episodes[n]?.name,choose:n=>chooseEpisode(n,true),
   displayNumber:n=>EpisodeSource.displayNumber(c,episodes[n],numbers[n])
  })
  const streamNotice='Play with Smart stream (P2P). Peers can see your IP and receive pieces.'

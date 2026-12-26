@@ -24,7 +24,7 @@ struct Bridge {
     bool paused = false, muted = false;
     double volume = 100;
     std::atomic<bool> fullscreen{false};
-    std::string pending, stream;
+    std::string pending, stream, series, episode;
 
     // A source session begins with a length-prefixed UTF-8 record on the
     // inherited input pipe. Read exactly that record, leaving controls queued.
@@ -113,6 +113,14 @@ struct Bridge {
         if (split == line.npos) throw std::runtime_error("Invalid control");
         auto key = line.substr(0, split);
         auto arg = line.substr(split + 1);
+        if (key=="heading") {
+            auto tab=arg.find('\t');
+            if (tab==arg.npos || !tab || tab>200 || arg.size()-tab-1>200)
+                throw std::runtime_error("Invalid heading");
+            series=arg.substr(0,tab);
+            episode=arg.substr(tab+1);
+            return;
+        }
         if (key=="arabic-search" && (arg=="ready" || arg=="done")) {
             searchReady=true;
             searchDone=arg=="done";
@@ -205,7 +213,7 @@ struct Bridge {
             if (line == "stop") return false;
             control(mpv, hwnd, line);
         }
-        if (pending.size() > 128) throw std::runtime_error("Oversized control");
+        if (pending.size() > 512) throw std::runtime_error("Oversized control");
         return true;
     }
 
@@ -224,7 +232,7 @@ struct Bridge {
         mpv_get_property(mpv,"sid",MPV_FORMAT_INT64,&subtitle);
         paused = pause;
         muted = mute;
-        emit("{\"v\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
+        emit("{\"v\":1,\"headingUI\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"subtitleAlternates\":true,\"subtitleSearchDone\":%s,\"subtitleProviders\":true,\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,\"animeToshoSubtitle\":%s,\"subdlSupported\":true,\"subdlSubtitle\":%s,\"subsourceSupported\":true,\"subsourceSubtitle\":%s,\"wyzieSupported\":true,\"wyzieSubtitle\":%s,"
                     "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"

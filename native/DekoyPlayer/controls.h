@@ -37,7 +37,7 @@ struct Snapshot {
     bool paused = false, muted = false, buffering = true;
     bool canSearch=false;
     std::vector<Choice> audio, subs;
-    std::wstring error;
+    std::wstring error,series,episode;
 };
 
 inline std::wstring wide(const std::string& text) {
@@ -228,7 +228,9 @@ class Mailbox {
                         external[file]=id;
                         if (lang.empty()) title=std::filesystem::path(file).filename().wstring();
                     }
-                    title+=L" · External";
+                    if (providerFiles.contains(file)) {
+                        if (auto pos=title.find(L" - "); pos!=title.npos) title.replace(pos,3,L" · ");
+                    } else title+=L" · External";
                 }
                 auto codec=read("codec");
                 if (codec=="ass" || codec=="ssa") title+=L" · ASS/SSA";
@@ -398,7 +400,7 @@ public:
         return !work.empty();
     }
 
-    const Snapshot& publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next,const Bridge::Transfer& transfer,
+    const Snapshot& publish(mpv_handle* mpv, double time,const EpisodeCues& cues,bool next,const Bridge& bridge,
                             audio::Mono& mono,audio::Speech& speech,bool seek) {
         auto number = [&](const char* key, double fallback) {
             double v{};
@@ -408,6 +410,9 @@ public:
             int v{};
             return mpv_get_property(mpv,key,MPV_FORMAT_FLAG,&v) >= 0 && v != 0;
         };
+        const auto& transfer=bridge.transfer;
+        client.series=wide(bridge.series);
+        client.episode=wide(bridge.episode);
         client.transfer=transfer;
         if (transfer.peers>=0) {
             client.cache=number("demuxer-cache-duration",-1);

@@ -142,14 +142,14 @@ public:
         return true;
     }
     void glass(Rect panel,bool ready) {
-        auto shape=RoundedRect(panel,19,19);
+        auto shape=RoundedRect(panel,23,23);
         if (ready) dc->FillRoundedRectangle(shape,frost.Get());
-        box(panel,19,ready?.72f:.97f,0x10141e);
+        box(panel,23,ready?.72f:.97f,0x17182d);
         fade->SetStartPoint(Point2F(0,panel.bottom));
         fade->SetEndPoint(Point2F(0,panel.top));
         fade->SetOpacity(.24f);
         dc->FillRoundedRectangle(shape,fade.Get());
-        border(panel,19,.26f);
+        border(panel,23,.26f);
     }
     void begin(float scale, float opacity, float w, float h,bool shadeVideo=true) {
         alpha = opacity;
@@ -162,8 +162,8 @@ public:
             dc->FillRectangle(RectF(0,std::min(from,to),w,std::max(from,to)),fade.Get());
         };
         if (!shadeVideo) return;
-        shade(std::min(140.f,h*.4f),0,.83f);
-        shade(std::max(0.f,h-235),h,1);
+        shade(std::min(170.f,h*.4f),0,.83f);
+        shade(std::max(0.f,h-270),h,1);
     }
     void end() {
         HRESULT result=dc->EndDraw();

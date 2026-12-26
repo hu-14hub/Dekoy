@@ -330,7 +330,7 @@ struct Client {
                         position = t;
                         enhancement.adapt(mpv,t);
                         if (!test) {
-                            const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer,
+                            const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge,
                                 mono,speech,event->event_id==MPV_EVENT_SEEK);
                             if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.provider(),mailbox.syncState(),current.timing,mono,speech.snapshot(mono.epoch()));
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);

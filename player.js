@@ -87,6 +87,11 @@ const LocalPlayer=(()=>{
    if(!ep.ready){
     if(ep.prepared&&current.state!=='paused')return
     ep.ready=true
+    // Optional display metadata must never delay or interrupt playback.
+    if(current.headingUI && ep.heading){
+     const labels=ep.heading(ep.index).map(v=>Array.from(v.replace(/[\x00-\x1f\x7f]/g,' ')).slice(0,50).join(''))
+     request('heading',labels,token).catch(()=>{})
+    }
     const saved=WatchHistory.entry(ep.i,ep.episode)
     if(!ep.restart&&saved?.position&&saved.position<current.duration){
      ep.seeking=Date.now()
@@ -120,7 +125,7 @@ const LocalPlayer=(()=>{
  }
  async function advance(ep,direction){
   const index=ep.index+direction,episode=ep.numbers[index]
-  const next={aniId:ep.aniId,i:ep.i,numbers:ep.numbers,arc:ep.arc,index,episode,
+  const next={heading:ep.heading,aniId:ep.aniId,i:ep.i,numbers:ep.numbers,arc:ep.arc,index,episode,
    label:'Episode '+episode,title:catalog[ep.i].name+' · Episode '+episode,settings:lastSettings}
   transition=next
   selectPlaying?.(next)
@@ -502,7 +507,8 @@ const LocalPlayer=(()=>{
    if(transition)return
    if(active(current.state))return send('pause',current.state==='playing')
    const {i,arc,numbers}=context
-   const episode={...target,i,arc,numbers,restart,index:numbers.indexOf(target.episode),
+   const heading=n=>[catalog[i].name,[context.displayNumber(n),context.episodeName?.(n)].filter(Boolean).join(' · ')]
+   const episode={...target,heading,i,arc,numbers,restart,index:numbers.indexOf(target.episode),
     sourceLabel:select.selectedOptions[0]?.text,title:root.querySelector('h2').getAttribute('aria-label')+' · '+target.label}
    if(stream||select.value==='torrent')send('torrent',{aniId,episode:target.episode},episode)
    else if(select.value==='picker')send('open',{aniId,episode:target.episode},episode)

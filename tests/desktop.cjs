@@ -885,6 +885,8 @@ async function arabicPlayback(){
   const {sources}=await command('sources',value)
   await command('play',{...value,source:sources[0].id})
   const first=await waitFor(s=>s.state==='playing'&&s.position>=1)
+  assert.equal(first.headingUI,1)
+  await command('heading',['ONE PIECE','Episode '+episode])
   assert.equal(first.subtitleId,expected,JSON.stringify({episode,preference,first}))
   await command('seek',7)
   const after=await waitFor(s=>s.state==='playing'&&s.position>=7.5)

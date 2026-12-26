@@ -12,6 +12,9 @@ function validState(s){
   s.duration>=0&&typeof s.muted==='boolean'&&typeof s.fullscreen==='boolean'))
 }
 function control(action,value,state){
+ if(action==='heading'&&state.headingUI===1&&Array.isArray(value)&&value.length===2&&
+    value.every(v=>typeof v==='string'&&v.length&&Buffer.byteLength(v)<=200&&!/[\x00-\x1f\x7f]/.test(v)))
+  return 'heading '+value.join('\t')
  if(action==='timing'&&['intro','outro'].includes(value?.kind)&&
     Number.isFinite(value.start)&&Number.isFinite(value.end)&&value.start>=0&&
     value.end>value.start&&value.end-value.start<=300&&value.end<=Math.min(state.duration,604800))

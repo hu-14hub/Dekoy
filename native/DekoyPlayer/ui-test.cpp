@@ -27,17 +27,18 @@ void drive(HWND hwnd) {
     }
     switch (step) {
     case 0:
+        if (s.series!=L"Test series" || s.episode!=L"S1 E3") return;
         if (s.duration<29 || s.time<.4 || s.audio.size()!=2 || s.subs.size()!=3 || !s.subs[2].selected || s.text!="مرحبا") return;
         if (s.transfer.peers!=3 || s.transfer.kib!=768 || s.transfer.percent!=42 ||
             s.transfer.group!="Test group" || s.height<=0) return;
         key('D');
-        click(480,492);
+        click(480,480);
         break;
     case 1:
         if (!overlay.statistics || !s.paused || std::string_view(s.prompt.kind)!="intro") return;
         if (s.stats.width<=0 || s.stats.height!=s.height || s.stats.fps<=0 || s.stats.drops<0 ||
             s.stats.codec.empty() || s.stats.decoder.empty() || !overlay.mailbox.statsEnabled) return;
-        click(880,42);
+        click(894,56);
         click(852,359);
         break;
     case 2:
@@ -58,34 +59,34 @@ void drive(HWND hwnd) {
         break;
     case 6:
         if (s.time>2 || !s.paused) return;
-        click(551,492);
+        click(551,480);
         break;
     case 7:
         if (s.time<10) return;
-        click(409,492);
+        click(409,480);
         break;
     case 8:
         if (s.time>4) return;
-        PostMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(70,431));
-        PostMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(480,431));
-        PostMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(480,431));
+        PostMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(110,419));
+        PostMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(480,419));
+        PostMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(480,419));
         break;
     case 9:
         if (std::abs(s.time-s.duration*.5)>1) return;
-        click(129,492);
+        click(129,480);
         break;
     case 10:
         if (s.volume<47 || s.volume>53 || s.muted) return;
-        click(48,492);
+        click(48,480);
         break;
     case 11:
         if (!s.muted) return;
-        click(753,492);
+        click(800,480);
         break;
     case 12: key(VK_END); key(VK_RETURN); break;
     case 13:
         if (!s.audio[1].selected) return;
-        click(803,492);
+        click(852,480);
         break;
     case 14: key(VK_HOME); key(VK_DOWN); key(VK_RETURN); break;
     case 15:
@@ -162,16 +163,16 @@ void drive(HWND hwnd) {
         break;
     case 29:
         if (!s.subs.front().selected) return;
-        click(860,492);
+        click(745,480);
         break;
     case 30: key(VK_DOWN); key(VK_RETURN); break;
     case 31:
         if (s.speed!=1.25) return;
-        click(703,492);
+        click(800,56);
         break;
     case 32:
         if (!overlay.showPresets()) return;
-        click(735,272); // Balanced
+        click(735,250); // Balanced
         break;
     case 33:
         if (overlay.showPresets() || !overlay.selectedPreset(anime4k::Balanced)) return;
@@ -213,7 +214,7 @@ void drive(HWND hwnd) {
         break;
     case 45:
         if (!overlay.selectedPreset(anime4k::Off)) return;
-        click(917,492);
+        click(904,480);
         break;
     case 46:
         if (!window.fullscreen) return;
@@ -267,8 +268,15 @@ void drive(HWND hwnd) {
     case 56:
         if (s.timing.mode!=0) return;
         key(VK_ESCAPE); key(VK_ESCAPE); key(VK_ESCAPE);
+        key('C'); key(VK_END); key(VK_UP); key(VK_UP); key(VK_RETURN);
+        break;
+    case 57: {
+        POINT pt{};
+        if (!overlay.syncItem(0,pt)) return;
+        key(VK_ESCAPE); key(VK_ESCAPE);
         key(VK_TAB); key(VK_RETURN);
         break;
+    }
     default: return;
     }
     std::printf("UI step %d passed\n",step++);
@@ -513,6 +521,7 @@ int wmain(int argc,wchar_t** argv) {
     window.overlay.window=hwnd;
     window.overlay.title=L"Dekoy Player";
     window.bridge.muted=true;
+    window.bridge.control(nullptr,hwnd,"heading Test series\tS1 E3");
     window.bridge.control(nullptr,hwnd,"transfer 3 768 42 Test group");
     if (window.bridge.transfer.seeds!=-1) return 11;
     window.bridge.control(nullptr,hwnd,"transfer2 3 768 42 15 6 2 Test group");
@@ -534,5 +543,5 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
-    return failed || step!=57;
+    return failed || step!=58;
 }
