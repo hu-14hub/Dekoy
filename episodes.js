@@ -84,8 +84,48 @@ async function showEpisodes(i,arc=false){
  })
  const streamNotice='Play with Smart stream (P2P). Peers can see your IP and receive pieces.'
  let selected=0,expanded=false
+ const copy=root.querySelector('.ep-copy [aria-live]')
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ let cleanup
+ function stopMotion(){
+  cleanup?.()
+  root.classList.remove('ep-moving')
+ }
+ function startMotion(next){
+  stopMotion()
+  if(expanded||reduced.matches||Math.abs(next-selected)!==1||!root.querySelector('.ep-current'))return
+  root.classList.add('ep-moving')
+  const leaving=buttons[2*selected-next]?.parentElement
+  const backdrop=document.createElement('div')
+  backdrop.className='ep-previous'
+  backdrop.style.backgroundImage=root.style.getPropertyValue('--still')
+  root.prepend(backdrop)
+  const previous=copy.cloneNode(true)
+  previous.removeAttribute('aria-live')
+  previous.setAttribute('aria-hidden','true')
+  previous.className='ep-previous-copy'
+  copy.after(previous)
+  previous.querySelector('p').scrollTop=copy.querySelector('p').scrollTop
+  const animate=(el,frames,duration,delay=0)=>el.animate(frames,{
+   duration,delay,easing:'cubic-bezier(.22,.78,.22,1)',fill:'both'
+  })
+  const fade=animate(backdrop,[{opacity:.8},{opacity:0}],520)
+  animate(previous,[{opacity:1},{opacity:0,transform:'translateY(-9px)'}],155)
+  const enter=animate(copy,[{opacity:0,transform:'translateY(13px)'},{opacity:1,transform:'none'}],320,135)
+  cleanup=()=>{
+   fade.onfinish=null
+   enter.cancel()
+   previous.remove()
+   backdrop.remove()
+   leaving?.classList.remove('ep-leave-left','ep-leave-right')
+   cleanup=null
+  }
+  fade.onfinish=stopMotion
+  return leaving
+ }
  function showGrid(open){
   if(open&&LocalPlayer.busy())return
+  stopMotion()
   expanded=open
   if(playback.stream)for(const index of [selected-1,selected+1]){
    if(buttons[index])buttons[index].title=open?streamNotice:number(index)
@@ -101,11 +141,13 @@ async function showEpisodes(i,arc=false){
  if(toggle)toggle.onclick=()=>showGrid(!expanded)
  function chooseEpisode(n,focus=false){
   if(n<0||n>=buttons.length)return
+  const leaving=startMotion(n)
   buttons[selected].tabIndex=-1
   buttons[selected].setAttribute('aria-pressed','false')
   for(const index of [selected-1,selected,selected+1]){
    if(buttons[index])buttons[index].parentElement.className=''
   }
+  if(leaving)leaving.className=n>selected?'ep-leave-left':'ep-leave-right'
   selected=n
   const ep=episodes[n],button=buttons[n]
   playback(episodeNumber(n),number(n))

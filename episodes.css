@@ -7,10 +7,10 @@ dialog .episode-list{
  padding:0;--edge:4vw;--inset:clamp(9px,1vw,22px);--gap:1.8vw;
  background:#0a0e16
 }
-.episode-list:before,.episode-list:after{
+.ep-previous,.episode-list:before,.episode-list:after{
  content:'';position:absolute;inset:0;z-index:-1;pointer-events:none
 }
-.episode-list:before{
+.ep-previous,.episode-list:before{
  background:var(--still) center/cover no-repeat;filter:blur(80px) saturate(150%);opacity:.8
 }
 .episode-list:after{background:linear-gradient(#0b0e1b69,transparent 22%,#090b13aa 58%,#070910f9)}
@@ -42,19 +42,40 @@ dialog .episode-list{
 .episode-list li button:before{content:'';background:linear-gradient(#0005,#0009);z-index:-1}
 .episode-list li button:focus-visible{outline:2px solid white;outline-offset:-3px}
 .episode-list:not(.ep-expanded) ol{
- display:grid;grid-template-columns:minmax(0,1fr) 61% minmax(0,1fr);grid-template-rows:100%;gap:var(--gap);height:50dvh;min-height:220px;
- align-items:center;overflow:clip;touch-action:pan-y
+ position:relative;--center:61%;--side:calc((100% - var(--center))/2 - var(--gap));height:50dvh;min-height:220px;
+ overflow:clip;touch-action:pan-y
 }
-.episode-list:not(.ep-expanded) li{grid-row:1;height:82%;width:34vw;min-width:0}
-.episode-list:not(.ep-expanded) li:not(.ep-before,.ep-current,.ep-after){display:none}
-.episode-list:not(.ep-expanded) .ep-current{grid-column:2;width:100%;height:100%}
-.episode-list:not(.ep-expanded) .ep-before img{object-position:right}
-.episode-list:not(.ep-expanded) .ep-after img{object-position:left}
-.ep-before{grid-column:1;justify-self:end}
-.ep-after{grid-column:3;justify-self:start}
+.episode-list:not(.ep-expanded) li{
+ position:absolute;top:50%;transform:translateY(-50%);height:82%;width:34vw
+}
+.episode-list:not(.ep-expanded) li:not(.ep-before,.ep-current,.ep-after,.ep-leave-left,.ep-leave-right){display:none}
+.episode-list:not(.ep-expanded) .ep-current{left:calc((100% - var(--center))/2);width:var(--center);height:100%}
+.ep-before{left:calc(var(--side) - 34vw)}
+.ep-after{left:calc(100% - var(--side))}
+.episode-list:not(.ep-expanded) :is(.ep-before,.ep-leave-left) img{object-position:right}
+.episode-list:not(.ep-expanded) :is(.ep-after,.ep-leave-right) img{object-position:left}
+.ep-leave-left,.ep-leave-right{pointer-events:none}
+.ep-leave-left{left:calc(var(--side) - 68vw - var(--gap))}
+.ep-leave-right{left:calc(100% - var(--side) + 34vw + var(--gap))}
+.ep-moving li{
+ transition-property:left,width,height;
+ transition-duration:520ms;transition-timing-function:cubic-bezier(.22,.78,.22,1)
+}
+@starting-style{
+ .ep-moving .ep-before{left:calc(var(--side) - 68vw - var(--gap))}
+ .ep-moving .ep-after{left:calc(100% - var(--side) + 34vw + var(--gap))}
+}
+.ep-moving li button:before{transition:opacity 360ms ease 125ms}
+.ep-moving .ep-current button:before{transition:opacity 230ms ease}
+.ep-moving :is(.ep-before,.ep-after) :is(.ep-num,.ep-arrow){animation:fade 360ms ease 125ms backwards}
+.ep-copy{position:relative}
+.ep-previous-copy{position:absolute;top:0;width:100%;pointer-events:none}
+@media(prefers-reduced-motion:reduce){
+ .episode-list .ep-art img{animation:none}
+}
 .ep-art img{object-position:center 38%;animation:fade .32s ease}
 .ep-art:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff26}
-.episode-list:not(.ep-expanded) .ep-current button:before{display:none}
+.episode-list:not(.ep-expanded) .ep-current button:before{opacity:0}
 .ep-arrow{
  position:absolute;top:50%;transform:translateY(-50%);display:grid;place-items:center;border-radius:50%;
  height:clamp(36px,3.5vw,65px);aspect-ratio:1;backdrop-filter:blur(20px);background:#ffffff20;border:1px solid #fff5
@@ -64,8 +85,8 @@ dialog .episode-list{
 .ep-arrow svg{width:clamp(18px,1.6vw,30px)}
 .episode-list li button:hover .ep-arrow{background:#ffffff50}
 .ep-num{position:absolute;bottom:1.4vw;font-size:clamp(14px,1.12vw,22px);font-weight:700;text-shadow:0 1px 8px #0009}
-.ep-before .ep-num{right:1.6vw}
-.ep-after .ep-num{left:1.6vw}
+.ep-before .ep-num,.ep-leave-left .ep-num{right:1.6vw}
+.ep-after .ep-num,.ep-leave-right .ep-num{left:1.6vw}
 .episode-list:not(.ep-expanded) :is(.ep-rating,small,.watch-state),.ep-expanded :is(.ep-art,.ep-arrow,.ep-copy){display:none}
 .episode-list .ep-accessible-title,.episode-list:not(.ep-expanded) .ep-current .ep-num{
  position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap
@@ -109,7 +130,7 @@ dialog .episode-list{
  .ep-toggle{padding:0 10px;font-size:13px;gap:5px}
  .ep-toggle svg{display:none}
  .ep-top .title-logo{width:min(34vw,200px)}
- .episode-list:not(.ep-expanded) ol{height:min(45dvh,60vw);min-height:165px;grid-template-columns:minmax(0,1fr) 69% minmax(0,1fr)}
+ .episode-list:not(.ep-expanded) ol{height:min(45dvh,60vw);min-height:165px;--center:69%}
  .ep-before .ep-arrow{right:6.85vw}
  .ep-after .ep-arrow{left:6.85vw}
  .ep-copy{width:92vw}
