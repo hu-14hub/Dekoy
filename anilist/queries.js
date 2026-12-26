@@ -29,6 +29,7 @@ const AniQueries=(()=>{
    nextAiringEpisode {episode}
    tags {name isMediaSpoiler isGeneralSpoiler isAdult}
    studios {nodes{name}}
+   staff(page:1,perPage:25,sort:RELEVANCE){edges{role node{name{full}}}}
    characters(page:1,perPage:8,sort:[ROLE,RELEVANCE]){nodes{name{full} image{medium}}}
    relations {edges{relationType node{...Card}}}
    recommendations(page:1,perPage:8,sort:RATING_DESC){nodes{mediaRecommendation{...Card}}}

@@ -135,34 +135,50 @@ function browse(debounce=false,n=1){
  },debounce?420:0)
 }
 async function loadFacts(i){
- const box=$('#facts')
- box.textContent='Loading AniList details…'
+ const box=modal.querySelector('#facts')
+ const root=box.closest('.title-preview')
+ const status=root.querySelector('.detail-status')
+ const similar=root.querySelector('.suggestions')
+ const cast=root.querySelector('.cast')
+ status.textContent='Loading AniList details…'
  try{
   const {item:c,stale}=await Anime.details(i)
-  if(!box.isConnected)return
+  if(!box.isConnected||!modal.open)return
   syncTrailer(i)
-  $('.synopsis').textContent=c.description||desc[i]||'No synopsis available.'
-  $('.full-story').textContent=$('.synopsis').textContent.replace(/\n\s*\n/g,'\n\n')
-  const heading=$('#dialog-title')
+  const synopsis=c.description||desc[i]||'No synopsis available.'
+  root.querySelector('.synopsis').textContent=synopsis
+  root.querySelector('.full-story').textContent=synopsis.replace(/\n\s*\n/g,'\n\n')
+  const heading=root.querySelector('#dialog-title')
   heading.setAttribute('aria-label',c.name)
   if(!heading.querySelector('img'))heading.textContent=c.name
-  modal.querySelector('.meta').outerHTML=previewMeta(i)
+  root.querySelector('.title-story h3').textContent='About '+c.name
+  root.querySelector('.meta').outerHTML=previewMeta(i)
+  const release=c.release?.length===10?new Date(c.release+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'long'}):c.release
   const values=[
-   ['AniList ID',c.aniId],['English',c.title.english],['Romaji',c.title.romaji],['Native',c.title.native],
-   ['Score',scoreText(c)],['Popularity',c.popularity?.toLocaleString()],['Release',c.release],
-   ['Season',[human(c.season),c.year].filter(Boolean).join(' ')],['Status',human(c.status)],
-   ['Episodes',c.episodes],['Duration',c.duration&&c.duration+' min'],['Studios',c.studios.join(', ')],
-   ['Genres',c.genres.join(', ')]
+   ['Original title',c.title.native],['Studio',c.studios.join(', ')],['Director',c.directors?.join(', ')],
+   ['Format',c.type],['Released',release],['Status',human(c.status)],
+   ['English',c.title.english],['Romaji',c.title.romaji],['Episodes',c.episodes],
+   ['Duration',runtimeText(c.duration)],['Genres',c.genres.join(', ')],
+   ['Season',[human(c.season),c.year].filter(Boolean).join(' ')],['Score',scoreText(c)],
+   ['Popularity',c.popularity?.toLocaleString()],['AniList ID',c.aniId]
   ]
-  const section=(label,content)=>content?`<h3>${label}</h3>${content}`:''
-  const characters=c.characters.map(person=>`<div>${person.image?`<img loading="lazy" alt="" src="${esc(person.image)}" onerror="this.hidden=true">`:''}${esc(person.name)}</div>`).join('')
-  box.innerHTML=(stale?cachedNote:'')+`<div class="overview">
-   ${c.cover?`<img src="${esc(c.cover)}" alt="${esc(c.name)} cover" onerror="this.hidden=true">`:''}
-   <dl>${values.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v??'')||'—'}</dd>`).join('')}</dl></div>
-   ${c.tags.length?`<details><summary>Tags (${c.tags.length})</summary>${esc(c.tags.join(' · '))}</details>`:''}
-   ${section('Characters',characters&&`<div class="cast">${characters}</div>`)}
-   ${section('Recommendations',c.recommendations.length?`<div class="suggestions">${cards(c.recommendations)}</div>`:'')}`
+  box.innerHTML=`<dl>${values.filter(([,v])=>v).map(([k,v])=>`<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl>
+   ${c.tags.length?`<details><summary>Tags (${c.tags.length})</summary>${esc(c.tags.join(' · '))}</details>`:''}`
+  if(c.cover||c.poster||ids.includes(i)){
+   const cover=document.createElement('img')
+   cover.alt=c.name+' cover'
+   cover.src=ids.includes(i)?localPoster(i):c.cover||c.poster
+   cover.onerror=()=>cover.remove()
+   root.querySelector('#about').prepend(cover)
+  }
+  cast.innerHTML=c.characters.map(person=>`<div>${person.image?`<img loading="lazy" alt="" src="${esc(person.image)}" onerror="this.hidden=true">`:''}${esc(person.name)}</div>`).join('')||'No characters listed.'
+  similar.innerHTML=cards(c.recommendations)||'<span>No recommendations yet.</span>'
+  status.innerHTML=stale?cachedNote:''
  }catch(error){
-  if(box.isConnected)box.innerHTML=warning(error,`loadFacts(${i})`)
+  if(!box.isConnected)return
+  const c=catalog[i]
+  similar.innerHTML=cards(ids.filter(n=>n!==i&&catalog[n].genres.some(g=>c.genres.includes(g))))
+  status.innerHTML=warning(error,`loadFacts(${i})`)
  }
+ paging(similar)
 }

@@ -53,7 +53,7 @@ const assert=require('node:assert/strict')
    await p.setViewportSize({width,height:width===390?844:1024})
    await p.evaluate(()=>details(11))
    await p.waitForSelector('#dialog-title .title-logo')
-   await p.waitForSelector('#facts dl')
+   await p.waitForSelector('#facts dl',{state:'attached'})
    await p.click('dialog .ts-button')
    await p.waitForSelector('.ep-top h2 .title-logo')
    assert(await p.evaluate(()=>{

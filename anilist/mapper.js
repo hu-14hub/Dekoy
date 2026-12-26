@@ -31,6 +31,7 @@ function mapAnime(raw){
   streams:(raw.streamingEpisodes||[]).filter(Boolean).map(ep=>({name:plain(ep.title),still:safeURL(ep.thumbnail)})),
   nextEpisode:raw.nextAiringEpisode?.episode,
   characters:raw.characters.nodes.filter(Boolean).map(c=>({name:c.name.full,image:safeURL(c.image?.medium)})),
+  directors:(raw.staff?.edges||[]).filter(e=>e?.role==='Director').map(e=>e.node?.name?.full).filter(Boolean),
   studios:raw.studios.nodes.filter(Boolean).map(s=>s.name),
   tags:raw.tags.filter(t=>!t.isAdult&&!t.isMediaSpoiler&&!t.isGeneralSpoiler).map(t=>t.name),
   links:raw.externalLinks.filter(l=>!/crunchyroll/i.test(l.site)).map(l=>({label:l.site,url:safeURL(l.url)})).filter(l=>l.url),

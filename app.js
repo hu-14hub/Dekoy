@@ -90,15 +90,17 @@ function actions(i,detail=false){
  const playButton=`<button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>`
  if(detail)return `<div class="actions">${playButton}
   <button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>
-  ${externalAction(i)}${saveButton}</div>`
+  ${saveButton}${externalAction(i)}</div>`
  const trailer=catalog[i].trailer&&trailerSource(catalog[i].trailer)
  const preview=trailer?round('trailer','Play Trailer',`details(${i});playTrailer(${i})`,'hero-trailer'):''
  return `<div class="actions">${saveButton}${playButton}${preview}</div>`
 }
+function runtimeText(duration){
+ return duration>=60?Math.floor(duration/60)+'h'+(duration%60?' '+duration%60+'m':''):duration>0?duration+' min':''
+}
 function metadata(i){
  const {year,genres,type,duration}=catalog[i]
- const runtime=duration>=60?Math.floor(duration/60)+'h'+(duration%60?' '+duration%60+'m':''):duration>0?duration+' min':''
- const fields=[year,runtime].filter(Boolean)
+ const fields=[year,runtimeText(duration)].filter(Boolean)
  const genreStart=fields.length
  fields.push(...genres.slice(0,2).filter(Boolean))
  if(!fields.length)fields.push(type)
@@ -316,7 +318,7 @@ function paging(rail){
 }
 function updateRails(){document.querySelectorAll('.rail').forEach(paging)}
 function shiftRail(btn,dir){
- const rail=btn.closest('section').lastElementChild
+ const rail=btn.closest('section').querySelector('.rail')
  rail.scrollBy({left:dir*rail.clientWidth*.8})
 }
 function expandRow(btn){
@@ -411,45 +413,70 @@ function show(html){
 }
 function previewMeta(i){
  const c=catalog[i]
- const parts=[c.year||c.release?.slice(0,4),c.type,c.genres.slice(0,2).join(' · '),c.score&&c.score+'%'].filter(Boolean)
- return `<div class="meta">${parts.map(part=>' <span>'+esc(part)+'</span>').join('')}</div>`
+ const time=c.type==='Movie'?runtimeText(c.duration):c.episodes?c.episodes+' episodes':c.type
+ const parts=[c.year||c.release?.slice(0,4),time,...c.genres.slice(0,2)].filter(Boolean)
+ return '<div class="meta">'+(c.score?'<span><b>★</b> '+esc(String(c.score))+'%</span>':'')+
+  parts.map(part=>'<span>'+esc(String(part))+'</span>').join('')+'</div>'
 }
-function movePreview(toInfo){
- const target=modal.querySelector(toInfo?'.title-info':'.title-hero')
- target.focus({preventScroll:true})
- target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+function setupDetailTabs(root){
+ const tabs=[...root.querySelectorAll('[role=tab]')]
+ function select(tab){
+  for(const item of tabs){
+   const active=tab===item
+   item.tabIndex=active?0:-1
+   item.setAttribute('aria-selected',String(active))
+   root.querySelector('#'+item.getAttribute('aria-controls')).hidden=!active
+  }
+  paging(root.querySelector('.suggestions'))
+ }
+ tabs.forEach((tab,n)=>{
+  tab.onclick=()=>select(tab)
+  tab.onkeydown=e=>{
+   const next={ArrowRight:(n+1)%tabs.length,ArrowLeft:(n+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1}[e.key]
+   if(next===undefined)return
+   e.preventDefault()
+   tabs[next].focus()
+   select(tabs[next])
+  }
+ })
+ select(tabs[0])
 }
 function details(i){
- const c=catalog[i],text=esc(c.description||'')
- show(`<div class="title-frost" aria-hidden="true"></div>
- <article class="title-preview">
- <div class="title-hero" tabindex="-1">
+ const c=catalog[i],text=esc(c.description||desc[i]||'')
+ show(`<article class="title-preview">
+ <div class="title-hero">
   ${media(i,true)}
+  <div class="title-mark">${$('#brand svg').outerHTML}</div>
   <div class="title-copy">
    <h2 id="dialog-title">${esc(c.name)}</h2>
    ${previewMeta(i)}
    <p class="synopsis">${text}</p>
   </div>
-  <div class="preview-controls">
-   ${actions(i,true)}
-   <button class="show-info" onclick="movePreview(true)" aria-controls="title-info">Details ${icon('right')}</button>
-  </div>
+  <div class="preview-controls">${actions(i,true)}</div>
  </div>
- <div class="title-info" id="title-info" tabindex="-1">
-  <button class="show-info" onclick="movePreview(false)">${icon('right')} Back to preview</button>
-  <div class="title-story">
-  <h3>About ${esc(c.name)}</h3><p class="full-story">${text.replace(/\n\s*\n/g,'\n\n')}</p>
-  ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
+ <section class="title-info">
+  <div class="detail-heading">
+   <div role="tablist" aria-label="Title information">
+    <button role="tab" id="tab-similar" aria-controls="similar">More Like This</button>
+    <button role="tab" id="tab-cast" aria-controls="characters">Characters</button>
+    <button role="tab" id="tab-about" aria-controls="about">About</button>
+   </div>
+   <div class="paging" hidden>${round('left','Scroll left','shiftRail(this,-1)')}${round('right','Scroll right','shiftRail(this,1)')}</div>
   </div>
-  <div id="facts" aria-live="polite"></div>
- </div></article>`)
- // Reuse the resolved banner, including any fallback, only for this dialog.
- const frost=modal.querySelector('.title-frost')
- const banner=modal.querySelector('.title-hero img')
- banner.addEventListener('load',()=>{
-  frost.style.backgroundImage='url('+JSON.stringify(banner.currentSrc)+')'
- },{once:true})
- applyLogo(i,modal.querySelector('#dialog-title'))
+  <div role="tabpanel" id="similar" aria-labelledby="tab-similar" class="suggestions rail" onscroll="paging(this)" onwheel="scrollCards(event)"></div>
+  <div role="tabpanel" id="characters" aria-labelledby="tab-cast" class="cast" tabindex="0" hidden></div>
+  <div role="tabpanel" id="about" aria-labelledby="tab-about" tabindex="0" hidden>
+   <div class="title-story">
+    <h3>About ${esc(c.name)}</h3><p class="full-story">${text}</p>
+    ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
+   </div>
+   <div id="facts"></div>
+  </div>
+  <div class="detail-status" role="status"></div>
+ </section></article>`)
+ const root=modal.querySelector('.title-preview')
+ setupDetailTabs(root)
+ applyLogo(i,root.querySelector('#dialog-title'))
  syncTrailer(i)
  loadFacts(i)
 }
@@ -510,7 +537,7 @@ document.addEventListener('keydown',e=>{
  const card=e.target.closest('.card')
  if(card){
   const parent=card.parentElement
-  const vertical=parent.matches('.grid,.suggestions')&&({ArrowUp:-1,ArrowDown:1}[e.key])
+  const vertical=parent.matches('.grid')&&({ArrowUp:-1,ArrowDown:1}[e.key])
   if(!dir&&!vertical)return
   e.preventDefault()
   const step=dir||vertical*getComputedStyle(parent).gridTemplateColumns.split(' ').length
