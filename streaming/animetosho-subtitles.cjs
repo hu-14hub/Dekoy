@@ -1,6 +1,6 @@
 const {createClient}=require('./animetosho-client.cjs')
 const {normalize}=require('./media-identity.cjs')
-const {cleanSrt,releaseTags}=require('./subtitle-text.cjs')
+const {convert,releaseTags}=require('./subtitle-text.cjs')
 const {ProviderError}=require('./json-client.cjs')
 
 // Requests are limited to individually compressed text attachments. Never
@@ -27,35 +27,6 @@ async function unpack(bytes,signal){
   chunks.push(Buffer.from(chunk))
  }
  return convert(Buffer.concat(chunks).toString('utf8').replace(/^\uFEFF/,''))
-}
-
-function convert(raw){
- if(!raw||raw.includes('\0'))return
- const lines=raw.replace(/\r\n?/g,'\n').split('\n')
- if(/^WEBVTT\b/.test(raw)){
-  raw=lines.map(line=>line.replace(/^((?:\d\d:)?\d\d:\d\d\.\d{3}) --> ((?:\d\d:)?\d\d:\d\d\.\d{3}).*$/,(_,a,b)=>
-   [a,b].map(t=>(t.length===9?'00:':'')+t.replace('.',',')).join(' --> '))).join('\n')
-  raw=raw.split(/\n\n+/).filter(b=>!b.startsWith('WEBVTT')&&b.includes(' --> '))
-   .map(b=>b.slice(b.lastIndexOf('\n',b.indexOf(' --> '))+1)).join('\n\n')
- }else if(/^\[Events\]/im.test(raw)){
-  const cues=[]
-  const stamp=s=>s.trim().replace(/^(\d{1,2}):(\d\d:\d\d)\.(\d\d)$/,(_,h,t,f)=>h.padStart(2,'0')+':'+t+','+f+'0')
-  let dialogue=0
-  for(const line of lines){
-   if(!/^Dialogue:/i.test(line)||line.length>16384)continue
-   const fields=line.split(',')
-   if(fields.length<10)continue
-   const text=fields.slice(9).join(',')
-   if(/\{[^}]*\\p[1-9]/.test(text))continue
-   const body=text.replace(/\{[^}]*\}/g,'').replace(/\\[Nn]/g,'\n').replace(/\\h/g,' ').trim()
-   if(!body)continue
-   if(!/^(?:sign|song|op\b|ed\b|karaoke)/i.test(fields[3].trim())&&/[\u0621-\u064a]/.test(body))dialogue++
-   cues.push(stamp(fields[1])+' --> '+stamp(fields[2])+'\n'+body)
-  }
-  if(dialogue<2)return
-  raw=cues.join('\n\n')
- }
- return cleanSrt(raw)
 }
 
 function valid(row,ids){

@@ -1,3 +1,4 @@
+const {normalize}=require('./media-identity.cjs')
 function releaseTags(name){
  const text=name.replaceAll('_',' ')
  const source=/blu[ .-]?ray|bd(?:rip|remux|mv)|brrip|\bbd\b/i.test(text)?'bd':
@@ -31,4 +32,60 @@ function cleanSrt(text){
  if(letters>=20&&cues.length>=2)return cues.join('\n\n')+'\n'
 }
 
-module.exports={cleanSrt,releaseTags}
+function aliases(titles){
+ return titles.map(t=>normalize(t.replace(/\s*\(\d{4}\)\s*$/,'').replace(/\s+(?:season\s*|s)\d+(?:p\d+)?$/i,''))).filter(t=>t.length>=4)
+}
+// The index is queried by IMDb ID. Explicit conflicting metadata always wins over release similarity.
+function compatible(name,identity,names){
+ const {movie,season,episode,absoluteEpisode}=identity
+ const text=name.replaceAll('_',' ')
+ if(/\b(forced|signs|songs|commentary|trailer|sample|ncop|nced)\b/i.test(text))return false
+ const markers=[...text.matchAll(/\b(?:s(\d{1,2})[ .-]*e|(\d{1,2})x|season[ .-]*(\d{1,2})[ .-]*episode[ .-]*)(\d{1,5})(?:v\d+)?(?!\d)/gi)]
+ if(movie&&names.length){
+  const title=normalize(text.replace(/\[[^\]]*\]/g,'').split(/\b(?:19\d\d|20\d\d|\d{3,4}p|bluray|brrip|web)\b/i)[0])
+  if(title.length>=5&&!names.some(n=>title.includes(n)||n.includes(title)))return false
+ }
+ if(markers.length){
+  const [marker]=markers
+  if(movie||markers.length>1||Number(marker[1]||marker[2]||marker[3])!==season||+marker[4]!==episode)return false
+  if(/^(?:e\d|[ .]*[-+&][ .]*e?\d{1,3}\b)/i.test(text.slice(marker.index+marker[0].length)))return false
+  const prefix=normalize(text.slice(0,marker.index).replace(/\[[^\]]*\]/g,'').replace(/\b(?:19|20)\d\d\b/g,''))
+  if(names.length&&prefix.length>=5&&!names.some(n=>prefix.includes(n)||n.includes(prefix)))return false
+ }else{
+  const tagged=text.match(/\b(?:s|season[ .-]*)(\d{1,2})\b/i)
+  if(tagged&&+tagged[1]!==season)return false
+  const number=text.match(/(?:\bep?(?:isode)?[ .-]*|\s-\s)(\d{1,5})(?:v\d+)?\b/i)
+  if(number&&(movie||(+number[1]!==episode&&+number[1]!==absoluteEpisode)))return false
+ }
+ return true
+}
+function convert(raw){
+ if(!raw||raw.includes('\0'))return
+ const lines=raw.replace(/\r\n?/g,'\n').split('\n')
+ if(/^WEBVTT\b/.test(raw)){
+  raw=lines.map(line=>line.replace(/^((?:\d\d:)?\d\d:\d\d\.\d{3}) --> ((?:\d\d:)?\d\d:\d\d\.\d{3}).*$/,(_,a,b)=>
+   [a,b].map(t=>(t.length===9?'00:':'')+t.replace('.',',')).join(' --> '))).join('\n')
+  raw=raw.split(/\n\n+/).filter(b=>!b.startsWith('WEBVTT')&&b.includes(' --> '))
+   .map(b=>b.slice(b.lastIndexOf('\n',b.indexOf(' --> '))+1)).join('\n\n')
+ }else if(/^\[Events\]/im.test(raw)){
+  const cues=[]
+  const stamp=s=>s.trim().replace(/^(\d{1,2}):(\d\d:\d\d)\.(\d\d)$/,(_,h,t,f)=>h.padStart(2,'0')+':'+t+','+f+'0')
+  let dialogue=0
+  for(const line of lines){
+   if(!/^Dialogue:/i.test(line)||line.length>16384)continue
+   const fields=line.split(',')
+   if(fields.length<10)continue
+   const text=fields.slice(9).join(',')
+   if(/\{[^}]*\\p[1-9]/.test(text))continue
+   const body=text.replace(/\{[^}]*\}/g,'').replace(/\\[Nn]/g,'\n').replace(/\\h/g,' ').trim()
+   if(!body)continue
+   if(!/^(?:sign|song|op\b|ed\b|karaoke)/i.test(fields[3].trim())&&/[\u0621-\u064a]/.test(body))dialogue++
+   cues.push(stamp(fields[1])+' --> '+stamp(fields[2])+'\n'+body)
+  }
+  if(dialogue<2)return
+  raw=cues.join('\n\n')
+ }
+ return cleanSrt(raw)
+}
+
+module.exports={cleanSrt,releaseTags,aliases,compatible,convert}

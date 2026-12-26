@@ -11,7 +11,7 @@ const row={id:7,title:'[Group] Show S02E05',anidb_aid:20,anidb_eid:30,status:'un
 const xz=Buffer.from('/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4ACBACpdABiCglwMZizdwI10n2AfLLohpxkLgdOxwOXasuSceiHDE6U27YBYGadAAAAAAJvJ2+yiaekfAAFGggEAAAA7uc5pscRn+wIAAAAABFla','base64')
 function fixture({rows=[row],files=[file],detail={},status=200,imdb,bytes=xz}={}){
  const calls=[]
- const find=createArabicDiscovery({includeProvider:true,sleep:async()=>{},request:async(url,{redirect})=>{
+ const find=createArabicDiscovery({keys:{get:async()=>undefined},includeProvider:true,sleep:async()=>{},request:async(url,{redirect})=>{
   calls.push(url)
   assert.equal(redirect,'error')
   if(url.startsWith('https://api.ani.zip/'))return Response.json({

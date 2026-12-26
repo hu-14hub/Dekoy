@@ -14,7 +14,7 @@ function cooldown(header,now){
 }
 
 // One queue per provider, including retries, across all episodes and callers.
-function createProviderClient({base,name,accept,parse,decode,format,spacing=450,timeoutMs=8000,attempts=2,backoff=750,
+function createProviderClient({base,name,accept,headers,parse,decode,format,spacing=450,timeoutMs=8000,attempts=2,backoff=750,
  queue={next:0,until:0,tail:Promise.resolve()}},
  {request=fetch,now=Date.now,sleep=delay}={}){
  const cache=new Map(),pending=new Map()
@@ -33,7 +33,7 @@ function createProviderClient({base,name,accept,parse,decode,format,spacing=450,
    const timeout=AbortSignal.timeout(timeoutMs)
    let response
    try{
-    response=await request(base+path,{headers:{Accept:accept},redirect:'error',
+    response=await request(base+path,{headers:{Accept:accept,...headers},redirect:'error',
      signal:AbortSignal.any([signal,timeout])})
     if(response.ok){
      if(!response.body)throw new ProviderError('Missing '+name+' response.')

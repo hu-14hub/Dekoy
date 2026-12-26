@@ -2,34 +2,7 @@ const {ProviderError}=require('./json-client.cjs')
 // Never forward the video URL, torrent hash or local filename to a subtitle service.
 const {normalize}=require('./media-identity.cjs')
 const allowed=/^https:\/\/subs[0-9]*\.strem\.io\/en\/download\/subencoding-stremio-utf8\/src-api\/file\/[1-9]\d{0,14}$/
-const {cleanSrt,releaseTags}=require('./subtitle-text.cjs')
-function aliases(titles){
- return titles.map(t=>normalize(t.replace(/\s*\(\d{4}\)\s*$/,'').replace(/\s+(?:season\s*|s)\d+(?:p\d+)?$/i,''))).filter(t=>t.length>=4)
-}
-// The index is queried by IMDb ID. Explicit conflicting metadata always wins over release similarity.
-function compatible(name,identity,names){
- const {movie,season,episode,absoluteEpisode}=identity
- const text=name.replaceAll('_',' ')
- if(/\b(forced|signs|songs|commentary|trailer|sample|ncop|nced)\b/i.test(text))return false
- const markers=[...text.matchAll(/\b(?:s(\d{1,2})[ .-]*e|(\d{1,2})x|season[ .-]*(\d{1,2})[ .-]*episode[ .-]*)(\d{1,5})(?:v\d+)?(?!\d)/gi)]
- if(movie&&names.length){
-  const title=normalize(text.replace(/\[[^\]]*\]/g,'').split(/\b(?:19\d\d|20\d\d|\d{3,4}p|bluray|brrip|web)\b/i)[0])
-  if(title.length>=5&&!names.some(n=>title.includes(n)||n.includes(title)))return false
- }
- if(markers.length){
-  const [marker]=markers
-  if(movie||markers.length>1||Number(marker[1]||marker[2]||marker[3])!==season||+marker[4]!==episode)return false
-  if(/^(?:e\d|[ .]*[-+&][ .]*e?\d{1,3}\b)/i.test(text.slice(marker.index+marker[0].length)))return false
-  const prefix=normalize(text.slice(0,marker.index).replace(/\[[^\]]*\]/g,'').replace(/\b(?:19|20)\d\d\b/g,''))
-  if(names.length&&prefix.length>=5&&!names.some(n=>prefix.includes(n)||n.includes(prefix)))return false
- }else{
-  const tagged=text.match(/\b(?:s|season[ .-]*)(\d{1,2})\b/i)
-  if(tagged&&+tagged[1]!==season)return false
-  const number=text.match(/(?:\bep?(?:isode)?[ .-]*|\s-\s)(\d{1,5})(?:v\d+)?\b/i)
-  if(number&&(movie||(+number[1]!==episode&&+number[1]!==absoluteEpisode)))return false
- }
- return true
-}
+const {cleanSrt,releaseTags,aliases,compatible}=require('./subtitle-text.cjs')
 function candidates(rows,identity,release={}){
  if(typeof release==='string')release={group:release}
  const group=normalize(release.group)

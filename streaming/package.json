@@ -8,7 +8,8 @@
     "fs-chunk-store": "5.0.1",
     "sax": "2.0.0",
     "webtorrent": "3.0.21",
-    "xz-decompress": "0.2.3"
+    "xz-decompress": "0.2.3",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "bittorrent-tracker": "11.2.3"

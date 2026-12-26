@@ -10,7 +10,7 @@ const row={lang:'ara',season:2,episode:5,url:url+1}
 const text='1\n00:00:01,000 --> 00:00:04,000\n<b>\u0645\u0631\u062d\u0628\u0627 \u0628\u0643\u0645 \u0641\u064a \u0627\u0644\u062d\u0644\u0642\u0629</b>\n\n2\n00:00:05,000 --> 00:00:07,000\n{\\an8}\u0647\u0630\u0647 \u0647\u064a \u0627\u0644\u062a\u0631\u062c\u0645\u0629 \u0627\u0644\u0639\u0631\u0628\u064a\u0629\n'
 function fixture(rows,{movie=false,imdb='tt1234567',conflict=false}={}){
  const calls=[]
- const find=createArabicDiscovery({sleep:async()=>{},request:async(path,options)=>{
+ const find=createArabicDiscovery({keys:{get:async()=>undefined},sleep:async()=>{},request:async(path,options)=>{
   if(path.startsWith('https://feed.animetosho.net/json?eid='))return Response.json([])
   calls.push(path)
   assert.equal(options.redirect,'error')

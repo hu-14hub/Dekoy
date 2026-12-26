@@ -1,5 +1,6 @@
 const {createSubtitleEngine}=require('./subtitle-engine.cjs')
 const {openSubtitles,cleanSrt,candidates}=require('./opensubtitles.cjs')
+const {subdl}=require('./subdl.cjs')
 const {animeTosho}=require('./animetosho-subtitles.cjs')
 const {createEpisodeMapping,sharedMapping}=require('./episode-mapping.cjs')
 const {randomBytes}=require('node:crypto')
@@ -9,13 +10,21 @@ const os=require('node:os')
 
 function createArabicDiscovery(options={}){
  const mapping=options.request?createEpisodeMapping(options):sharedMapping
- const engine=createSubtitleEngine([animeTosho,openSubtitles],options)
+ const engine=createSubtitleEngine([subdl,animeTosho,openSubtitles],options)
  return async(value,release,cancel)=>{
   const deadline=AbortSignal.timeout(options.timeoutMs??16000)
   const signal=cancel?AbortSignal.any([cancel,deadline]):deadline
+  const fallback=AbortSignal.any([signal,AbortSignal.timeout(12500)])
+  const resolveIdentity=s=>mapping.subtitleIdentity(value,s)
+  try{
+   const result=await engine.find(subdl.id,{resolveIdentity,release},{signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])})
+   if(result)return options.includeProvider?result:result.text
+  }catch{
+   signal.throwIfAborted()
+  }
   // Reserve part of the playback deadline for the existing IMDb fallback.
   // A valid AniDB episode can have no IMDb mapping at all.
-  const budget=AbortSignal.any([signal,AbortSignal.timeout(9000)])
+  const budget=AbortSignal.any([fallback,AbortSignal.timeout(9000)])
   try{
    const ids=await mapping.mapEpisode(value,{signal:budget})
    const result=await engine.find(animeTosho.id,{ids,release},{signal:budget})
