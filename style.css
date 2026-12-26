@@ -61,7 +61,7 @@ p{font-size:clamp(16px,1.22vw,22px);line-height:1.52;color:#efeff2;max-width:31e
 }
 /* Floating navigation */
 header{position:absolute;inset:26px var(--edge) auto;z-index:5;justify-content:space-between;height:56px}
-#brand{filter:drop-shadow(0 2px 8px #0007);font-size:31px;font-weight:820;letter-spacing:-1.7px;gap:8px;text-shadow:0 1px 8px #0004}
+#brand{width:44px;height:44px;justify-content:center;color:white;filter:drop-shadow(0 2px 8px #0007)}
 nav{position:absolute;left:50%;transform:translateX(-50%)}
 nav{
  --nav-inset:6px;padding:var(--nav-inset);gap:4px;white-space:nowrap;border-radius:var(--pill);
@@ -321,8 +321,7 @@ dialog:has(> .profile) .close:not(:hover,:focus-visible){background:#eff6ff1f;bo
  header{top:12px;height:44px}
  nav{top:56px;--nav-inset:4px;gap:0}
  nav button{padding:10px 3.2vw;font-size:14px}
- #brand{font-size:25px}
- #brand svg{width:32px}
+ #brand svg{width:36px}
  aside{gap:10px}
  .avatar{width:40px;height:40px}
  #hero{--hero-height:570px}
