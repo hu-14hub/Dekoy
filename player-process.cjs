@@ -185,8 +185,9 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   let child
   try{child=launch(Boolean(source))}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
   const job=torrent
-  let providerAware=false,subdlSupported=false,subsourceSupported=false
+  let providerAware=false,subdlSupported=false,subsourceSupported=false,wyzieSupported=false
   const subtitles=episode&&require('./streaming/arabic-subtitles.cjs').subtitleSession(episode,job?.stream?.subtitleRelease??{name:source&&path.isAbsolute(source)?path.basename(source):''},(line,provider)=>{
+   if(wyzieSupported&&provider==='wyzie')line=line.replace(/^arabic /,'arabic-wyzie ')
    if(subsourceSupported&&provider==='subsource')line=line.replace(/^arabic /,'arabic-subsource ')
    if(subdlSupported&&provider==='subdl')line=line.replace(/^arabic /,'arabic-subdl ')
    if(providerAware&&provider==='animetosho')line=line.replace(/^arabic /,'arabic-tosho ')
@@ -242,6 +243,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    providerAware=update.subtitleProviders===true
    subdlSupported=update.subdlSupported===true
    subsourceSupported=update.subsourceSupported===true
+   wyzieSupported=update.wyzieSupported===true
    if(update.needsArabic===true)subtitles?.request()
    state=update
    clearTimeout(watchdog)

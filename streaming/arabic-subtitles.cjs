@@ -1,5 +1,6 @@
 const {createSubtitleEngine}=require('./subtitle-engine.cjs')
 const {openSubtitles,cleanSrt,candidates}=require('./opensubtitles.cjs')
+const {wyzie}=require('./wyzie.cjs')
 const {subsource}=require('./subsource.cjs')
 const {subdl}=require('./subdl.cjs')
 const {animeTosho}=require('./animetosho-subtitles.cjs')
@@ -11,14 +12,14 @@ const os=require('node:os')
 
 function createArabicDiscovery(options={}){
  const mapping=options.request?createEpisodeMapping(options):sharedMapping
- const engine=createSubtitleEngine([subdl,subsource,animeTosho,openSubtitles],options)
+ const engine=createSubtitleEngine([subdl,subsource,wyzie,animeTosho,openSubtitles],options)
  return async(value,release,cancel)=>{
   const deadline=AbortSignal.timeout(options.timeoutMs??16000)
   const signal=cancel?AbortSignal.any([cancel,deadline]):deadline
   const fallback=AbortSignal.any([signal,AbortSignal.timeout(12500)])
   const resolveIdentity=s=>mapping.subtitleIdentity(value,s)
   const keyed=AbortSignal.any([signal,AbortSignal.timeout(10000)])
-  for(const provider of [subdl,subsource])try{
+  for(const provider of [subdl,subsource,wyzie])try{
    const budget=AbortSignal.any([keyed,AbortSignal.timeout(6000)])
    const result=await engine.find(provider.id,{resolveIdentity,release},{signal:budget})
    if(result)return options.includeProvider?result:result.text

@@ -7,6 +7,8 @@ const {spawn,execFileSync}=require('node:child_process')
 const {setTimeout:delay}=require('node:timers/promises')
 const {once}=require('node:events')
 const root=path.resolve(__dirname,'..')
+const wyzieFixture=process.argv.includes('--wyzie-fixture')
+const wyzieLive=process.argv.includes('--wyzie-subtitles')
 const packaged=process.env.DEKOY_TEST_INSTALL
 const exe=path.join(packaged||root,'DEKOY.exe')
 const environment={...process.env}
@@ -384,12 +386,23 @@ async function arabicPlayback(){
  const tosho=process.argv.includes('--animetosho-subtitles')
  const subdl=process.argv.includes('--subdl-subtitles')
  const subsource=process.argv.includes('--subsource-subtitles')
- if(subdl||subsource){
-  const key=path.join('Dekoy','SubtitleKeys',subsource?'subsource.dpapi':'subdl.dpapi')
+ if(wyzieFixture){
+  // Real dialogue from SubSource, simulated Wyzie HTTP only in this temporary profile.
+  const {sharedMapping}=require('../streaming/episode-mapping.cjs')
+  const {subsource:provider}=require('../streaming/subsource.cjs')
+  const engine=require('../streaming/subtitle-engine.cjs').createSubtitleEngine([provider])
+  const identity=await sharedMapping.subtitleIdentity({aniId:154587,episode:1})
+  const result=await engine.find(provider.id,{identity})
+  assert(result?.text,'Missing SubSource test subtitle')
+  fs.writeFileSync(path.join(profile,'fixture.ar.srt'),result.text)
+  environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'wyzie-fixture.cjs'))
+ }
+ if(subdl||subsource||wyzieLive){
+  const key=path.join('Dekoy','SubtitleKeys',wyzieLive?'wyzie.dpapi':subsource?'subsource.dpapi':'subdl.dpapi')
   fs.mkdirSync(path.dirname(path.join(profile,key)),{recursive:true})
   fs.copyFileSync(path.join(process.env.LOCALAPPDATA,key),path.join(profile,key))
  }
- const liveSync=tosho||subdl||subsource
+ const liveSync=tosho||subdl||subsource||wyzieFixture||wyzieLive
  const online=liveSync||process.argv.includes('--external')
  if(online){
   const target=path.join(library,'154587')
@@ -685,7 +698,7 @@ async function arabicPlayback(){
   await command('play',{...value,source:sources[0].id})
   const loaded=await waitFor(s=>s.externalArabic&&s.subtitleId===(liveSync?2:1))
   if(liveSync){
-   const flag=subsource?'subsourceSubtitle':subdl?'subdlSubtitle':'animeToshoSubtitle'
+   const flag=wyzieFixture||wyzieLive?'wyzieSubtitle':subsource?'subsourceSubtitle':subdl?'subdlSubtitle':'animeToshoSubtitle'
    assert(loaded[flag],'Expected '+flag+', not fallback')
    console.log(flag,'Arabic track attached',loaded.position,loaded.autoSync)
    for(const time of [129,21,138]){
@@ -754,7 +767,7 @@ async function arabicPlayback(){
 }
 
 async function test(){
- if(monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
+ if(wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -928,6 +941,6 @@ async function test(){
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })
