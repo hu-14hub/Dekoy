@@ -256,9 +256,17 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### SubSource Arabic subtitles (Phase 21.4)
+
+DEKOY checks SubDL, SubSource, AnimeTosho and OpenSubtitles in that order when the player needs external Arabic dialogue. The first two are optional. Each uses its own Windows-protected API key and has a six-second budget within a shared ten-second window. The complete lookup still has a 16-second deadline.
+
+With a `subsource` key configured, DEKOY sends the mapped IMDb ID, type and season to the [official SubSource API](https://subsource.net/api-docs) using the X-API-Key header. It requests up to 100 Arabic listings by rating for the matched title. Episode numbers, release groups and other filename hints are compared locally. Up to three ZIPs are tried. Season packs require a unique matching episode inside the archive. SubSource and SubDL share the same in-memory ZIP limits, Arabic validation and plain SRT conversion. The resulting Arabic - SubSource track uses MPV and existing AutoSync settings.
+
+Run `node --test tests/subsource.cjs tests/subdl.cjs` for offline checks. After rebuilding Desktop, `node tests/desktop.cjs --subsource-subtitles` copies only the encrypted SubSource key into a temporary profile, downloads real Frieren subtitles and verifies Arabic cues and a known reference offset with generated video.
+
 ### SubDL Arabic subtitles (Phase 21.3)
 
-When the Windows key store has a `subdl` key and the player needs external Arabic dialogue, DEKOY tries [SubDL v2](https://subdl.com/developers) for up to six seconds before AnimeTosho and OpenSubtitles. The overall deadline stays at 16 seconds. SubDL receives the IMDb ID, media type, Arabic language filter and mapped season and episode for series. Authentication uses the Authorization header. Release matching stays local.
+When the Windows key store has a `subdl` key and the player needs external Arabic dialogue, DEKOY tries [SubDL v2](https://subdl.com/developers) for up to six seconds before SubSource, AnimeTosho and OpenSubtitles. The overall deadline stays at 16 seconds. SubDL receives the IMDb ID, media type, Arabic language filter and mapped season and episode for series. Authentication uses the Authorization header. Release matching stays local.
 
 DEKOY downloads ZIP archives from the API and reads one matching SRT, ASS, SSA or WebVTT file in memory. Season packs require an explicit episode match. Ambiguous matches, invalid checksums and unsupported files are skipped. The archive and individual subtitle are each limited to 4 MiB. The player shows Arabic - SubDL and uses the existing AutoSync settings.
 
@@ -266,7 +274,7 @@ Run `npm ci --prefix streaming` and `node --test tests/subdl.cjs` for offline ch
 
 ### AnimeTosho Arabic subtitles (Phase 21.2)
 
-When MPV requests Arabic dialogue, DEKOY tries AnimeTosho when SubDL is unconfigured or unsuccessful for identified episodes. AniZip supplies AniDB anime and episode IDs. The player uses the selected release ID, filename, checksum tags, group, source, codec and resolution locally to prioritize up to three releases. An ambiguous file selection is skipped. Only individual subtitle attachments from AnimeTosho storage are downloaded. No torrent or video download is needed for subtitle lookup.
+When MPV requests Arabic dialogue, DEKOY tries AnimeTosho when neither keyed provider returns a usable subtitle for identified episodes. AniZip supplies AniDB anime and episode IDs. The player uses the selected release ID, filename, checksum tags, group, source, codec and resolution locally to prioritize up to three releases. An ambiguous file selection is skipped. Only individual subtitle attachments from AnimeTosho storage are downloaded. No torrent or video download is needed for subtitle lookup.
 
 The service checks the Arabic track metadata, decompresses XZ in memory and converts standard ASS, SSA, WebVTT and SRT to plain UTF-8 SRT for MPV and Multi-Segment AutoSync. Styling and positioning are discarded. Unavailable, unsupported or invalid tracks fall back to OpenSubtitles. The AnimeTosho lookup has up to nine seconds within the overall 16-second deadline. Providers can see your IP and the identifiers requested. API keys are unnecessary for this path.
 

@@ -1,7 +1,7 @@
 const {ProviderError}=require('./json-client.cjs')
 const {normalize}=require('./media-identity.cjs')
 const {releaseTags}=require('./subtitle-text.cjs')
-const {extract,matches}=require('./subdl-archive.cjs')
+const {extract,matches}=require('./subtitle-archive.cjs')
 
 const base='https://api.subdl.com/api/v2/subtitles/'
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(id)

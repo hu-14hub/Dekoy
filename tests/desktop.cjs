@@ -383,12 +383,13 @@ async function arabicPlayback(){
  }
  const tosho=process.argv.includes('--animetosho-subtitles')
  const subdl=process.argv.includes('--subdl-subtitles')
- if(subdl){
-  const key=path.join('Dekoy','SubtitleKeys','subdl.dpapi')
+ const subsource=process.argv.includes('--subsource-subtitles')
+ if(subdl||subsource){
+  const key=path.join('Dekoy','SubtitleKeys',subsource?'subsource.dpapi':'subdl.dpapi')
   fs.mkdirSync(path.dirname(path.join(profile,key)),{recursive:true})
   fs.copyFileSync(path.join(process.env.LOCALAPPDATA,key),path.join(profile,key))
  }
- const liveSync=tosho||subdl
+ const liveSync=tosho||subdl||subsource
  const online=liveSync||process.argv.includes('--external')
  if(online){
   const target=path.join(library,'154587')
@@ -684,7 +685,7 @@ async function arabicPlayback(){
   await command('play',{...value,source:sources[0].id})
   const loaded=await waitFor(s=>s.externalArabic&&s.subtitleId===(liveSync?2:1))
   if(liveSync){
-   const flag=subdl?'subdlSubtitle':'animeToshoSubtitle'
+   const flag=subsource?'subsourceSubtitle':subdl?'subdlSubtitle':'animeToshoSubtitle'
    assert(loaded[flag],'Expected '+flag+', not fallback')
    console.log(flag,'Arabic track attached',loaded.position,loaded.autoSync)
    for(const time of [129,21,138]){
@@ -753,7 +754,7 @@ async function arabicPlayback(){
 }
 
 async function test(){
- if(monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
+ if(monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -927,6 +928,6 @@ async function test(){
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||monoTest||process.argv.includes('--sync')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })
