@@ -256,6 +256,18 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Unified subtitle provider engine (Phase 21.1)
+
+OpenSubtitles remains the only active external provider. It uses the existing Stremio endpoint without an API key. During playback DEKOY requests Arabic subtitles for a mapped title when no full Arabic track is available. A successful lookup uses the same temporary SRT and MPV AutoSync path as before.
+
+The Node service registers adapters with `createSubtitleEngine` in `streaming/subtitle-engine.cjs`. An adapter supplies an ID and a factory receiving a scoped HTTP client builder and an asynchronous key reader. Its `search(query, signal)` returns ordered candidates with an opaque ID, language and format. Its `download(candidate, signal)` must validate the destination and return sanitized Arabic SRT. Use release metadata for local matching only. Pass cancellation signals through every request. The engine tries at most three distinct candidates per lookup.
+
+Search and downloads share one queue and cooldown per provider. OpenSubtitles spaces requests by 450 ms, retries transient failures once and respects Retry-After on 429 and 503 responses. The lookup budget including mapping is 16 seconds. Separate in-memory caches coalesce pending reads and respect no-store, no-cache, Age and max-age, with 60 seconds by default and a five-minute cap. Each cache holds at most 128 entries or 8 MiB by response size.
+
+The backend-only `createKeyStore()` in `streaming/subtitle-keys.cjs` supports `set(id, value)`, `get(id)` and `remove(id)`. Windows DPAPI protects each key for the current user with provider-specific entropy under `%LOCALAPPDATA%\Dekoy\SubtitleKeys`. Other processes running as the same Windows user may also decrypt these files. There is no plaintext fallback, browser endpoint or settings UI. Never place keys in URLs, command arguments, cache keys, logs or source files.
+
+Run `node --test tests/subtitle-engine.cjs tests/arabic-subtitles.cjs` for offline tests. On Windows, `node tests/desktop.cjs --external` exercises live subtitle lookup with temporary local media.
+
 ### Multi-segment AutoSync (Phase 20.8)
 
 In **Automatic** mode, DEKOY keeps comparing recent Arabic cues with a reference track or detected speech after the first correction. A scene cut or inserted sequence can change the required delay abruptly. Each confirmed change is remembered for seeks during the current track session. Changing tracks or choosing **Analyze again** clears the map.

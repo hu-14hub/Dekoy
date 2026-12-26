@@ -14,10 +14,11 @@ function cooldown(header,now){
 }
 
 // One queue per provider, including retries, across all episodes and callers.
-function createProviderClient({base,name,accept,parse,format,spacing=450,timeoutMs=8000,attempts=2,backoff=750},
+function createProviderClient({base,name,accept,parse,format,spacing=450,timeoutMs=8000,attempts=2,backoff=750,
+ queue={next:0,until:0,tail:Promise.resolve()}},
  {request=fetch,now=Date.now,sleep=delay}={}){
  const cache=new Map(),pending=new Map()
- let next=0,until=0,tail=Promise.resolve(),bytes=0
+ let bytes=0
  function forget(key){
   bytes-=cache.get(key)?.size||0
   cache.delete(key)
@@ -25,10 +26,10 @@ function createProviderClient({base,name,accept,parse,format,spacing=450,timeout
  async function read(path,signal){
   for(let attempt=0;attempt<attempts;attempt++){
    signal.throwIfAborted()
-   if(until>now())throw new ProviderError(name+' is cooling down.',429,until)
-   if(next>now())await sleep(next-now(),undefined,{signal})
+   if(queue.until>now())throw new ProviderError(name+' is cooling down.',429,queue.until)
+   if(queue.next>now())await sleep(queue.next-now(),undefined,{signal})
    signal.throwIfAborted()
-   next=now()+spacing
+   queue.next=now()+spacing
    const timeout=AbortSignal.timeout(timeoutMs)
    let response
    try{
@@ -50,11 +51,11 @@ function createProviderClient({base,name,accept,parse,format,spacing=450,timeout
     }
     const status=response.status
     if(status===429||status===503&&response.headers.has('retry-after')){
-     until=cooldown(response.headers.get('retry-after'),now())
+     queue.until=cooldown(response.headers.get('retry-after'),now())
     }
     await response.body?.cancel()
-    if(status<500||until>now()||attempt===attempts-1)
-     throw new ProviderError(name+' HTTP '+status,status,until>now()?until:0)
+    if(status<500&&status!==408||queue.until>now()||attempt===attempts-1)
+     throw new ProviderError(name+' HTTP '+status,status,queue.until>now()?queue.until:0)
    }catch(error){
     signal.throwIfAborted()
     if(error instanceof ProviderError)throw error
@@ -78,7 +79,7 @@ function createProviderClient({base,name,accept,parse,format,spacing=450,timeout
    if(pending.size>=24)throw new ProviderError('Discovery queue full.',503)
    const controller=new AbortController()
    job={controller,users:0}
-   job.result=tail.then(async()=>{
+   job.result=queue.tail.then(async()=>{
     const {data,headers,size}=await read(path,controller.signal)
     controller.signal.throwIfAborted()
     const value=validate(data)
@@ -92,7 +93,7 @@ function createProviderClient({base,name,accept,parse,format,spacing=450,timeout
     }
     return value
    }).finally(()=>{if(pending.get(path)===job)pending.delete(path)})
-   tail=job.result.catch(()=>{})
+   queue.tail=job.result.catch(()=>{})
    pending.set(path,job)
   }
   job.users++
