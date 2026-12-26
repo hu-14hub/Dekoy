@@ -94,7 +94,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   const stream=await openStream(choice,{signal,durationSeconds,onBuffer(stats,target){
    stage('Buffering',{...metrics(stats),buffered:stats.buffered,target})
   }})
-  return {...stream,group,resolution,providerMask,metrics,subtitleRelease:{name:choice.file.name,group,resolution}}
+  return {...stream,group,resolution,providerMask,metrics,subtitleRelease:{name:choice.file.name,group,resolution,animeToshoId:choice.release.providerIds?.animetosho}}
  }catch(error){
   await engine.close()
   throw error
@@ -185,7 +185,9 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   let child
   try{child=launch(Boolean(source))}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
   const job=torrent
-  const subtitles=episode&&require('./streaming/arabic-subtitles.cjs').subtitleSession(episode,job?.stream?.subtitleRelease??{name:source&&path.isAbsolute(source)?path.basename(source):''},line=>{
+  let providerAware=false
+  const subtitles=episode&&require('./streaming/arabic-subtitles.cjs').subtitleSession(episode,job?.stream?.subtitleRelease??{name:source&&path.isAbsolute(source)?path.basename(source):''},(line,provider)=>{
+   if(providerAware&&provider==='animetosho')line=line.replace(/^arabic /,'arabic-tosho ')
    if(child===processHandle&&child.stdin.writable&&!terminal&&!['stopping','error'].includes(state.state))child.stdin.write(line)
   })
   processHandle=child
@@ -235,6 +237,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
     update.attempt=job.attempt
     if(update.state==='loading')update.phase='Buffering'
    }
+   providerAware=update.subtitleProviders===true
    if(update.needsArabic===true)subtitles?.request()
    state=update
    clearTimeout(watchdog)

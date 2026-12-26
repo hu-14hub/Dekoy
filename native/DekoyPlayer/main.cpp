@@ -302,7 +302,7 @@ struct Client {
                 if (bridge.enabled && !bridge.poll(mpv, hwnd)) break;
                 if (!test && mailbox.dispatch(mpv)) next=video::Clock::now();
                 if (!bridge.subtitleToken.empty()) {
-                    mailbox.attachArabic(mpv,bridge.subtitleToken);
+                    mailbox.attachArabic(mpv,bridge.subtitleToken,bridge.animeTosho);
                     bridge.subtitleToken.clear();
                 }
                 auto* event = mpv_wait_event(mpv, test ? .1 : .03);

@@ -11,6 +11,7 @@ const text='1\n00:00:01,000 --> 00:00:04,000\n<b>\u0645\u0631\u062d\u0628\u0627 
 function fixture(rows,{movie=false,imdb='tt1234567',conflict=false}={}){
  const calls=[]
  const find=createArabicDiscovery({sleep:async()=>{},request:async(path,options)=>{
+  if(path.startsWith('https://feed.animetosho.net/json?eid='))return Response.json([])
   calls.push(path)
   assert.equal(options.redirect,'error')
   if(path.startsWith('https://api.ani.zip/'))return Response.json({

@@ -381,12 +381,22 @@ async function arabicPlayback(){
   })
   execFileSync(ffmpeg,[...args,'-t','15',path.join(folder,episode+'.'+ext)],{windowsHide:true})
  }
- const online=process.argv.includes('--external')
+ const tosho=process.argv.includes('--animetosho-subtitles')
+ const online=tosho||process.argv.includes('--external')
  if(online){
   const target=path.join(library,'154587')
   fs.mkdirSync(target,{recursive:true})
+  // Live Arabic cues against a synthetic English reference shifted by 1.2 s.
+  const ref=path.join(profile,'reference.srt')
+  if(tosho){
+   const times=[[128560,130580],[130580,135240],[137840,140890],[140890,143000],
+    [143510,145120],[145120,148710],[148710,151180],[152000,153830],[153830,155930]]
+   const stamp=t=>new Date(t+1200).toISOString().slice(11,23).replace('.',',')
+   fs.writeFileSync(ref,times.map(([a,b],i)=>[i+1,stamp(a)+' --> '+stamp(b),'Test '+i].join('\n')).join('\n\n'))
+  }
   execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24',
-   '-t','80','-c:v','libx264','-preset','ultrafast',path.join(target,'1.mp4')],{windowsHide:true})
+   ...(tosho?['-i',ref,'-c:s','mov_text','-metadata:s:s:0','language=eng']:[]),
+   '-t',tosho?'170':'80','-c:v','libx264','-preset','ultrafast',path.join(target,'1.mp4')],{windowsHide:true})
  }
  if(online){
   for(const id of ['145064','21519']){
@@ -425,7 +435,7 @@ async function arabicPlayback(){
  }
  async function waitFor(predicate){
   let state
-  for(let i=0;i<(driftTest?500:audioSyncTest?340:syncTest?250:online?200:100);i++){
+  for(let i=0;i<(driftTest?500:audioSyncTest?340:syncTest?250:tosho?350:online?200:100);i++){
    state=await command('state')
    if(predicate(state,i))return state
    if(state.state==='error')break
@@ -665,7 +675,25 @@ async function arabicPlayback(){
   const value={aniId:154587,episode:1}
   const {sources}=await command('sources',value)
   await command('play',{...value,source:sources[0].id})
-  const loaded=await waitFor(s=>s.externalArabic&&s.subtitleId===1)
+  const loaded=await waitFor(s=>s.externalArabic&&s.subtitleId===(tosho?2:1))
+  if(tosho){
+   assert(loaded.animeToshoSubtitle,'Expected AnimeTosho, not fallback')
+   console.log('AnimeTosho Arabic track attached',loaded.position,loaded.autoSync)
+   for(const time of [129,21,138]){
+    await command('seek',time)
+    const cue=await waitFor(s=>s.position>=time&&s.position<time+2&&s.arabicCue)
+    assert(cue.externalArabic&&cue.animeToshoSubtitle)
+    console.log('Arabic cue verified in MPV',cue.position)
+   }
+   await command('seek',127)
+   const synced=await waitFor(s=>s.position>=154||s.autoSyncSeconds===1.2)
+   assert.equal(synced.autoSync.source,'Reference track')
+   assert.equal(synced.autoSyncSeconds,1.2)
+   console.log('AnimeTosho AutoSync',synced.autoSyncSeconds,synced.autoSync)
+   await command('stop')
+   await waitFor(s=>s.state==='stopped')
+   return
+  }
   console.log('Arabic SRT attached at',loaded.position)
   await command('seek',21)
   assert((await waitFor(s=>s.position>=21&&s.arabicCue)).externalArabic)
@@ -717,7 +745,7 @@ async function arabicPlayback(){
 }
 
 async function test(){
- if(monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--external'))return arabicPlayback()
+ if(monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -891,6 +919,6 @@ async function test(){
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||monoTest||process.argv.includes('--sync')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||monoTest||process.argv.includes('--sync')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

@@ -16,7 +16,8 @@ function validateRow(row){
 
 // Server-side metadata only. Never request URLs supplied by feed entries.
 function createClient(options){
- const {get}=createJsonClient({
+ const json=options?.client?config=>options.client({...config,accept:'application/json',format:'JSON',parse:JSON.parse}):createJsonClient
+ const {get}=json({
   base:'https://feed.animetosho.net/json',name:'AnimeTosho',
   spacing:1000,timeoutMs:12000,attempts:3,backoff:1000
  },options)

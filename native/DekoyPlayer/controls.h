@@ -264,14 +264,14 @@ public:
         auto text=wide(property(mpv,"sub-text"));
         return std::any_of(text.begin(),text.end(),[](wchar_t c){ return c>=0x621 && c<=0x64a; });
     }
-    void attachArabic(mpv_handle* mpv,const std::string& token) {
+    void attachArabic(mpv_handle* mpv,const std::string& token,bool tosho=false) {
         if (tracksDirty) tracks(mpv);
         if (!needsArabic()) return;
         std::error_code error;
         auto dir=std::filesystem::temp_directory_path(error);
         if (error) return;
         auto file=(dir/("dekoy-"+token+".ar.srt")).u8string();
-        const char* cmd[]={"sub-add",reinterpret_cast<const char*>(file.c_str()),"select","Arabic - OpenSubtitles","ara",nullptr};
+        const char* cmd[]={"sub-add",reinterpret_cast<const char*>(file.c_str()),"select",tosho?"Arabic - AnimeTosho":"Arabic - OpenSubtitles","ara",nullptr};
         if (mpv_command(mpv,cmd)>=0) {
             attached=true;
             tracksDirty=true;

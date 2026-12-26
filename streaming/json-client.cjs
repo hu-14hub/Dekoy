@@ -14,7 +14,7 @@ function cooldown(header,now){
 }
 
 // One queue per provider, including retries, across all episodes and callers.
-function createProviderClient({base,name,accept,parse,format,spacing=450,timeoutMs=8000,attempts=2,backoff=750,
+function createProviderClient({base,name,accept,parse,decode,format,spacing=450,timeoutMs=8000,attempts=2,backoff=750,
  queue={next:0,until:0,tail:Promise.resolve()}},
  {request=fetch,now=Date.now,sleep=delay}={}){
  const cache=new Map(),pending=new Map()
@@ -45,7 +45,11 @@ function createProviderClient({base,name,accept,parse,format,spacing=450,timeout
       chunks.push(chunk)
      }
      let data
-     try{data=parse(Buffer.concat(chunks).toString())}
+     try{
+      const bytes=Buffer.concat(chunks)
+      data=decode?await decode(bytes,signal):parse(bytes.toString())
+      size=Math.max(size,typeof data==='string'?Buffer.byteLength(data):0)
+     }
      catch{throw new ProviderError('Invalid '+name+' '+format+'.')}
      return {data,headers:response.headers,size}
     }

@@ -256,9 +256,17 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### AnimeTosho Arabic subtitles (Phase 21.2)
+
+When MPV requests Arabic dialogue, DEKOY tries AnimeTosho first for identified episodes. AniZip supplies AniDB anime and episode IDs. The player uses the selected release ID, filename, checksum tags, group, source, codec and resolution locally to prioritize up to three releases. An ambiguous file selection is skipped. Only individual subtitle attachments from AnimeTosho storage are downloaded. No torrent or video download is needed for subtitle lookup.
+
+The service checks the Arabic track metadata, decompresses XZ in memory and converts standard ASS, SSA, WebVTT and SRT to plain UTF-8 SRT for MPV and Multi-Segment AutoSync. Styling and positioning are discarded. Unavailable, unsupported or invalid tracks fall back to OpenSubtitles. The AnimeTosho lookup has up to nine seconds within the overall 16-second deadline. Providers can see your IP and the identifiers requested. API keys are unnecessary for this path.
+
+Install streaming dependencies with `npm ci --prefix streaming`. Run `node --test tests/animetosho-subtitles.cjs` for offline checks. After building Desktop, `node tests/desktop.cjs --animetosho-subtitles` uses a live Frieren Arabic attachment, generated video and a shifted reference track in a temporary profile.
+
 ### Unified subtitle provider engine (Phase 21.1)
 
-OpenSubtitles remains the only active external provider. It uses the existing Stremio endpoint without an API key. During playback DEKOY requests Arabic subtitles for a mapped title when no full Arabic track is available. A successful lookup uses the same temporary SRT and MPV AutoSync path as before.
+OpenSubtitles serves as the external fallback. It uses the existing Stremio endpoint without an API key. During playback DEKOY requests Arabic subtitles for a mapped title when no full Arabic track is available. A successful lookup uses the same temporary SRT and MPV AutoSync path as before.
 
 The Node service registers adapters with `createSubtitleEngine` in `streaming/subtitle-engine.cjs`. An adapter supplies an ID and a factory receiving a scoped HTTP client builder and an asynchronous key reader. Its `search(query, signal)` returns ordered candidates with an opaque ID, language and format. Its `download(candidate, signal)` must validate the destination and return sanitized Arabic SRT. Use release metadata for local matching only. Pass cancellation signals through every request. The engine tries at most three distinct candidates per lookup.
 

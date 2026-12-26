@@ -15,6 +15,7 @@ struct Bridge {
         std::string group;
     } transfer;
     std::string subtitleToken;
+    bool animeTosho=false;
     EpisodeCues cues;
     bool enabled = false;
     std::atomic<int> navigation{0};
@@ -110,10 +111,11 @@ struct Bridge {
         if (split == line.npos) throw std::runtime_error("Invalid control");
         auto key = line.substr(0, split);
         auto arg = line.substr(split + 1);
-        if (key=="arabic") {
+        if (key=="arabic" || key=="arabic-tosho") {
             if (arg.size()!=32 || arg.find_first_not_of("0123456789abcdef")!=arg.npos)
                 throw std::runtime_error("Invalid subtitle token");
             subtitleToken=arg;
+            animeTosho=key=="arabic-tosho";
             return;
         }
         if (key=="transfer" || key=="transfer2") {
@@ -207,13 +209,13 @@ struct Bridge {
         muted = mute;
         emit("{\"v\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
-                    "\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,"
+                    "\"subtitleProviders\":true,\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,\"animeToshoSubtitle\":%s,"
                     "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"
                     "\"vad\":{\"ready\":%s,\"windows\":%u,\"speaking\":%s,\"onset\":%.3f,\"segments\":%u,\"start\":%.3f,\"end\":%.3f,\"peak\":%.3f},"
                     "\"autoSync\":{\"mode\":%d,\"status\":\"%s\",\"source\":\"%s\",\"confidence\":\"%s\",\"matches\":%d},"
                     "\"syncCues\":[%zu,%zu],\"audioMatched\":%s,\"speechCues\":%zu,\"driftRate\":%.6f,\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,
-                    needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",
+                    needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",animeTosho?"true":"false",
                     mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),
                     vad.ready?"true":"false",vad.windows,vad.speaking?"true":"false",vad.onset,vad.segments,vad.start,vad.end,vad.peak,
                     timing.mode,timing.state,timing.source,timing.confidence,sync.matched,
