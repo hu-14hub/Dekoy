@@ -235,6 +235,90 @@ const LocalPlayer=(()=>{
   })
   return queue
  }
+ function mountSubtitleSettings(profile){
+  const box=document.createElement('details')
+  box.className='subtitle-providers'
+  box.innerHTML=`<summary>Subtitle providers</summary>
+   <p>Choose where to find Arabic subtitles for the next episode. Press C during playback to switch tracks.</p>
+   <div role="status"></div><fieldset aria-label="Arabic subtitle providers"></fieldset>`
+  profile.append(box)
+  const rows=box.querySelector('fieldset'),status=box.querySelector('[role=status]')
+  const clear=()=>rows.querySelectorAll('input[type=password]').forEach(input=>input.value='')
+  profile.closest('dialog')?.addEventListener('close',clear,{once:true})
+  box.ontoggle=()=>{
+   if(!box.open)clear()
+   else if(!rows.disabled)update()
+  }
+  async function update(action='subtitle-settings',value){
+   rows.disabled=true
+   status.textContent=value?'Saving…':'Loading…'
+   clear()
+   try{
+    const response=await request(action,value,crypto.randomUUID())
+    if(!response.ok)throw Error()
+    const {providers}=await response.json()
+    rows.replaceChildren(...providers.map(row))
+    status.textContent=providers.some(p=>p.enabled&&(!p.requiresKey||p.saved))?
+     (value?'Settings saved.':''):'No providers ready. Embedded tracks and local files still work.'
+    if(value)rows.querySelector('[data-provider="'+value.id+'"] input').focus({preventScroll:true})
+   }catch{
+    rows.replaceChildren()
+    status.textContent='Could not load or save settings. Reopen this section to retry.'
+   }finally{rows.disabled=false}
+  }
+  function row({id,name,enabled,requiresKey,saved}){
+   const item=document.createElement('div')
+   item.dataset.provider=id
+   item.innerHTML=`<label><input type="checkbox"><span><strong></strong><small></small></span></label>`
+   item.querySelector('strong').textContent=name
+   item.querySelector('small').textContent=!requiresKey?'No key required':saved?'Key saved':'Key needed'
+   const toggle=item.querySelector('input')
+   toggle.checked=enabled
+   toggle.onchange=()=>update('subtitle-enabled',{id,enabled:toggle.checked})
+   if(!requiresKey)return item
+   const controls=document.createElement('div')
+   item.append(controls)
+   function button(text,fn){
+    const b=document.createElement('button')
+    b.type='button'
+    b.textContent=text
+    b.setAttribute('aria-label',text+' · '+name)
+    b.onclick=fn
+    controls.append(b)
+    return b
+   }
+   function reset(){
+    clear()
+    controls.replaceChildren()
+    button(saved?'Change key':'Add key',()=>edit(false))
+    if(saved)button('Remove',()=>edit(true))
+   }
+   function edit(remove){
+    clear()
+    controls.replaceChildren()
+    const input=document.createElement('input')
+    if(!remove){
+     input.type='password'
+     input.autocomplete='new-password'
+     input.placeholder=name+' API key'
+     input.setAttribute('aria-label',input.placeholder)
+     input.maxLength=2048
+     input.required=true
+     input.pattern='[!-~]+'
+     controls.append(input)
+    }
+    const save=button(remove?'Confirm removal':'Save',()=>{
+     if(remove)return update('subtitle-remove',{id})
+     if(input.reportValidity())update('subtitle-key',{id,key:input.value})
+    })
+    button('Cancel',()=>{reset();controls.firstChild.focus()})
+    input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save.click()}}
+    ;(remove?save:input).focus()
+   }
+   reset()
+   return item
+  }
+ }
  function mount(profile){
   if(!supported)return
   panel=document.createElement('section')
@@ -250,6 +334,7 @@ const LocalPlayer=(()=>{
      <button data-player="fullscreen"></button></div>
    </div>`
   profile.append(panel)
+  if(location.port==='4180')mountSubtitleSettings(profile)
   panel.onclick=e=>{
    const action=e.target.closest('button')?.dataset.player
    if(action==='stop')return stop()

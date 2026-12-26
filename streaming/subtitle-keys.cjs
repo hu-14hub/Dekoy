@@ -55,6 +55,9 @@ function createKeyStore(root=process.env.LOCALAPPDATA){
   const bytes=await transform('Unprotect',id,data)
   try{return bytes.toString()}finally{bytes.fill(0)}
  }
- return {get,set,remove:async id=>fs.rm(file(id),{force:true})}
+ async function has(id){
+  try{return (await fs.stat(file(id))).isFile()}catch(e){if(e.code==='ENOENT')return false;throw e}
+ }
+ return {get,set,has,remove:async id=>fs.rm(file(id),{force:true})}
 }
 module.exports={createKeyStore}

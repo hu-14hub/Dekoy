@@ -31,7 +31,7 @@ function createArabicSearch(options={}){
  const mapping=options.request?createEpisodeMapping(options):sharedMapping
  const sources=[subdl,subsource,wyzie,animeTosho,openSubtitles]
  const engine=createSubtitleEngine(sources,options)
- return async(value,release,cancel)=>{
+ return async(value,release,cancel,enabled)=>{
   cancel?.throwIfAborted()
   const stop=new AbortController()
   const deadline=AbortSignal.timeout(options.timeoutMs??16000)
@@ -40,6 +40,7 @@ function createArabicSearch(options={}){
   const resolveIdentity=()=>identity??=mapping.subtitleIdentity(value,signal)
   const results=[]
   const jobs=sources.map(async(provider,index)=>{
+   if(enabled&&!enabled.includes(provider.id))return
    let query
    if(provider===animeTosho){
     query={ids:await mapping.mapEpisode(value,{signal}),release}
@@ -78,27 +79,38 @@ function createArabicDiscovery(options={}){
   return options.includeProvider?selected:selected?.text
  }
 }
-const discover=createArabicDiscovery({includeProvider:true})
+const search=createArabicSearch()
+async function discover(value,release,signal){
+ const enabled=process.argv.includes('--desktop')?
+  await require('./subtitle-settings.cjs').createSubtitleSettings().enabled():undefined
+ return search(value,release,signal,enabled)
+}
 function subtitleSession(value,release,send,lookup=discover){
  const controller=new AbortController()
- let task,file
+ let task
+ const files=[]
  async function load(){
-  const result=await lookup(value,release,controller.signal)
+  const tracks=await lookup(value,release,controller.signal)
+  for(const result of Array.isArray(tracks)?tracks:[tracks]){
+   if(await attach(result)===false)break
+  }
+ }
+ async function attach(result){
   const text=typeof result==='string'?result:result?.text
   if(!text||controller.signal.aborted)return
   const token=randomBytes(16).toString('hex')
   const target=path.join(os.tmpdir(),'dekoy-'+token+'.ar.srt')
   const handle=await fs.open(target,'wx',0o600)
-  file=target
+  files.push(target)
   try{await handle.writeFile(text)}finally{await handle.close()}
-  if(!controller.signal.aborted)send('arabic '+token+'\n',result.provider)
+  if(!controller.signal.aborted)return send('arabic '+token+'\n',result.provider,files.length-1)
  }
  return {
-  request(){task??=load().catch(()=>{})}, // Subtitle outages must never interrupt playback.
+  request(){return task??=load().catch(()=>{})}, // Subtitle outages must never interrupt playback.
   async close(){
    controller.abort()
    await task
-   if(file)await fs.unlink(file).catch(()=>{})
+   await Promise.all(files.map(file=>fs.unlink(file).catch(()=>{})))
   }
  }
 }

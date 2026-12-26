@@ -125,6 +125,7 @@ private:
     }
     void updateCaptions() {
         captions=data.subs;
+        if (data.canSearch) captions.push_back({L"Find Arabic subtitles","find-arabic"});
         captions.push_back({L"Add subtitle file…","file"});
         captions.push_back({L"Subtitle settings","settings"});
     }
@@ -153,6 +154,10 @@ private:
             return;
         }
         if (menu==Captions) {
+            if (choices()[index].value=="find-arabic") {
+                menu=None;
+                return mailbox.enqueue("find-arabic","");
+            }
             if (choices()[index].value=="file") return picker();
             if (choices()[index].value=="settings") return open(SubSettings);
         }

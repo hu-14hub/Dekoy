@@ -15,6 +15,8 @@ struct Bridge {
         std::string group;
     } transfer;
     std::string subtitleToken;
+    std::vector<std::pair<std::string,std::string>> alternatives;
+    bool searchReady=false, searchDone=false;
     bool animeTosho=false,subdl=false,subsource=false,wyzie=false;
     EpisodeCues cues;
     bool enabled = false;
@@ -111,6 +113,18 @@ struct Bridge {
         if (split == line.npos) throw std::runtime_error("Invalid control");
         auto key = line.substr(0, split);
         auto arg = line.substr(split + 1);
+        if (key=="arabic-search" && (arg=="ready" || arg=="done")) {
+            searchReady=true;
+            searchDone=arg=="done";
+            return;
+        }
+        if (key=="alternate-subdl" || key=="alternate-subsource" || key=="alternate-wyzie" ||
+            key=="alternate-animetosho" || key=="alternate-opensubtitles") {
+            if (arg.size()!=32 || arg.find_first_not_of("0123456789abcdef")!=arg.npos || alternatives.size()>=4)
+                throw std::runtime_error("Invalid subtitle alternative");
+            alternatives.emplace_back(key.substr(10),arg);
+            return;
+        }
         if (key=="arabic" || key=="arabic-tosho" || key=="arabic-subdl" || key=="arabic-subsource" || key=="arabic-wyzie") {
             if (arg.size()!=32 || arg.find_first_not_of("0123456789abcdef")!=arg.npos)
                 throw std::runtime_error("Invalid subtitle token");
@@ -195,7 +209,7 @@ struct Bridge {
         return true;
     }
 
-    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible,const ui::SubtitleSync& sync,const ui::SyncStatus& timing,const audio::Mono& mono,const audio::Detection& vad) {
+    void publish(mpv_handle* mpv, double position,EpisodeCues::Prompt prompt,bool needsArabic,bool attached,bool visible,const std::string& provider,const ui::SubtitleSync& sync,const ui::SyncStatus& timing,const audio::Mono& mono,const audio::Detection& vad) {
         double duration{};
         int pause{}, mute{};
         if (!std::isfinite(position)) return;
@@ -212,13 +226,13 @@ struct Bridge {
         muted = mute;
         emit("{\"v\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
-                    "\"subtitleProviders\":true,\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,\"animeToshoSubtitle\":%s,\"subdlSupported\":true,\"subdlSubtitle\":%s,\"subsourceSupported\":true,\"subsourceSubtitle\":%s,\"wyzieSupported\":true,\"wyzieSubtitle\":%s,"
+                    "\"subtitleAlternates\":true,\"subtitleSearchDone\":%s,\"subtitleProviders\":true,\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,\"animeToshoSubtitle\":%s,\"subdlSupported\":true,\"subdlSubtitle\":%s,\"subsourceSupported\":true,\"subsourceSubtitle\":%s,\"wyzieSupported\":true,\"wyzieSubtitle\":%s,"
                     "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"
                     "\"vad\":{\"ready\":%s,\"windows\":%u,\"speaking\":%s,\"onset\":%.3f,\"segments\":%u,\"start\":%.3f,\"end\":%.3f,\"peak\":%.3f},"
                     "\"autoSync\":{\"mode\":%d,\"status\":\"%s\",\"source\":\"%s\",\"confidence\":\"%s\",\"matches\":%d,\"indexedCues\":%zu,\"segments\":%zu},"
                     "\"syncCues\":[%zu,%zu],\"audioMatched\":%s,\"speechCues\":%zu,\"driftRate\":%.6f,\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     paused ? "paused" : "playing", position, duration, prompt.kind,prompt.target,prompt.countdown,
-                    needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",animeTosho?"true":"false",subdl?"true":"false",subsource?"true":"false",wyzie?"true":"false",
+                    searchDone?"true":"false",needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",provider=="animetosho"?"true":"false",provider=="subdl"?"true":"false",provider=="subsource"?"true":"false",provider=="wyzie"?"true":"false",
                     mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),
                     vad.ready?"true":"false",vad.windows,vad.speaking?"true":"false",vad.onset,vad.segments,vad.start,vad.end,vad.peak,
                     timing.mode,timing.state,timing.source,timing.confidence,sync.matched,sync.index.size(),sync.segments.size(),

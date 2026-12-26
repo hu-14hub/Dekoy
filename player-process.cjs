@@ -101,6 +101,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
  }
 }
 function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent){
+ const settings=process.argv.includes('--desktop')?require('./streaming/subtitle-settings.cjs').createSubtitleSettings():null
  const releaseLookup=discovery??createMultiProvider()
  let torrent=null
  async function releaseTorrent(job){
@@ -185,13 +186,15 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   let child
   try{child=launch(Boolean(source))}catch{return failure('Cannot launch Dekoy Player. Check the native build.')}
   const job=torrent
-  let providerAware=false,subdlSupported=false,subsourceSupported=false,wyzieSupported=false
-  const subtitles=episode&&require('./streaming/arabic-subtitles.cjs').subtitleSession(episode,job?.stream?.subtitleRelease??{name:source&&path.isAbsolute(source)?path.basename(source):''},(line,provider)=>{
+  let alternatives=false,searchStarted=false,providerAware=false,subdlSupported=false,subsourceSupported=false,wyzieSupported=false
+  const subtitles=episode&&require('./streaming/arabic-subtitles.cjs').subtitleSession(episode,job?.stream?.subtitleRelease??{name:source&&path.isAbsolute(source)?path.basename(source):''},(line,provider,index)=>{
+   if(index)line=line.replace(/^arabic /,'alternate-'+provider+' ')
    if(wyzieSupported&&provider==='wyzie')line=line.replace(/^arabic /,'arabic-wyzie ')
    if(subsourceSupported&&provider==='subsource')line=line.replace(/^arabic /,'arabic-subsource ')
    if(subdlSupported&&provider==='subdl')line=line.replace(/^arabic /,'arabic-subdl ')
    if(providerAware&&provider==='animetosho')line=line.replace(/^arabic /,'arabic-tosho ')
    if(child===processHandle&&child.stdin.writable&&!terminal&&!['stopping','error'].includes(state.state))child.stdin.write(line)
+   return alternatives
   })
   processHandle=child
   heartbeat()
@@ -244,7 +247,16 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    subdlSupported=update.subdlSupported===true
    subsourceSupported=update.subsourceSupported===true
    wyzieSupported=update.wyzieSupported===true
-   if(update.needsArabic===true)subtitles?.request()
+   if(subtitles&&update.subtitleAlternates&&!alternatives){
+    alternatives=true
+    if(child.stdin.writable)child.stdin.write('arabic-search ready\n')
+   }
+   if(subtitles&&update.needsArabic===true&&!searchStarted){
+    searchStarted=true
+    subtitles.request().then(()=>{
+     if(alternatives&&child===processHandle&&child.stdin.writable)child.stdin.write('arabic-search done\n')
+    })
+   }
    state=update
    clearTimeout(watchdog)
    watchdog=setTimeout(()=>failure('Player stopped responding.'),15000)
@@ -289,7 +301,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   let body='',request
   try{
    for await(const chunk of req){
-    if(body.length+chunk.length>512)return reply(413,{message:'Request too large.'})
+    if(body.length+chunk.length>(settings?4096:512))return reply(413,{message:'Request too large.'})
     body+=chunk
    }
    request=JSON.parse(body)
@@ -298,6 +310,11 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    return reply(400,{message:'Unsupported player request.'})
   const {action}=request
   let {value}=request
+  if(action!=='subtitle-key'&&body.length>512)return reply(413,{message:'Request too large.'})
+  if(settings&&['subtitle-settings','subtitle-enabled','subtitle-key','subtitle-remove'].includes(action)){
+   try{return reply(200,{providers:await settings.run(action,value)})}
+   catch{return reply(400,{message:'Could not update subtitle providers.'})}
+  }
   let enabled
   if(['releases','torrent','torrent-prepare'].includes(action)&&value&&Object.hasOwn(value,'providers')){
    enabled=value.providers

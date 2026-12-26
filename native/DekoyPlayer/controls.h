@@ -35,6 +35,7 @@ struct Snapshot {
     double delay = 0, autoDelay = 0;
     double time = 0, duration = 0, volume = 100, speed = 1;
     bool paused = false, muted = false, buffering = true;
+    bool canSearch=false;
     std::vector<Choice> audio, subs;
     std::wstring error;
 };
@@ -65,8 +66,9 @@ class Mailbox {
     std::map<std::wstring,std::string> external;
     std::set<std::string> arabicImports;
     // Bind the generated SRT to the actual MPV track, independent of its provider label.
-    std::wstring providerFile;
-    std::string providerTrack;
+    std::map<std::wstring,std::string> providerFiles;
+    std::string selectedProvider;
+    bool requested=false, finished=false;
     bool imported=false,selectedExternalArabic=false;
     SubtitleSync sync;
     std::string syncTarget, syncReference;
@@ -163,6 +165,7 @@ class Mailbox {
         if (mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count) < 0) return;
         const auto selectedId=property(mpv,"sid");
         imported=selectedExternalArabic=false;
+        selectedProvider.clear();
         std::string match;
         int best=0, referenceScore=0;
         std::string reference;
@@ -207,9 +210,11 @@ class Mailbox {
                 if (sidecar) {
                     auto file=wide(read("external-filename"));
                     std::replace(file.begin(),file.end(),L'/',L'\\');
-                    if (!providerFile.empty() && !_wcsicmp(file.c_str(),providerFile.c_str())) providerTrack=id;
-                    if (arabicImports.contains(id) || (!providerTrack.empty() && id==providerTrack)) {
-                        if (id==selectedId) imported=true;
+                    if (arabicImports.contains(id) || providerFiles.contains(file)) {
+                        if (id==selectedId) {
+                            imported=true;
+                            if (providerFiles.contains(file)) selectedProvider=providerFiles.at(file);
+                        }
                         if (language!=arabic) title=L"Arabic - "+title;
                         language=arabic;
                     }
@@ -241,8 +246,7 @@ class Mailbox {
             if (syncTarget!=match || syncReference!=reference) {
                 resetMonitor(mpv);
                 if (syncMode==0) {
-                    if (match==providerTrack && !providerFile.empty()) sync.loadTimings(providerFile);
-                    else for (const auto& [file,id]:external)
+                    for (const auto& [file,id]:external)
                         if (id==match) { sync.loadTimings(file); break; }
                 }
             }
@@ -261,26 +265,32 @@ class Mailbox {
 
 public:
     const SubtitleSync& syncState() const { return sync; }
-    bool needsArabic() const {
-        return known && !tracksDirty && !dialogue && !attached && (preferred==0 || preferred==languageIndex("ar"));
+    void searchStatus(bool ready,bool done) {
+        if (done && !finished && requested) notice(attached?L"Choose a track in Subtitles":L"No Arabic matches from enabled providers");
+        finished=done;
+        client.canSearch=ready && !done && !requested && !attached;
     }
+    bool needsArabic() const {
+        return known && !tracksDirty && !finished && !attached && (requested || (!dialogue && (preferred==0 || preferred==languageIndex("ar"))));
+    }
+    const std::string& provider() const { return selectedProvider; }
     bool externalArabic() const { return selectedExternalArabic; }
     bool arabicCue(mpv_handle* mpv) const {
         if (!externalArabic() && syncTarget.empty()) return false;
         auto text=wide(property(mpv,"sub-text"));
         return std::any_of(text.begin(),text.end(),[](wchar_t c){ return c>=0x621 && c<=0x64a; });
     }
-    void attachArabic(mpv_handle* mpv,const std::string& token,bool tosho=false,bool subdl=false,bool subsource=false,bool wyzie=false) {
+    void attachArabic(mpv_handle* mpv,const std::string& token,bool tosho=false,bool subdl=false,bool subsource=false,bool wyzie=false,bool alternate=false) {
         if (tracksDirty) tracks(mpv);
-        if (!needsArabic()) return;
+        if (alternate ? !attached : attached) return;
         std::error_code error;
         auto dir=std::filesystem::temp_directory_path(error);
         if (error) return;
         auto file=(dir/("dekoy-"+token+".ar.srt")).u8string();
-        const char* cmd[]={"sub-add",reinterpret_cast<const char*>(file.c_str()),"select",wyzie?"Arabic - Wyzie":subsource?"Arabic - SubSource":subdl?"Arabic - SubDL":tosho?"Arabic - AnimeTosho":"Arabic - OpenSubtitles","ara",nullptr};
+        const char* cmd[]={"sub-add",reinterpret_cast<const char*>(file.c_str()),(alternate || requested || !needsArabic())?"auto":"select",wyzie?"Arabic - Wyzie":subsource?"Arabic - SubSource":subdl?"Arabic - SubDL":tosho?"Arabic - AnimeTosho":"Arabic - OpenSubtitles","ara",nullptr};
         if (mpv_command(mpv,cmd)>=0) {
-            providerFile=std::filesystem::path(file).wstring();
-            providerTrack=property(mpv,"sid");
+            providerFiles[std::filesystem::path(file).wstring()]=wyzie?"wyzie":subsource?"subsource":
+                subdl?"subdl":tosho?"animetosho":"opensubtitles";
             attached=true;
             tracksDirty=true;
         }
@@ -322,6 +332,13 @@ public:
         }
         for (auto& a : work) {
             int result;
+            if (a.key=="find-arabic") {
+                if (client.canSearch) {
+                    requested=true;
+                    notice(L"Searching for Arabic subtitles...");
+                }
+                continue;
+            }
             if (a.key=="autosync") {
                 int mode=std::stoi(a.value);
                 if (mode<0 || mode>2) continue;

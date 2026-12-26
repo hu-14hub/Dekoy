@@ -256,6 +256,16 @@ Run `node --test tests/arabic-subtitles.cjs` for offline checks or `node tests/d
 
 Phase 19.4 checks subtitle filenames and release names against mapped anime aliases, season and episode, including unique absolute episode numbers. Conflicting episode labels and duplicate download URLs are excluded. Matching CRC tags, release group, video source, resolution and codec help rank the remaining results locally. CRC tags are filename hints, not computed checksums. A missing result does not trigger a guess at another season. Automatic timing correction is outside this phase.
 
+### Subtitle providers and manual selection (Phase 21.9)
+
+Open **Profile → Subtitle providers** in DEKOY Desktop. Enable any combination of providers. Disabling all five stops external searches and leaves embedded subtitles and local imports available. Changes apply to the next lookup. They do not unload tracks already playing.
+
+OpenSubtitles and AnimeTosho need no key. Use **Add key**, **Change key** or **Remove** for SubDL, SubSource and Wyzie. A saved key indicates encrypted storage, not a successful provider login. The Desktop service returns only key presence. Removing a key requires confirmation.
+
+During episode playback press **C** for Subtitles. With automatic or Arabic preference and no embedded Arabic dialogue, DEKOY selects the highest-ranked match. Switch to any other provider-labelled Arabic track from the same search. Identical versions are grouped under their highest-ranked provider. When another language or embedded dialogue is playing, choose **Find Arabic subtitles**, then reopen Subtitles to pick a match. Each episode session runs at most one search. Local files opened without an episode identity still support **Add subtitle file** via **L**.
+
+Run **node tests/desktop.cjs --subtitle-settings** for temporary-profile credential and preference checks. **node tests/desktop.cjs --multi-subtitles** also checks selection of a second distinct version, manual search with English active, and provider filtering.
+
 ### Provider Multi-Segment AutoSync (Phase 21.8)
 
 In **Automatic** mode, the player indexes the selected Arabic SRT from SubDL, SubSource, Wyzie, AnimeTosho or OpenSubtitles. It ignores duplicate timestamp pairs in the timing index while preserving displayed text. The player compares cues with an eligible reference subtitle or, when unavailable, detected speech. Confirmed scene offsets are restored on seeks. If the first correction was learned later in the episode, earlier scenes can still calibrate independently.
@@ -278,7 +288,7 @@ When the player requests external Arabic dialogue, DEKOY searches all eligible p
 
 Each provider tries up to three distinct candidates in its own release order and contributes its selected Arabic subtitle. The backend collects results for up to 3.5 seconds after the first success, finishing earlier when all providers settle. The overall deadline remains 16 seconds. Failed searches and rate limits are isolated. Closing playback cancels outstanding work.
 
-The backend groups identical timed subtitles across providers, ignoring cue numbering, whitespace, wrapping and Unicode composition. It retains the original text and contributing provider names. Different timings and translations stay separate. Playback attaches one ranked track and uses the existing AutoSync settings.
+The backend groups identical timed subtitles across providers, ignoring cue numbering, whitespace, wrapping and Unicode composition. It retains the original text and contributing provider names. Different timings and translations stay separate. Playback attaches distinct ranked tracks and applies AutoSync to the selected track.
 
 Run `node --test tests/multi-subtitles.cjs` for deterministic parallel search checks. With SubDL and SubSource keys configured, `node tests/desktop.cjs --multi-subtitles` tests live Frieren subtitles with a generated video and shifted reference in a temporary profile. The test copies only encrypted SubDL and SubSource keys and also queries the two keyless providers.
 
@@ -320,7 +330,7 @@ The Node service registers adapters with `createSubtitleEngine` in `streaming/su
 
 Search and downloads share one queue and cooldown per provider. OpenSubtitles spaces requests by 450 ms, retries transient failures once and respects Retry-After on 429 and 503 responses. The lookup budget including mapping is 16 seconds. Separate in-memory caches coalesce pending reads and respect no-store, no-cache, Age and max-age, with 60 seconds by default and a five-minute cap. Each cache holds at most 128 entries or 8 MiB by response size.
 
-The backend-only `createKeyStore()` in `streaming/subtitle-keys.cjs` supports `set(id, value)`, `get(id)` and `remove(id)`. Windows DPAPI protects each key for the current user with provider-specific entropy under `%LOCALAPPDATA%\Dekoy\SubtitleKeys`. Other processes running as the same Windows user may also decrypt these files. There is no plaintext fallback, browser endpoint or settings UI. Never place keys in browser URLs, command arguments, cache keys, logs or source files.
+The backend-only `createKeyStore()` in `streaming/subtitle-keys.cjs` supports `set(id, value)`, `get(id)` and `remove(id)`. Windows DPAPI protects each key for the current user with provider-specific entropy under `%LOCALAPPDATA%\Dekoy\SubtitleKeys`. Other processes running as the same Windows user may also decrypt these files. Desktop profile settings use the local player service. There is no plaintext fallback or key readback endpoint. Never place keys in browser URLs, command arguments, cache keys, logs or source files.
 
 Run `node --test tests/subtitle-engine.cjs tests/arabic-subtitles.cjs` for offline tests. On Windows, `node tests/desktop.cjs --external` exercises live subtitle lookup with temporary local media.
 

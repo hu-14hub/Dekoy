@@ -305,6 +305,10 @@ struct Client {
                     mailbox.attachArabic(mpv,bridge.subtitleToken,bridge.animeTosho,bridge.subdl,bridge.subsource,bridge.wyzie);
                     bridge.subtitleToken.clear();
                 }
+                for (const auto& [name,token]:bridge.alternatives)
+                    mailbox.attachArabic(mpv,token,name=="animetosho",name=="subdl",name=="subsource",name=="wyzie",true);
+                bridge.alternatives.clear();
+                mailbox.searchStatus(bridge.searchReady,bridge.searchDone);
                 auto* event = mpv_wait_event(mpv, test ? .1 : .03);
                 if (!test && event->event_id==MPV_EVENT_FILE_LOADED) bridge.cues.readChapters(mpv);
                 if (event->event_id==MPV_EVENT_PROPERTY_CHANGE || event->event_id==MPV_EVENT_FILE_LOADED)
@@ -328,7 +332,7 @@ struct Client {
                         if (!test) {
                             const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge.transfer,
                                 mono,speech,event->event_id==MPV_EVENT_SEEK);
-                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.syncState(),current.timing,mono,speech.snapshot(mono.epoch()));
+                            if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.provider(),mailbox.syncState(),current.timing,mono,speech.snapshot(mono.epoch()));
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
                     }

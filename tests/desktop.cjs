@@ -767,6 +767,10 @@ async function arabicPlayback(){
    if(multiSubs){
     await command('pause',true)
     await waitFor(s=>s.state==='paused')
+    keys(67,36,40,40,40,13)
+    const alternate=await waitFor(s=>s.externalArabic&&s.subtitleId===3&&s.autoSync.indexedCues>0)
+    assert.equal(alternate.state,'paused')
+    console.log('Alternate provider selected',alternate.subtitleId,alternate.autoSync.indexedCues)
     keys(67,36,13) // Captions > Off
     await waitFor(s=>!s.externalArabic&&s.autoSync.indexedCues===0)
     keys(67,36,40,40,13) // Explicitly reselect the downloaded Arabic track.
@@ -785,6 +789,26 @@ async function arabicPlayback(){
    }
    await command('stop')
    await waitFor(s=>s.state==='stopped')
+   if(multiSubs){
+    // Request a single provider explicitly while English is selected.
+    fs.writeFileSync(prefs,'[Subtitles]\r\nPreferred language=1\r\n')
+    for(const {id} of (await command('subtitle-settings')).providers){
+     await command('subtitle-enabled',{id,enabled:id==='subsource'})
+    }
+    await command('play',{...value,source:sources[0].id})
+    await waitFor(s=>s.state==='playing'&&s.position>1&&s.subtitleId===1)
+    keys(67,35,38,38,13)
+    const result=await waitFor(s=>s.subtitleSearchDone)
+    assert.equal(result.subtitleId,1)
+    await delay(400)
+    keys(67,36,40,40,13)
+    await waitFor(s=>s.subtitleId===2&&s.subsourceSubtitle&&s.autoSync.indexedCues>0)
+    await command('seek',21)
+    await waitFor(s=>s.position>=21&&s.arabicCue)
+    console.log('Manual search preserved English until SubSource was selected and displayed')
+    await command('stop')
+    await waitFor(s=>s.state==='stopped')
+   }
    return
   }
   console.log('Arabic SRT attached at',loaded.position)
@@ -837,7 +861,49 @@ async function arabicPlayback(){
  assert.deepEqual(errors,[])
 }
 
+async function providerSettings(){
+ environment.LOCALAPPDATA=profile
+ await start()
+ const open=async()=>{
+  await p.click('button[aria-label="Profile"]')
+  await p.click('.subtitle-providers summary')
+  await p.waitForSelector('[data-provider="wyzie"]')
+ }
+ await open()
+ const box=p.locator('.subtitle-providers')
+ assert.equal(await box.locator('input[type=checkbox]').count(),5)
+ const toggle=box.locator('[data-provider="animetosho"] input')
+ await toggle.uncheck()
+ await box.locator('text=Settings saved.').waitFor()
+ await p.reload()
+ await open()
+ assert(!await toggle.isChecked())
+ const row=box.locator('[data-provider="wyzie"]')
+ const key='temporary-test-value'
+ const file=path.join(profile,'Dekoy','SubtitleKeys','wyzie.dpapi')
+ for(const label of ['Add key','Change key']){
+  await row.getByText(label).click()
+  const input=row.locator('input[type=password]')
+  assert.equal(await input.inputValue(),'')
+  await input.fill(key+label.length)
+  await input.press('Enter')
+  await row.locator('input[type=password]').waitFor({state:'detached'})
+  await row.getByText('Key saved').waitFor()
+  assert(!fs.readFileSync(file).includes(key))
+  assert(!(await box.innerHTML()).includes(key))
+ }
+ await row.getByText('Remove').click()
+ await row.getByText('Cancel').click()
+ assert(fs.existsSync(file))
+ await row.getByText('Remove').click()
+ await row.getByText('Confirm removal').click()
+ await row.getByText('Key needed').waitFor()
+ assert(!fs.existsSync(file))
+ assert.deepEqual(errors,[])
+ console.log('Provider switches, reload, masked key creation, change, cancellation and removal passed')
+}
 async function test(){
+ if(process.argv.includes('--subtitle-settings'))return providerSettings()
  if(openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
@@ -1012,6 +1078,6 @@ async function test(){
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(process.argv.includes('--subtitle-settings')||publicTest||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })
