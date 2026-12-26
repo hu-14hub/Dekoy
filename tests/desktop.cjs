@@ -7,6 +7,7 @@ const {spawn,execFileSync}=require('node:child_process')
 const {setTimeout:delay}=require('node:timers/promises')
 const {once}=require('node:events')
 const root=path.resolve(__dirname,'..')
+const multiSubs=process.argv.includes('--multi-subtitles')
 const wyzieFixture=process.argv.includes('--wyzie-fixture')
 const wyzieLive=process.argv.includes('--wyzie-subtitles')
 const packaged=process.env.DEKOY_TEST_INSTALL
@@ -384,8 +385,8 @@ async function arabicPlayback(){
   execFileSync(ffmpeg,[...args,'-t','15',path.join(folder,episode+'.'+ext)],{windowsHide:true})
  }
  const tosho=process.argv.includes('--animetosho-subtitles')
- const subdl=process.argv.includes('--subdl-subtitles')
- const subsource=process.argv.includes('--subsource-subtitles')
+ const subdl=multiSubs||process.argv.includes('--subdl-subtitles')
+ const subsource=multiSubs||process.argv.includes('--subsource-subtitles')
  if(wyzieFixture){
   // Real dialogue from SubSource, simulated Wyzie HTTP only in this temporary profile.
   const {sharedMapping}=require('../streaming/episode-mapping.cjs')
@@ -397,8 +398,9 @@ async function arabicPlayback(){
   fs.writeFileSync(path.join(profile,'fixture.ar.srt'),result.text)
   environment.NODE_OPTIONS='--require='+JSON.stringify(path.join(__dirname,'wyzie-fixture.cjs'))
  }
- if(subdl||subsource||wyzieLive){
-  const key=path.join('Dekoy','SubtitleKeys',wyzieLive?'wyzie.dpapi':subsource?'subsource.dpapi':'subdl.dpapi')
+ for(const [id,enabled] of [['subdl',subdl],['subsource',subsource],['wyzie',wyzieLive]]){
+  if(!enabled)continue
+  const key=path.join('Dekoy','SubtitleKeys',id+'.dpapi')
   fs.mkdirSync(path.dirname(path.join(profile,key)),{recursive:true})
   fs.copyFileSync(path.join(process.env.LOCALAPPDATA,key),path.join(profile,key))
  }
@@ -698,7 +700,7 @@ async function arabicPlayback(){
   await command('play',{...value,source:sources[0].id})
   const loaded=await waitFor(s=>s.externalArabic&&s.subtitleId===(liveSync?2:1))
   if(liveSync){
-   const flag=wyzieFixture||wyzieLive?'wyzieSubtitle':subsource?'subsourceSubtitle':subdl?'subdlSubtitle':'animeToshoSubtitle'
+   const flag=multiSubs?'subdlSubtitle':wyzieFixture||wyzieLive?'wyzieSubtitle':subsource?'subsourceSubtitle':subdl?'subdlSubtitle':'animeToshoSubtitle'
    assert(loaded[flag],'Expected '+flag+', not fallback')
    console.log(flag,'Arabic track attached',loaded.position,loaded.autoSync)
    for(const time of [129,21,138]){
@@ -767,7 +769,7 @@ async function arabicPlayback(){
 }
 
 async function test(){
- if(wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
+ if(multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
   await start()
   const requested=process.argv.slice(3).map(Number)
@@ -941,6 +943,6 @@ async function test(){
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(publicTest||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(publicTest||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })

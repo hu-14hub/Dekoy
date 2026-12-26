@@ -54,16 +54,21 @@ test('rate limit cools down the entire provider',async()=>{
 })
 test('SubDL authentication failure falls through to SubSource without sharing credentials',async()=>{
  const calls=[]
- const lookup=createArabicDiscovery({includeProvider:true,keys:{get:async id=>id},sleep:async()=>{},request:async(url,opt)=>{
+ const lookup=createArabicDiscovery({includeProvider:true,keys:{get:async id=>['subdl','subsource'].includes(id)?id:undefined},sleep:async()=>{},request:async(url,opt)=>{
   calls.push([new URL(url).hostname,opt.headers.Authorization,opt.headers['X-API-Key']])
   if(url.startsWith('https://api.ani.zip/'))return Response.json({mappings:{anilist_id:42,anidb_id:2,imdb_id:identity.imdb,type:'TV'},
    episodes:{1:{episode:1,anidbEid:10,seasonNumber:2,episodeNumber:5}}})
   if(url.startsWith('https://api.subdl.com/'))return new Response(null,{status:401})
+  if(url.startsWith('https://feed.animetosho.net/'))return Response.json([])
+  if(url.startsWith('https://opensubtitles-v3.strem.io/'))return Response.json({subtitles:[]})
   if(url.includes('movies/search'))return response([title])
   if(url.includes('subtitles?'))return response([row])
   return new Response(zip(['S02E05.srt']))
  }})
  assert.equal((await lookup({aniId:42,episode:1},'Group')).provider,'subsource')
- assert.deepEqual(calls,[['api.ani.zip',undefined,undefined],['api.subdl.com','Bearer subdl',undefined],
-  ...Array(3).fill(['api.subsource.net',undefined,'subsource'])])
+ assert.equal(calls.length,7)
+ for(const [host,bearer,key] of calls){
+  assert.equal(bearer,host==='api.subdl.com'?'Bearer subdl':undefined)
+  assert.equal(key,host==='api.subsource.net'?'subsource':undefined)
+ }
 })
