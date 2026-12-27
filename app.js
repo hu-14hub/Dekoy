@@ -94,7 +94,7 @@ function actions(i,detail=false){
  const has=saved.includes(i)
  const resume=!detail&&recent.includes(i)&&catalog[i].url&&!WatchHistory.latest(i)
  const saveButton=round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)
- const playButton=`<button class="ts-button" onclick="${resume?'watch':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>`
+ const playButton=`<button class="ts-button" onclick="${resume?'continueTitle':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>`
  if(detail)return `<div class="actions">${playButton}
   <button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>
   ${saveButton}${externalAction(i)}</div>`
@@ -248,7 +248,7 @@ function nextArtwork(img){
 }
 function continueCard(i){
  const c=catalog[i],p=WatchHistory.latest(i),title=esc(c.name)
- const action=p?'showEpisodes('+i+','+p.arc+')':c.url?'watch('+i+')':'showEpisodes('+i+')'
+ const action=p?'showEpisodes('+i+','+p.arc+')':'continueTitle('+i+')'
  return `<div class="card continuing" data-id="${i}" data-episode="${p?.episode??''}">
   <button class="resume-art" data-continue="${i}" onclick="${action}">
    <span class="pic">${cardArt(i,true)}
@@ -498,6 +498,10 @@ function refreshPersonal(i){
   collections()
   if(features[slide]===i)$('#feature .actions').outerHTML=actions(i)
  }
+}
+function continueTitle(i,arc=false){
+ if(catalog[i].url&&!LocalPlayer.hasDefault())return watch(i)
+ return showEpisodes(i,arc)
 }
 function watch(i){
  const {url,provider}=catalog[i]

@@ -134,7 +134,7 @@ const Dashboard=(()=>{
  function feature(i){
   if(i==null)return '<h2>Continue watching</h2><p>Start an episode to see your progress here.</p><button class="db-play" onclick="go(4)">Browse anime</button>'
   const c=catalog[i],p=WatchHistory.latest(i),remaining=p?.position&&p.duration?Math.ceil((p.duration-p.position)/60):0
-  const action=p?`showEpisodes(${i},${p.arc})`:c.url?`watch(${i})`:`showEpisodes(${i})`
+  const action=p?`showEpisodes(${i},${p.arc})`:`continueTitle(${i})`
   return `<img alt="" src="${esc(c.banner||c.image||c.poster||c.cover||'')}"><b>◷　Continue watching</b>
    <strong>${esc(c.name)}</strong><span>${c.type==='Movie'?'Movie':p?'Episode '+p.episode:'Series'}${remaining?'　·　'+remaining+' min left':''}</span>
    ${remaining?`<progress value="${WatchHistory.bar(p)}" max="100"></progress>`:''}

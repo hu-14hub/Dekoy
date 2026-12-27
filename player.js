@@ -9,6 +9,51 @@ const LocalPlayer=(()=>{
  let autoplay=true,follow,transition,lastSettings,selectPlaying
  try{autoplay=localStorage.getItem('dekoy:autoplay')!=='false'}catch{}
  const providers={tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT'}
+ const playbackKey='dekoy:playback-source'
+ let allowBrowser=true,preferred='auto'
+ try{
+  const saved=JSON.parse(localStorage.getItem(playbackKey))
+  allowBrowser=saved?.reanime!==false
+  if(saved?.source==='torrent'||(allowBrowser&&saved?.source==='reanime'))preferred=saved.source
+ }catch{}
+ function mountPlaybackSettings(profile){
+  const box=document.createElement('section')
+  box.className='playback-settings'
+  box.setAttribute('aria-label','Playback sources')
+  box.innerHTML=`<strong>Playback sources</strong>
+   <label><span>Enable Re:ANIME</span><input type="checkbox" role="switch"></label>
+   <label><span>Default playback source</span>
+    <select>
+     <option value="auto">Automatic</option>
+     <option value="torrent">Smart stream (P2P)</option>
+     <option value="reanime">Re:ANIME (browser)</option>
+    </select>
+   </label>
+   <p></p><div role="status"></div>`
+  const toggle=box.querySelector('input'),source=box.querySelector('select')
+  const status=box.querySelector('[role=status]')
+  function sync(){
+   toggle.checked=allowBrowser
+   source.querySelector('[value=reanime]').disabled=!allowBrowser
+   source.value=preferred
+   box.querySelector('p').textContent=preferred==='reanime'?
+    'DEKOY checks the title and episode with Re:ANIME when you open an episode. Playback opens in your browser. Progress won’t sync back.':
+    preferred==='torrent'?'Smart stream uses P2P. Peers can see your IP and receive pieces.':
+    'Automatic uses the first configured source, then Smart stream (P2P).'
+  }
+  box.onchange=()=>{
+   allowBrowser=toggle.checked
+   const reset=!allowBrowser&&source.value==='reanime'
+   preferred=reset?'auto':source.value
+   sync()
+   try{
+    localStorage.setItem(playbackKey,JSON.stringify({reanime:allowBrowser,source:preferred}))
+    status.textContent=reset?'Re:ANIME disabled. Default restored to Automatic.':'Playback settings saved.'
+   }catch{status.textContent='Saved for this session only.'}
+  }
+  sync()
+  profile.append(box)
+ }
  const providerKey='dekoy:smart-providers'
  const all=Object.keys(providers)
  let enabled=all
@@ -341,6 +386,7 @@ const LocalPlayer=(()=>{
      <button data-player="fullscreen"></button></div>
    </div>`
   profile.append(panel)
+  mountPlaybackSettings(profile)
   if(location.port==='4180')mountSubtitleSettings(profile)
   panel.onclick=e=>{
    const action=e.target.closest('button')?.dataset.player
@@ -416,7 +462,7 @@ const LocalPlayer=(()=>{
    if(n>=0)context.choose(n)
   }
   let target,displayNumber,delay,loading,warning,lookup
-  let external=false,checking,link,notice
+  let external=preferred==='reanime',checking,link,notice
   function clearLink(){
    checking?.abort()
    checking=null
@@ -585,15 +631,18 @@ const LocalPlayer=(()=>{
      warning='Source lookup unavailable. Check the Dekoy server.'
     }
     select.add(new Option('Smart stream (P2P)','torrent'))
-    select.add(new Option('Re:ANIME (browser)','reanime'))
+    if(allowBrowser)select.add(new Option('Re:ANIME (browser)','reanime'))
     select.add(new Option('Choose local file','picker'))
     loading=false
     if(external){
      select.value='reanime'
      verify()
-    }else draw()
+    }else{
+     if(preferred==='torrent')select.value='torrent'
+     draw()
+    }
    },120)
   }
  }
- return {mount,episodes,playing,busy:()=>running(current.state)||Boolean(transition)}
+ return {mount,episodes,playing,hasDefault:()=>supported&&preferred!=='auto',busy:()=>running(current.state)||Boolean(transition)}
 })()

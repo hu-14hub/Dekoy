@@ -943,24 +943,72 @@ async function providerSettings(){
 async function reanimePlayback(){
  await start()
  await p.waitForFunction(()=>typeof showEpisodes==='function')
- const source=p.locator('.episode-playback select')
- const play=p.locator('.episode-playback [data-play]')
  const actions=[]
- p.on('request',req=>{
+ const trackActions=()=>p.on('request',req=>{
   if(req.url()===origin+'player')actions.push(req.postDataJSON().action)
  })
+ trackActions()
+ let toggle,preferred
+ const openSettings=async()=>{
+  const settings=p.locator('.playback-settings')
+  toggle=settings.getByRole('switch',{name:'Enable Re:ANIME'})
+  preferred=settings.getByLabel('Default playback source')
+  await p.click('button[aria-label="Profile"]')
+  await p.click('#db-settings')
+  await settings.waitFor()
+  assert(await settings.evaluate(el=>el.scrollWidth<=el.clientWidth))
+ }
+ await openSettings()
+ assert(await toggle.isChecked())
+ assert.equal(await preferred.inputValue(),'auto')
+ await preferred.selectOption('reanime')
+ await toggle.uncheck()
+ assert.equal(await preferred.inputValue(),'auto')
+ assert(await preferred.locator('[value=reanime]').isDisabled())
+ await p.reload()
+ await openSettings()
+ assert(!await toggle.isChecked())
+ await p.evaluate(()=>modal.close())
+ await p.evaluate(()=>showEpisodes(5))
+ const initialSource=p.locator('.episode-playback select')
+ await initialSource.waitFor()
+ assert.equal(await initialSource.inputValue(),'torrent')
+ assert.equal(await initialSource.locator('[value=reanime]').count(),0)
+ assert(!actions.includes('reanime'))
+ await p.evaluate(()=>modal.close())
+ await openSettings()
+ await toggle.check()
+ assert.equal(await preferred.inputValue(),'auto')
+ await preferred.selectOption('torrent')
+ await toggle.uncheck()
+ assert.equal(await preferred.inputValue(),'torrent')
+ await toggle.check()
+ await preferred.selectOption('reanime')
+ await close()
+ await start()
+ trackActions()
+ await openSettings()
+ assert(await toggle.isChecked())
+ assert.equal(await preferred.inputValue(),'reanime')
+ await p.evaluate(()=>modal.close())
+ const source=p.locator('.episode-playback select')
+ const play=p.locator('.episode-playback [data-play]')
+ console.log('Playback settings, disabled provider, fallback, reload and restart passed')
  await p.evaluate(()=>{
   window.opened=[]
   window.nativeOpen=window.open
   window.open=(...args)=>window.opened.push(args)
  })
- const season=await p.evaluate(async()=>{
-  const {data}=await new AniClient().request('detail',{id:195604})
-  return registerAnime(data.Media)
+ // Keep the live Re:ANIME test independent of AniList's separate API quota.
+ const season=await p.evaluate(()=>{
+  const i=registerAnime({id:195604,type:'ANIME',format:'TV',title:{english:'Black Clover Season 2'},episodes:13})
+  catalog[i].streams=[]
+  return i
  })
  for(const [i,slug] of [[season,'black-clover-season-2-pj578y'],[5,'frieren-beyond-journey-s-end-yw2a3j'],[7,'your-name-jzs7uw']]){
   await p.evaluate(i=>showEpisodes(i),i)
-  await source.selectOption('reanime')
+  await source.waitFor()
+  assert.equal(await source.inputValue(),'reanime')
   if(i===5){
    // Move before the first lookup completes to test stale link cancellation.
    await p.locator('.ep-current button').press('ArrowRight')
@@ -970,6 +1018,7 @@ async function reanimePlayback(){
   await p.waitForFunction(()=>document.querySelector('.episode-playback [data-play]')?.textContent.includes('Open ')||document.querySelector('.episode-playback [data-play]')?.textContent.includes('Retry'))
   assert.equal(await source.inputValue(),'reanime')
   assert.match(await play.innerText(),/^Open /,await p.locator('.episode-playback [role=status]').innerText())
+  assert.equal(await p.evaluate(()=>window.opened.length),0)
   await play.click()
   assert.deepEqual(await p.evaluate(()=>window.opened.pop()),[expected,'_blank','noopener,noreferrer'])
   console.log('Verified Desktop browser handoff',expected)
@@ -983,7 +1032,20 @@ async function reanimePlayback(){
   assert.match(await play.innerText(),/Play/)
   await p.evaluate(()=>modal.close())
  }
+ // Simulate an unavailable episode and ensure retry stays in browser mode.
+ await p.route(origin+'player',route=>route.request().postDataJSON().action==='reanime'?
+  route.fulfill({json:{url:null}}):route.continue())
+ await p.evaluate(()=>showEpisodes(5))
+ await play.filter({hasText:'Retry Re:ANIME'}).waitFor()
+ await play.click()
+ await play.filter({hasText:'Retry Re:ANIME'}).waitFor()
+ assert.equal(await source.inputValue(),'reanime')
+ assert.equal(await p.evaluate(()=>window.opened.length),0)
+ await source.selectOption('torrent')
+ await source.selectOption('reanime')
+ await play.filter({hasText:'Retry Re:ANIME'}).waitFor()
  assert(!actions.some(a=>['torrent','play','open','torrent-prepare'].includes(a)))
+ console.log('No match, retry and manual source switching passed without P2P')
  assert.deepEqual(errors,[])
 }
 async function test(){
