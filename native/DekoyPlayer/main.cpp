@@ -287,7 +287,7 @@ struct Client {
     bool eof = false;
     std::exception_ptr failure;
 
-    void run(std::stop_token stop, anime4k::Controller& enhancement, Bridge& bridge, ui::Mailbox& mailbox, HWND hwnd, mpv_handle* mpv,
+    void run(std::stop_token stop, hdr::State& color, anime4k::Controller& enhancement, Bridge& bridge, ui::Mailbox& mailbox, HWND hwnd, mpv_handle* mpv,
              const std::filesystem::path& path, bool test) {
         try {
             const auto file = path.u8string();
@@ -296,6 +296,7 @@ struct Client {
             if (!test) { mailbox.watch(mpv); mono.start(); speech.start(mono); }
             const char* args[] = {"loadfile", input, "replace", nullptr};
             check(mpv_command_async(mpv, 1, args), "loadfile");
+            hdr::Client hdrClient;
             auto next = video::Clock::now();
             while (!stop.stop_requested()) {
                 enhancement.update(mpv, hwnd);
@@ -313,6 +314,8 @@ struct Client {
                 if (!test && event->event_id==MPV_EVENT_FILE_LOADED) bridge.cues.readChapters(mpv);
                 if (event->event_id==MPV_EVENT_PROPERTY_CHANGE || event->event_id==MPV_EVENT_FILE_LOADED)
                     mailbox.changed();
+                if (event->event_id==MPV_EVENT_VIDEO_RECONFIG || event->event_id==MPV_EVENT_FILE_LOADED)
+                    hdrClient.update(mpv,hwnd,color);
                 if (event->event_id==MPV_EVENT_SEEK) next=video::Clock::now();
                 if (event->event_id == MPV_EVENT_COMMAND_REPLY) check(event->error, "loadfile");
                 if (event->event_id == MPV_EVENT_SHUTDOWN) break;
@@ -328,6 +331,7 @@ struct Client {
                     double t = 0;
                     if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) >= 0) {
                         position = t;
+                        hdrClient.update(mpv,hwnd,color);
                         enhancement.adapt(mpv,t);
                         if (!test) {
                             const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge,
@@ -387,12 +391,25 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     Client client;
     video::Renderer renderer(hwnd, mpv, test ? &metrics : nullptr);
     renderer.enhancement=&enhancement;
+    auto& color=window.overlay.color;
+    color.target=hdr::Standard;
+    color.failed=false;
+    color.peak=0;
+    renderer.color=&color;
+    if (test && !window.exercise && !window.testPresets) {
+        wchar_t mode[16]{};
+        GetEnvironmentVariableW(L"DEKOY_TEST_HDR",mode,16);
+        renderer.testSDR=!wcscmp(mode,L"fallback");
+        renderer.testFloat=!wcscmp(mode,L"original") || !wcscmp(mode,L"native") || !wcscmp(mode,L"expand");
+        if (!wcscmp(mode,L"expand")) color.mode=hdr::Expand;
+        if (!wcscmp(mode,L"original")) color.mode=hdr::Original;
+    }
     if (!test) {
         renderer.overlay=&window.overlay;
         window.overlay.canceled=&window.bridge.cues.canceled;
         window.overlay.navigation=&window.bridge.navigation;
     }
-    std::jthread events([&](std::stop_token stop) { client.run(stop, window.overlay.enhancement, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
+    std::jthread events([&](std::stop_token stop) { client.run(stop, color, window.overlay.enhancement, window.bridge, window.overlay.mailbox, hwnd, mpv, path, test); });
     window.renderer = &renderer;
     renderer.checkPixels = test;
     renderer.testPresets = window.testPresets;
@@ -425,7 +442,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
         else window.bridge.emit("{\"v\":1,\"state\":\"%s\"}\n",client.eof ? "ended" : "stopped");
     }
     if (!test) return 0;
-    std::printf("frame_hash=%llu\n", metrics.firstHash);
+    std::printf("source_trc=%d output_mode=%d display_peak=%d hdr_failed=%d\n",int(color.source.load()),int(color.presented),color.display,int(color.failed.load()));
+    std::printf("frame_hash=%llu changing_pixels=%d\n", metrics.firstHash,int(metrics.changingPixels));
     if (window.testPresets && (window.switches != anime4k::Count || metrics.presents < 24*(anime4k::Count+1)+1)) return 1;
     if (enhancement.active==anime4k::Automatic)
         std::printf("auto_samples=%u switches=%u effective=%d peak_gpu_ms=%.3f\n",
@@ -537,6 +555,10 @@ int playEmbedded(HWND host,HANDLE input,HANDLE output,bool source,bool fullscree
         if (!hwnd) throw std::runtime_error("Window creation failed");
         if (!test && !unattended) {
             window.overlay.prefs.load(ui::SubtitlePrefs::location());
+            if (!window.overlay.prefs.ini.empty()) {
+                auto file=window.overlay.prefs.ini.parent_path()/L"video.ini";
+                window.overlay.setMode(GetPrivateProfileIntW(L"Video",L"HDR",0,file.c_str()));
+            }
             DragAcceptFiles(hwnd,TRUE);
         }
         window.overlay.window=hwnd;

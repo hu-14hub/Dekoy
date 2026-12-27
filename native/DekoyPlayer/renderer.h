@@ -58,6 +58,7 @@ struct Metrics {
 };
 
 } // namespace video
+#include "hdr.h"
 #include "overlay.h"
 #include "gpu-timer.h"
 namespace video {
@@ -77,21 +78,73 @@ class Renderer {
     Clock::time_point nextQuery{};
     bool pendingAuto=false;
 
-    void resize(UINT w, UINT h) {
-        if (backBuffer && width == w && height == h) return;
-        if (backBuffer) {
+    hdr::Pass colorPass;
+    bool floating=false;
+    HMONITOR monitor=nullptr;
+    Clock::time_point nextDisplay{};
+    void detectDisplay() {
+        auto now=Clock::now();
+        HMONITOR current=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
+        if (current==monitor && now<nextDisplay) return;
+        monitor=current;
+        nextDisplay=now+std::chrono::seconds(2);
+        // A factory created before a Windows HDR toggle can retain stale output metadata.
+        ComPtr<IDXGIFactory1> factory;
+        int nits=0;
+        if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf())))) {
+            ComPtr<IDXGIAdapter1> adapter;
+            for (UINT a=0;!nits && SUCCEEDED(factory->EnumAdapters1(a,&adapter));++a) {
+                ComPtr<IDXGIOutput> output;
+                for (UINT i=0;SUCCEEDED(adapter->EnumOutputs(i,&output));++i) {
+                    ComPtr<IDXGIOutput6> modern;
+                    DXGI_OUTPUT_DESC1 desc{};
+                    if (SUCCEEDED(output.As(&modern)) && SUCCEEDED(modern->GetDesc1(&desc)) &&
+                        desc.Monitor==current && desc.ColorSpace==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) {
+                        nits=desc.MaxLuminance>=300 && desc.MaxLuminance<=10000 ? int(desc.MaxLuminance):1000;
+                        break;
+                    }
+                }
+            }
+        }
+        if (metrics && testSDR) nits=0;
+        if (metrics && testFloat) nits=1000; // hidden test window only
+#ifdef DEKOY_UI_TEST
+        nits=1000;
+#endif
+        color->display=nits;
+        color->peak=nits;
+    }
+    void resize(UINT w, UINT h,bool hdrOutput) {
+        if (backBuffer && width==w && height==h && floating==hdrOutput) return;
+        const auto format=hdrOutput?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_B8G8R8A8_UNORM;
+        if (backBuffer || floating!=hdrOutput || width) {
             canvas.detach();
             immediate->ClearState();
+            colorPass.release();
             backBuffer.Reset();
-            checkDX(chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0), "ResizeBuffers");
+            checkDX(chain->ResizeBuffers(0,w,h,format,0),"ResizeBuffers");
             if (metrics) ++metrics->resizes;
         }
-        checkDX(chain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf())), "GetBuffer");
+        floating=hdrOutput;
+        checkDX(chain->GetBuffer(0,IID_PPV_ARGS(backBuffer.GetAddressOf())),"GetBuffer");
+        if (hdrOutput) {
+            ComPtr<IDXGISwapChain3> swap;
+            checkDX(chain.As(&swap),"HDR swap chain");
+            constexpr auto space=DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
+            UINT flags=0;
+            checkDX(swap->CheckColorSpaceSupport(space,&flags),"scRGB support");
+            if (!(flags&DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT))
+                throw std::runtime_error("scRGB unavailable");
+            checkDX(swap->SetColorSpace1(space),"scRGB output");
+            colorPass.attach(device.Get(),backBuffer.Get());
+        } else {
+            ComPtr<IDXGISwapChain3> swap;
+            if (SUCCEEDED(chain.As(&swap))) swap->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+        }
         if (overlay) canvas.attach(backBuffer.Get());
-        width = w;
-        height = h;
+        width=w;
+        height=h;
     }
-
     // Read back only in automated tests, never during normal playback.
     unsigned long long sampleTexture() {
         D3D11_TEXTURE2D_DESC desc{};
@@ -105,15 +158,26 @@ class Renderer {
         D3D11_MAPPED_SUBRESOURCE data{};
         checkDX(immediate->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &data), "Read back video");
         unsigned long long hash = 1;
+        UINT brightest=0;
         for (UINT y = 0; y < height; y += 8) {
             auto row = reinterpret_cast<const UINT*>(static_cast<const BYTE*>(data.pData) + y * data.RowPitch);
-            for (UINT x = 0; x < width; x += 8) hash = hash * 31 + (row[x] & 0x00ffffff);
+            for (UINT x=0;x<width;x+=8) {
+                hash=hash*31+(row[floating?2*x:x] & (floating?0xffffffff:0x00ffffff));
+                if (floating) {
+                    auto rgb=reinterpret_cast<const unsigned short*>(row)+4*x;
+                    for (int channel=0;channel<3;++channel)
+                        if (rgb[channel]<0x7c00) brightest=std::max(brightest,UINT(rgb[channel]));
+                }
+            }
         }
         immediate->Unmap(staging.Get(), 0);
+        if (floating) std::printf("peak_fp16=%u\n",brightest);
         return hash;
     }
 
 public:
+    hdr::State* color=nullptr;
+    bool testFloat=false,testSDR=false;
     ui::Overlay* overlay = nullptr;
     anime4k::Controller* enhancement=nullptr;
     unsigned queryCount=0;
@@ -173,7 +237,21 @@ public:
         GetClientRect(window, &area);
         int skip = IsIconic(GetAncestor(window,GA_ROOT)) || area.right <= 0 || area.bottom <= 0;
         if (skip && !frame) return;
-        if (!skip) resize(area.right, area.bottom);
+        if (!skip) detectDisplay();
+        const auto output=color->target.load();
+        bool high=output==hdr::Native || output==hdr::Enhanced;
+        if (output==hdr::Switching || (high && (!color->display || color->failed))) skip=1;
+        if (!skip) {
+            try { resize(area.right,area.bottom,high); }
+            catch (const DeviceLost&) { throw; }
+            catch (const std::runtime_error& error) {
+                if (!high) throw;
+                std::fprintf(stderr,"HDR unavailable: %s\n",error.what());
+                color->failed=true;
+                resize(area.right,area.bottom,false);
+                skip=1;
+            }
+        }
         bool measuring=false;
         mpv_render_frame_info info{};
         const bool automatic=enhancement && enhancement->requested==anime4k::Automatic;
@@ -202,7 +280,7 @@ public:
             }
         }
         int block=measuring?0:1;
-        mpv_d3d11_fbo target{backBuffer.Get()};
+        mpv_d3d11_fbo target{high && !skip?colorPass.input():backBuffer.Get()};
         mpv_render_param params[] = {
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
             {MPV_RENDER_PARAM_SKIP_RENDERING, &skip},
@@ -210,6 +288,7 @@ public:
         };
         // Keep the presentation wait outside GPU timestamps on sampled frames.
         int rc = mpv_render_context_render(ctx, params);
+        if (rc>=0 && !skip && high) colorPass.draw(immediate.Get(),width,height,output,color->display);
         if (measuring) {
             timer.end(immediate.Get());
             // Submit the end timestamp before sleeping, without waiting for completion.
@@ -222,7 +301,8 @@ public:
             checkDX(device->GetDeviceRemovedReason(), "D3D11 device");
             throw std::runtime_error(std::string("Render: ") + mpv_error_string(rc));
         }
-        if (!skip) {
+        if (!skip && output==color->target) {
+            color->presented=output;
             if (checkPixels && metrics->presents == 10) metrics->firstHash = sampleTexture();
             if (checkPixels && metrics->presents == 16) metrics->changingPixels = sampleTexture() != metrics->firstHash;
             if (testPresets && metrics->presents % 24 == 0 && metrics->presents >= 24 && metrics->presents <= 24*(anime4k::Count+1)) {

@@ -4,7 +4,7 @@
 #include "controls.h"
 
 namespace ui {
-enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Enhancement, Audio, Captions, Speed, SubSettings, SyncMenu, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
+enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Hdr, Enhancement, Audio, Captions, Speed, SubSettings, SyncMenu, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
 // Render-thread measurements. Exclude redraws, repeats and occluded presents.
@@ -84,6 +84,7 @@ private:
         if (!path.empty()) loadSub(path);
         else if (CommDlgExtendedError()) feedback(L"Could not open file picker");
     }
+    std::vector<Choice> modes{{L"Auto · Native HDR","",true},{L"Auto + SDR to HDR",""},{L"Original · SDR only",""}};
     Control menu = None, drag = None, focus = None;
     int cursor = 0, first = 0;
     float mx = -1, my = -1, scale = 1;
@@ -103,6 +104,7 @@ private:
         return {None,{}};
     }
     const std::vector<Choice>& choices() const {
+        if (menu==Hdr) return modes;
         if (menu==Enhancement) return presets;
         if (menu==Audio) return data.audio;
         if (menu==Captions) return captions;
@@ -151,6 +153,17 @@ private:
     }
     void choose(int index,int direction=1) {
         if (index<0 || index>=int(choices().size())) return;
+        if (menu==Hdr) {
+            setMode(index);
+            if (!prefs.ini.empty()) {
+                auto file=prefs.ini.parent_path()/L"video.ini";
+                std::error_code ec;
+                std::filesystem::create_directories(file.parent_path(),ec);
+                if (ec || !WritePrivateProfileStringW(L"Video",L"HDR",std::to_wstring(index).c_str(),file.c_str()))
+                    feedback(L"HDR preference could not be saved");
+            }
+            return;
+        }
         if (menu==Enhancement) {
             enhancement.requested=static_cast<anime4k::Preset>(index);
             menu=None;
@@ -217,7 +230,7 @@ private:
         case Rewind: seek(data.time-10); break;
         case Forward: seek(data.time+10); break;
         case Full: PostMessageW(hwnd,WM_APP+4,!fullscreen,0); break;
-        case Enhancement: case Audio: case Captions: case Speed: open(id); break;
+        case Hdr: case Enhancement: case Audio: case Captions: case Speed: open(id); break;
         default: break;
         }
     }
@@ -227,6 +240,12 @@ private:
     }
 
 public:
+    hdr::State color;
+    void setMode(int index) {
+        if (index<0 || index>=int(modes.size())) index=0;
+        color.mode=hdr::Mode(index);
+        for (int n=0;n<int(modes.size());++n) modes[n].selected=n==index;
+    }
     Mailbox mailbox;
     anime4k::Controller enhancement;
     void presetChanged(anime4k::Preset mode,bool ok) {
@@ -300,6 +319,7 @@ public:
     }
     HWND window=nullptr;
     bool key(HWND hwnd,WPARAM code) {
+        if (code=='H') { open(Hdr); reveal(); return true; }
         if (code=='G') { open(Enhancement); reveal(); return true; }
         if (code=='L') { picker(); return true; }
         if (code==VK_OEM_4 || code==VK_OEM_6 || code==VK_BACK) {
@@ -320,7 +340,7 @@ public:
         } else if (code=='D' && available(Stats)) activate(hwnd,Stats);
         else if (code==VK_ESCAPE && statistics) activate(hwnd,Stats);
         else if (code==VK_TAB) {
-            constexpr Control order[]={Back,Enhancement,Stats,Skip,CancelNext,Seek,Play,Previous,Rewind,Forward,Next,Mute,Volume,Speed,Audio,Captions,Full};
+            constexpr Control order[]={Back,Hdr,Enhancement,Stats,Skip,CancelNext,Seek,Play,Previous,Rewind,Forward,Next,Mute,Volume,Speed,Audio,Captions,Full};
             constexpr int n=int(std::size(order));
             int index=int(std::find(order,order+n,focus)-order);
             bool reverse=GetKeyState(VK_SHIFT)<0;
@@ -382,7 +402,7 @@ public:
                     float offset=target.area.right-mx;
                     choose(target.index,menu==SubSettings && offset>=32 && offset<66?-1:1);
                 }
-                else if (target.id==Enhancement||target.id==Audio||target.id==Speed||target.id==Captions) open(target.id);
+                else if (target.id==Hdr||target.id==Enhancement||target.id==Audio||target.id==Speed||target.id==Captions) open(target.id);
                 else menu=None;
             } else if (target.id==Seek || target.id==Volume) {
                 drag=target.id;
@@ -465,7 +485,8 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         c.text((codec.empty()?missing:codec)+L"  ·  "+(decoder.empty()?missing:decoder),
                RectF(45,171,332,191),13,true,.9f);
         c.text(L"A/V sync   "+(running && std::isfinite(v.syncMs)?number(v.syncMs)+L" ms":missing),
-               RectF(45,191,332,211),13,true,.9f);
+               RectF(45,191,186,211),13,true,.9f);
+        c.text(color.output(),RectF(187,191,332,211),13,false,.95f);
         if (t.peers<0 || (h<375 && (skip || countdown))) { c.end(); return; }
         const auto speed=std::to_wstring(t.kib)+L" KiB/s";
         const auto peers=std::to_wstring(t.peers)+(t.peers==1?L" peer":L" peers");
@@ -536,7 +557,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         return;
     }
     int count=int(choices().size());
-    float previewHeight=menu==SubSettings?86.f:menu==SyncMenu?114.f:0.f;
+    float previewHeight=menu==SubSettings?86.f:menu==SyncMenu?114.f:menu==Hdr?std::min(91.f,h-302.f):0.f;
     float rowHeight=menu==Captions && h>=630?46.f:36.f;
     float inset=h<390?32.f:52.f;
     int rows=std::clamp(count,1,std::max(1,int((bar-inset-62-previewHeight)/rowHeight)));
@@ -579,6 +600,9 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         float x=w-73.5f+5*i;
         c.line(x,63,x,56-(i%2?4:0)-i,1.7f);
     }
+    pill(Hdr,w-275,86,menu==Hdr);
+    c.icon(L'\uE706',w-296,56,15);
+    c.text(color.presented==hdr::Standard?L"SDR":L"HDR",center(w-264,56,47,30),14);
     pill(Enhancement,w-160,124,menu==Enhancement);
     auto sparkle=[&](float x,float cy,float radius) {
         for (int a:{-1,1}) for (int b:{-1,1}) {
@@ -591,11 +615,11 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     sparkle(w-190,50,3);
     c.text(L"Anime4K",center(w-145,56,80,30),15);
     if (enhancement.effective!=anime4k::Off) c.box(center(w-111,56,4,4),2);
-    if (showStats) c.text(data.series.empty()?title:data.series,RectF(104,30,w-242,73),19,true);
+    if (showStats) c.text(data.series.empty()?title:data.series,RectF(104,30,w-330,73),19,true);
     else if (!data.episode.empty()) {
-        c.text(data.series,RectF(104,30,w-242,53),14,true,.9f);
-        c.text(data.episode,RectF(104,51,w-242,84),23,true);
-    } else c.text(data.transfer.peers>=0?L"Smart stream":title,RectF(104,32,w-242,80),20,true);
+        c.text(data.series,RectF(104,30,w-330,53),14,true,.9f);
+        c.text(data.episode,RectF(104,51,w-330,84),23,true);
+    } else c.text(data.transfer.peers>=0?L"Smart stream":title,RectF(104,32,w-330,80),20,true);
     std::wstring notice=data.error.empty() && data.buffering?L"Buffering…":data.error;
     if (data.error.empty() && data.buffering && data.transfer.peers>=0)
         notice=data.transfer.peers?L"Buffering   ·   "+std::to_wstring(data.transfer.kib)+L" KiB/s":L"Reconnecting to peers…";
@@ -737,6 +761,21 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
                 std::wstring(L"Auto · ")+anime4k::names[enhancement.effective.load()] : L"Cycle   F5";
             c.text(status,RectF(right-156,top,right-9,top+42),13,false,.82f);
         }
+        if (menu==Hdr) {
+            c.text(L"H",RectF(right-52,top,right-10,top+42),13,false,.7f);
+            const auto display=color.failed?L"HDR unavailable":color.display?L"Windows HDR on":L"SDR / HDR off";
+            c.line(left+18,bottom-previewHeight,right-18,bottom-previewHeight,1,.2f);
+            auto line=[&](int n,const wchar_t* name,const std::wstring& value){
+                float y=bottom-previewHeight+4+n*24;
+                c.text(name,RectF(left+20,y,left+110,y+24),13,true,.75f);
+                c.text(value,RectF(left+119,y,right-19,y+24),13,false);
+            };
+            if (previewHeight>=80) {
+                line(0,L"Source",color.input());
+                line(1,L"Display",display);
+                line(2,L"Output",color.output());
+            } else line(0,L"Output",color.output());
+        }
         if (menu==SyncMenu) {
             const auto& timing=data.timing;
             const auto area=RectF(left+10,bottom-previewHeight,right-10,bottom-10);
@@ -758,7 +797,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             add(ParentMenu,RectF(left,top,right,top+42),nullptr);
             c.icon(L'\uE76B',left+23,top+21,13);
         }
-        c.text(menu==Enhancement?L"Anime4K":menu==Audio?L"Audio":menu==Captions?L"Subtitles":menu==Languages?L"Preferred language":
+        c.text(menu==Hdr?L"HDR output":menu==Enhancement?L"Anime4K":menu==Audio?L"Audio":menu==Captions?L"Subtitles":menu==Languages?L"Preferred language":
                menu==SubSettings?L"Subtitle settings":menu==SyncMenu?L"AutoSync":L"Playback speed",
                RectF(left+(nested?40:19),top,right-10,top+42),17,true,.95f);
         for (int j=0;j<rows;++j) {

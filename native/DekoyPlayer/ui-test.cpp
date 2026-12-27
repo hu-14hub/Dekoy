@@ -275,9 +275,21 @@ void drive(HWND hwnd) {
         POINT pt{};
         if (!overlay.syncItem(0,pt)) return;
         key(VK_ESCAPE); key(VK_ESCAPE);
-        key(VK_TAB); key(VK_RETURN);
+        key('H'); key(VK_HOME); key(VK_DOWN); key(VK_RETURN);
         break;
     }
+    case 58:
+        if (overlay.color.presented!=hdr::Enhanced || overlay.color.mode!=hdr::Expand) return;
+        key(VK_END); key(VK_RETURN);
+        break;
+    case 59:
+        if (overlay.color.presented!=hdr::Standard || overlay.color.mode!=hdr::Original) return;
+        key(VK_HOME); key(VK_RETURN); key(VK_ESCAPE);
+        break;
+    case 60:
+        if (overlay.color.mode!=hdr::Auto) return;
+        key(VK_TAB); key(VK_RETURN);
+        break;
     default: return;
     }
     std::printf("UI step %d passed\n",step++);
@@ -545,5 +557,5 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
-    return failed || step!=58;
+    return failed || step!=61;
 }

@@ -52,11 +52,23 @@ Direct2D and DirectWrite are Windows components. canvas.h binds a Direct2D targe
 
 ## Rendering
 
-- The Win32 thread owns a D3D11 device, the immediate context and a two-buffer DXGI flip-discard swap chain. The libmpv D3D11 Render API writes to the BGRA8 SDR back buffer. There is no per-frame CPU copy during normal playback.
+- The Win32 thread owns a D3D11 device, the immediate context and a two-buffer DXGI flip-discard swap chain. SDR renders directly to the BGRA8 back buffer. HDR uses an intermediate FP16 texture and a linear scRGB FP16 swap chain. There is no per-frame CPU copy during normal playback.
 - The update callback only posts a message. The window thread consumes updates, lets libmpv schedule the frame, calls `Present(1, 0)` and reports the swap. A separate C++ thread handles client events and samples the current position. Only the client thread reads playback commands. It posts fullscreen changes to the window thread.
 - Resizing releases the old render target before `ResizeBuffers`. Minimized windows consume pending frames without presenting. Restoring or repainting requests a redraw.
 - D3D11VA is preferred. `--software` disables hardware decoding while preserving GPU rendering. A D3D11 GPU remains required.
 - On a recognized DXGI device loss, the player tears down the session and tries once to rebuild it from the latest sampled playback position. A second failure is reported. The render context is released before the mpv handle.
+
+## HDR output
+
+Press **H** or select the SDR/HDR button beside Anime4K. The button follows the output. The menu shows the source transfer, display state and current output. DEKOY saves the selection in %LOCALAPPDATA%\Dekoy\video.ini.
+
+- **Auto · Native HDR** is the default. PQ and HLG videos use HDR when the current display has Windows HDR enabled. SDR videos stay SDR.
+- **Auto + SDR to HDR** also expands bright SDR highlights. This optional effect cannot recover detail missing from the original.
+- **Original · SDR only** keeps SDR output even on an HDR desktop. HDR sources use mpv tone mapping.
+
+Windows controls HDR independently. Moving between monitors or changing Windows HDR rechecks the output during playback. Unsupported displays use SDR. The HDR path converts PQ BT.2020 to linear scRGB for Windows composition, with highlight roll-off based on the display peak. It does not pass dynamic metadata through to a TV.
+
+Run ./test-hdr.ps1 after building. The hidden test window simulates display capabilities while exercising actual decoding, shaders and GPU surface readback. Also run ./test-ui.ps1 for live mode switching. Validate physical brightness, color and monitor switching separately on an HDR display.
 
 ## Integration bridge
 

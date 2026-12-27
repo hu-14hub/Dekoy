@@ -110,8 +110,10 @@ public:
             checkDX(dc->CreateLinearGradientBrush(LinearGradientBrushProperties(Point2F(),Point2F(0,1)),
                                                    collection.Get(),&fade),"Overlay gradient");
         }
+        D3D11_TEXTURE2D_DESC desc{};
+        buffer->GetDesc(&desc);
         auto props = BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-            PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
+            PixelFormat(desc.Format,D2D1_ALPHA_MODE_IGNORE),96,96);
         checkDX(dc->CreateBitmapFromDxgiSurface(surface.Get(),&props,&target),"Overlay target");
         dc->SetTarget(target.Get());
         dc->SetDpi(96,96);
