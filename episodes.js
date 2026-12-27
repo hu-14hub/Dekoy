@@ -82,7 +82,10 @@ async function showEpisodes(i,arc=false){
   i,arc,numbers,episodeName:n=>episodes[n]?.name,choose:n=>chooseEpisode(n,true),
   displayNumber:n=>EpisodeSource.displayNumber(c,episodes[n],numbers[n])
  })
- const streamNotice='Play with Smart stream (P2P). Peers can see your IP and receive pieces.'
+ const streamNotice=()=>playback.external?.()?'Select for Re:ANIME browser playback':'Play with Smart stream (P2P). Peers can see your IP and receive pieces.'
+ root.querySelector('.episode-playback select')?.addEventListener('change',()=>{
+  for(const [n,btn] of buttons.entries())btn.title=expanded||selected===n?streamNotice():number(n)
+ })
  let selected=0,expanded=false
  const copy=root.querySelector('.ep-copy [aria-live]')
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -128,7 +131,7 @@ async function showEpisodes(i,arc=false){
   stopMotion()
   expanded=open
   if(playback.stream)for(const index of [selected-1,selected+1]){
-   if(buttons[index])buttons[index].title=open?streamNotice:number(index)
+   if(buttons[index])buttons[index].title=open?streamNotice():number(index)
   }
   root.classList.toggle('ep-expanded',open)
   heading.hidden=!open
@@ -154,7 +157,7 @@ async function showEpisodes(i,arc=false){
   button.tabIndex=0
   button.setAttribute('aria-pressed','true')
   button.parentElement.className='ep-current'
-  if(playback.stream)button.title=streamNotice
+  if(playback.stream)button.title=streamNotice()
   button.append(art)
   arrows.forEach(arrow=>arrow.remove())
   for(const [k,index] of [n-1,n+1].entries()){
@@ -162,7 +165,7 @@ async function showEpisodes(i,arc=false){
    if(!adjacent)continue
    adjacent.parentElement.className=k?'ep-after':'ep-before'
    adjacent.append(arrows[k])
-   if(playback.stream)adjacent.title=expanded?streamNotice:number(index)
+   if(playback.stream)adjacent.title=expanded?streamNotice():number(index)
   }
   art.replaceChildren()
   root.style.setProperty('--still',background(ep.still||ep.alternate||local))
@@ -219,11 +222,15 @@ async function showEpisodes(i,arc=false){
  }
  buttons.forEach((btn,n)=>{
   if(WatchHistory.entry(i,episodeNumber(n)))WatchHistory.paint(i,episodeNumber(n))
-  if(playback.stream)btn.title=streamNotice
+  if(playback.stream)btn.title=streamNotice()
   btn.onclick=()=>{
    if(LocalPlayer.busy())return
    const play=expanded||selected===n
    if(expanded)showGrid(false)
+   if(play&&selected===n&&playback.external?.()){
+    root.querySelector('[data-play]').click()
+    return
+   }
    chooseEpisode(n,true)
    if(play)playback.stream?.()
   }

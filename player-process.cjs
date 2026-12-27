@@ -325,6 +325,19 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    delete value.providers
   }
   if(value!==undefined&&(['stop','state'].includes(action)||(action==='open'&&!episodeKey(value))))return reply(400,{message:'Unexpected argument.'})
+  if(action==='reanime'){
+   const controller=new AbortController()
+   res.once('close',()=>controller.abort())
+   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(12000)])
+   try{
+    const url=await require('./reanime.cjs').resolveEpisode(value,signal)
+    return reply(200,{url})
+   }catch(error){
+    if(error.message==='Invalid episode')return reply(400,{message:'Invalid episode request.'})
+    if(!res.destroyed)return reply(503,{message:'Re:ANIME unavailable.'})
+    return
+   }
+  }
   if(action==='releases'){
    if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
    const controller=new AbortController()

@@ -940,7 +940,54 @@ async function providerSettings(){
  assert.deepEqual(errors,[])
  console.log('Provider switches, reload, masked key creation, change, cancellation and removal passed')
 }
+async function reanimePlayback(){
+ await start()
+ await p.waitForFunction(()=>typeof showEpisodes==='function')
+ const source=p.locator('.episode-playback select')
+ const play=p.locator('.episode-playback [data-play]')
+ const actions=[]
+ p.on('request',req=>{
+  if(req.url()===origin+'player')actions.push(req.postDataJSON().action)
+ })
+ await p.evaluate(()=>{
+  window.opened=[]
+  window.nativeOpen=window.open
+  window.open=(...args)=>window.opened.push(args)
+ })
+ const season=await p.evaluate(async()=>{
+  const {data}=await new AniClient().request('detail',{id:195604})
+  return registerAnime(data.Media)
+ })
+ for(const [i,slug] of [[season,'black-clover-season-2-pj578y'],[5,'frieren-beyond-journey-s-end-yw2a3j'],[7,'your-name-jzs7uw']]){
+  await p.evaluate(i=>showEpisodes(i),i)
+  await source.selectOption('reanime')
+  if(i===5){
+   // Move before the first lookup completes to test stale link cancellation.
+   await p.locator('.ep-current button').press('ArrowRight')
+   await p.locator('.ep-current button').press('ArrowRight')
+  }
+  const expected='https://reanime.cz/watch/'+slug+'?ep='+(i===5?3:1)
+  await p.waitForFunction(()=>document.querySelector('.episode-playback [data-play]')?.textContent.includes('Open ')||document.querySelector('.episode-playback [data-play]')?.textContent.includes('Retry'))
+  assert.equal(await source.inputValue(),'reanime')
+  assert.match(await play.innerText(),/^Open /,await p.locator('.episode-playback [role=status]').innerText())
+  await play.click()
+  assert.deepEqual(await p.evaluate(()=>window.opened.pop()),[expected,'_blank','noopener,noreferrer'])
+  console.log('Verified Desktop browser handoff',expected)
+  if(i===5&&process.argv.includes('--open-browser')){
+   await p.evaluate(()=>{window.open=window.nativeOpen})
+   await play.click()
+   await delay(1600)
+   await p.evaluate(()=>{window.open=(...args)=>window.opened.push(args)})
+  }
+  await source.selectOption('torrent')
+  assert.match(await play.innerText(),/Play/)
+  await p.evaluate(()=>modal.close())
+ }
+ assert(!actions.some(a=>['torrent','play','open','torrent-prepare'].includes(a)))
+ assert.deepEqual(errors,[])
+}
 async function test(){
+ if(process.argv.includes('--reanime'))return reanimePlayback()
  if(process.argv.includes('--subtitle-settings'))return providerSettings()
  if(localAkudama||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--arabic')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external'))return arabicPlayback()
  if(flagged){
@@ -1121,6 +1168,6 @@ async function test(){
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  await close()
- if(localAkudama||process.argv.includes('--subtitle-settings')||publicTest||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
+ if(process.argv.includes('--reanime')||localAkudama||process.argv.includes('--subtitle-settings')||publicTest||openSubs||multiSubs||wyzieFixture||wyzieLive||monoTest||process.argv.includes('--sync')||process.argv.includes('--subsource-subtitles')||process.argv.includes('--subdl-subtitles')||process.argv.includes('--animetosho-subtitles')||process.argv.includes('--external')||process.argv.includes('--arabic'))await fs.promises.rm(profile,{recursive:true,force:true,maxRetries:12})
  process.exit(process.exitCode||0)
 })
