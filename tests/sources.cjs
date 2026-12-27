@@ -94,8 +94,7 @@ async function test(){
   const wait=text=>button.filter({hasText:text}).waitFor()
   const stop=()=>panel.locator('.source-stop').click()
   await wait('Play S21 E1')
-  assert.equal(await select.locator('option').count(),8)
-  assert.equal(await select.locator('option[value=reanime]').count(),1)
+  assert.equal(await select.locator('option').count(),7)
   assert.equal(await select.locator('option[value=torrent]').count(),1)
   const start=async label=>{
    if(label)await select.selectOption({label})
