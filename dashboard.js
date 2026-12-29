@@ -53,7 +53,7 @@ const Dashboard=(()=>{
   }
   period.onchange=week
   $('#weekly-goal').onclick=()=>{
-   show('<article class="db-form"><h2 id="dialog-title">Weekly goal</h2><form><label>Hours per week<input type="number" min="1" max="168" required></label><button class="ts-button">Save goal</button></form></article>')
+   show('<article class="db-form db-popup">'+profileBanner('Weekly goal')+'<form><label>Hours per week<input type="number" min="1" max="168" required></label><button class="ts-button">Save goal</button></form></article>')
    const input=modal.querySelector('input')
    input.value=prefs.goal||10
    input.form.onsubmit=e=>{e.preventDefault();prefs.goal=input.valueAsNumber;persist(prefsKey,prefs);week();modal.close()}
@@ -62,7 +62,7 @@ const Dashboard=(()=>{
   const node=$('#heat')
 
   node.innerHTML='<div class=db-line><h2>Viewing activity</h2><select aria-label="Activity period"><option value=26>26 weeks</option><option value=13>13 weeks</option><option value=8>8 weeks</option></select></div><div class=squares></div><div class=db-foot><output></output><div class=db-scale></div></div>'
-  const colors=['#2a2e40','#44437a','#6564b1','#9793ed','#c6c1ff']
+  const colors=['#23262b','#183954','#215f89','#328cc7','#67caff']
   $('.db-scale').innerHTML='Less'+colors.map(c=>'<i style="--tint:'+c+'"></i>').join('')+'More'
   const select=$('#heat select'),area=$('.squares'),out=$('.db-foot output')
   select.value=innerWidth<1100?'13':'26'
@@ -128,8 +128,37 @@ const Dashboard=(()=>{
   }catch{}
   return list.sort((a,b)=>b.updated-a.updated)
  }
+ function profileBanner(title,summary=''){
+  return `<div class="db-banner"><h2 id="dialog-title">${esc(title)}</h2>${summary?'<span>'+summary+'</span>':''}</div>`
+ }
+ function countLabel(n,unit){
+  return n+' '+unit+(n===1?'':'s')
+ }
  function historyList(title,items){
-  show(`<article class="db-form"><h2 id="dialog-title">${title}</h2>${items.map(({i,c,done})=>`<button class="db-item" onclick="details(${i})">${esc(c.name)} <small>${done?done+' finished':'In progress'}</small></button>`).join('')||'No viewing history yet.'}</article>`)
+  const summary={
+   'Episodes watched':countLabel(sum(items.map(x=>x.done)),'episode')+' · '+items.length+' series',
+   'Series finished':items.length+' series',
+   'Movies watched':countLabel(items.length,'movie'),
+   'Watch history':countLabel(items.length,'title')
+  }[title]
+  const rows=items.map(({i,c,done,total})=>{
+   const status=!done?'In progress':c.type==='Movie'?'Movie · Finished':
+    countLabel(done,'episode')+' watched'+(total&&done>=total&&c.status!=='RELEASING'?' · Finished':'')
+   return `<button class="db-item" onclick="details(${i})">
+    <span class="db-poster">${cardArt(i,false)}</span>
+    <span>${esc(c.name)}<small>${status}</small></span>${icon('right')}</button>`
+  }).join('')
+  const [empty,hint]={
+   'Episodes watched':['No episodes watched yet','Episodes you finish will appear here.'],
+   'Series finished':['No finished series yet','Finish the last episode of a series and it’ll appear here.'],
+   'Movies watched':['No movies watched yet','Movies you finish will appear here.'],
+   'Watch history':['No viewing history yet','Start watching a movie or series to see it here.']
+  }[title]
+  show(`<article class="db-popup">${profileBanner(title,summary)}
+   ${rows?`<div class="db-list">${rows}</div>`:`<div class="db-empty">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H3zM8 21h8M8 10l3 3 5-5"/></svg>
+    <h3>${empty}</h3><p>${hint}</p>
+    <button class="ts-button" onclick="modal.close();go(4)">Browse anime</button></div>`}</article>`)
  }
  function feature(i){
   if(i==null)return '<h2>Continue watching</h2><p>Start an episode to see your progress here.</p><button class="db-play" onclick="go(4)">Browse anime</button>'
@@ -152,7 +181,7 @@ const Dashboard=(()=>{
   let angle=0
   const stops=[]
   const legend=sorted.map(([name,n],i)=>{
-   const color=['#afa6ff','#82dccb','#ffba91','#86b7ff'][i],pct=n/total*100
+   const color=['#63c6ff','#82dccb','#ffba91','#ac98ff'][i],pct=n/total*100
    stops.push(`${color} ${angle}% ${angle+pct}%`)
    angle+=pct
    return `<div><i style="background:${color}"></i>${esc(name)}<b>${Math.round(pct)}%</b></div>`
@@ -207,16 +236,55 @@ const Dashboard=(()=>{
  const avatars=[21,154587,113415,151807,199,101922]
  function picture(el,src){
   el.style.backgroundImage='url("'+(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src)?src:'art/'+(avatars.includes(src)?src:21)+'.jpg')+'")'
-  el.style.backgroundPosition=src===21||!src?'31% center':'center'
+  el.dataset.avatar=avatars.includes(src)?src:''
+  el.style.backgroundPosition=src===21||!src?'31% center':avatars.includes(src)?'':'center'
+ }
+ const banners=[154587,21519,113415,151807,199,16498]
+ function bannerUrl(src){
+  return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src)?src:'art/'+(banners.includes(src)?src:banners[0])+'.jpg'
+ }
+ function setBanner(el,src,y){
+  el.style.setProperty('--profile-image','url("'+bannerUrl(src)+'")')
+  el.style.setProperty('--profile-y',y+'%')
+ }
+ function uploadControl(id,label){
+  return '<button type="button" class="db-action" id="'+id+'"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.9"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></svg>Upload '+label+'</button><input hidden type="file" accept="image/png,image/jpeg,image/webp">'
+ }
+ async function readPhoto(file,banner){
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10000000)throw Error()
+  const img=await createImageBitmap(file)
+  try{
+   const canvas=document.createElement('canvas')
+   if(banner){
+    const scale=Math.min(1,2560/img.width,1440/img.height)
+    canvas.width=Math.max(1,Math.round(img.width*scale))
+    canvas.height=Math.max(1,Math.round(img.height*scale))
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
+   }else{
+    const size=Math.min(img.width,img.height)
+    canvas.width=canvas.height=256
+    canvas.getContext('2d').drawImage(img,(img.width-size)/2,(img.height-size)/2,size,size,0,0,256,256)
+   }
+   return canvas.toDataURL('image/jpeg',banner ? .82 : .9)
+  }finally{img.close()}
  }
  function edit(prefs){
-  show(`<article class="db-form"><h2 id="dialog-title">Edit profile</h2><form>
-   <div class="avatar"></div><button type="button" id="upload-photo">Upload photo</button><input hidden type="file" accept="image/png,image/jpeg,image/webp">
-   <label>Display name<input maxlength="24" required></label>
-   <div class="db-line">${avatars.map(id=>`<button type="button" class="avatar" aria-label="${esc(catalog[MediaModel.key(id)].name)}"></button>`).join('')}</div>
-   <button class="ts-button" type="submit">Save changes</button></form></article>`)
-  const form=modal.querySelector('form'),input=form.querySelector('label input'),file=form.querySelector('[type=file]')
+  show(`<article class="db-popup db-editor">${profileBanner('Edit profile')}<form>
+   <div class="db-photo"><div class="avatar"></div>
+    <small>Your banner appears on all Profile pop-ups.</small>
+   </div>
+   <div class="db-line"><b id="avatar-label">Avatar</b>${uploadControl('upload-photo','avatar')}</div>
+   <div class="db-avatars" role="group" aria-labelledby="avatar-label">${avatars.map(id=>`<button type="button" class="avatar" aria-label="${esc(catalog[MediaModel.key(id)].name)}">${icon('check')}</button>`).join('')}</div>
+   <div class="db-line"><b id="banner-label">Banner</b>${uploadControl('upload-banner','banner')}</div>
+   <div class="db-banners" role="group" aria-labelledby="banner-label">${banners.map(id=>`<button type="button" aria-label="${esc(catalog[MediaModel.key(id)].name)}" style="background-image:url(art/${id}.jpg)">${icon('check')}</button>`).join('')}</div>
+   <div class="db-line db-position"><small>Position</small><input aria-label="Banner position" type="range" min="0" max="100"><button type="button" class="db-action">Reset</button></div>
+   <label>Display name<span><input maxlength="24" required><small aria-hidden="true"></small></span></label>
+   <div class="db-save"><button type="button" onclick="modal.close()">Cancel</button>
+   <button class="ts-button" type="submit">Save changes</button></div></form></article>`)
+  const form=modal.querySelector('form'),input=form.querySelector('label input')
   input.value=prefs.name||'Wano Guest'
+  input.oninput=()=>form.querySelector('label small').textContent=input.value.length+' / '+input.maxLength
+  input.oninput()
   let selected=prefs.avatar
   function choose(src){
    selected=src
@@ -225,34 +293,58 @@ const Dashboard=(()=>{
   }
   form.querySelectorAll('button.avatar').forEach((b,i)=>{
    picture(b,avatars[i])
-   b.onclick=()=>choose(avatars[i])
+
   })
   choose(selected)
-  $('#upload-photo').onclick=()=>file.click()
-  file.onchange=async()=>{
-   const f=file.files[0]
-   if(!f)return
-   try{
-    if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>10000000)throw Error()
-    const img=await createImageBitmap(f)
-    const canvas=document.createElement('canvas'),s=Math.min(img.width,img.height)
-    canvas.width=canvas.height=256
-    canvas.getContext('2d').drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,256,256)
-    img.close()
-    choose(canvas.toDataURL('image/jpeg',.9))
-   }catch{notify('Choose a JPEG, PNG or WebP under 10 MB.')}
+  const preview=modal.querySelector('.db-banner'),position=form.querySelector('[type=range]')
+  const choices=form.querySelectorAll('.db-banners button'),save=form.querySelector('[type=submit]')
+  let banner=prefs.banner||banners[0]
+  function chooseBanner(src,y=50){
+   banner=src
+   position.value=y
+   setBanner(preview,src,position.value)
+   choices.forEach((b,i)=>b.setAttribute('aria-pressed',banners[i]===src))
   }
+  chooseBanner(banner,prefs.bannerY)
+  position.oninput=()=>preview.style.setProperty('--profile-y',position.value+'%')
+  form.querySelector('.db-position button').onclick=()=>chooseBanner(banner)
+  function bindUpload(id,buttons,options,select){
+   const action=$(id),file=action.nextElementSibling
+   let version=0
+   buttons.forEach((button,i)=>button.onclick=()=>{version++;select(options[i])})
+   action.onclick=()=>file.click()
+   file.onchange=async()=>{
+    const f=file.files[0]
+    if(!f)return
+    file.value=''
+    const current=++version
+    action.disabled=save.disabled=true
+    try{
+     const data=await readPhoto(f,id==='#upload-banner')
+     if(version===current)select(data)
+    }catch{if(form.isConnected&&modal.open)notify('Choose a JPEG, PNG or WebP under 10 MB.')}
+    finally{
+     action.disabled=false
+     save.disabled=!!form.querySelector('.db-action:disabled')
+    }
+   }
+  }
+  bindUpload('#upload-photo',form.querySelectorAll('button.avatar'),avatars,choose)
+  bindUpload('#upload-banner',choices,banners,chooseBanner)
   form.onsubmit=e=>{
    e.preventDefault()
    if(!input.value.trim())return notify('Enter a display name.')
    prefs.name=input.value.trim()
    prefs.avatar=selected
+   prefs.banner=banner
+   prefs.bannerY=position.valueAsNumber
    persist(prefsKey,prefs)
    identity(prefs)
    modal.close()
   }
  }
  function identity(prefs){
+  for(const el of [$('#dashboard'),modal])setBanner(el,prefs.banner,prefs.bannerY??50)
   $('#dashboard h1').textContent=prefs.name||'Wano Guest'
   picture($('#dashboard .avatar'),prefs.avatar)
   $('#dashboard .avatar').onclick=$('#db-edit').onclick=()=>edit(prefs)
@@ -260,18 +352,20 @@ const Dashboard=(()=>{
  function render(){
   flush()
   const prefs=readObject(prefsKey),items=records(),today=shift(new Date(),0)
+  paths.clock='M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2'
   main.innerHTML=`<section id="dashboard">
-   <button id="db-settings" onclick="profileSettings()"><span>⚙</span> Settings</button>
+
    <div class="db-line db-user"><button class="avatar" aria-label="Change avatar"></button>
-   <div><h1></h1><small>${saved.length} saved　·　${recent.length} recently opened</small></div><button id="db-edit">✎　Edit profile</button></div>
+   <div><h1></h1><small>${saved.length} saved　·　${recent.length} recently opened</small></div>
+   <button id="db-history">${icon('clock')} Watch history</button><button id="db-edit">Edit profile</button></div>
+   <div id="db-stats"></div>
    <div class="db-pair">
     <div class="db-feature db-card">${feature(recent[0])}</div>
     <div class="db-card db-week"><div class="db-line"><h2>Watch time</h2><select aria-label="Watch time period" id="weekly-period"><option>This week</option><option>Last week</option></select></div>
     <div class="db-line"><div><strong id="week-total"></strong><small id="average"></small></div><button id="weekly-goal"></button></div><div id="week-bars"></div></div>
    </div>
-   <div class="db-card" id="db-stats"></div>
    <div class="db-pair"><div class="db-card" id="heat"></div><div class="db-card" id="db-genres"></div></div>
-   <div class="db-pair"><div id="db-series"></div><div><div class="db-line"><h2>Release calendar</h2><button id="db-history">Watch history ${icon('right')}</button></div>
+   <div class="db-pair"><div id="db-series"></div><div><div class="db-line"><h2>Release calendar</h2></div>
    <div id="db-calendar"></div><div id="db-releases"></div></div></div>
   </section>`
   identity(prefs)
@@ -285,7 +379,6 @@ const Dashboard=(()=>{
    ['film',films.length,'Movies watched',films],
    ['clock',streak+(streak===1?' day':' days'),'Current streak']
   ]
-  paths.clock='M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2'
   stats.forEach(([glyph,value,title,list])=>{
    const button=document.createElement('button')
    button.innerHTML=`<i>${icon(glyph)}</i><span><strong>${value}</strong>${title}</span>${icon('right')}`

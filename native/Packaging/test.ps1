@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.20.6',[switch]$Live,[switch]$VerifyOnly)
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.21.11',[switch]$Live,[switch]$VerifyOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $setup="$root/dist/DEKOY-$Version-windows-x64-setup.exe"
@@ -12,6 +12,8 @@ function Confirm-InstalledFiles {
     if (Test-Path "$install/streaming/node_modules/ip/lib/ip.js") { throw 'Obsolete tracker dependency remains' }
     Push-Location -LiteralPath $install
     try {
+        & "$install/runtime/node.exe" -e "require('./streaming/arabic-subtitles.cjs').createArabicSearch();require('./streaming/subtitle-settings.cjs').createSubtitleSettings().run('subtitle-settings').then(rows=>require('node:assert/strict').deepEqual(rows.map(r=>r.id).sort(),['animetosho','opensubtitles','subdl','subsource','wyzie']))"
+        if ($LASTEXITCODE) { throw 'Subtitle provider verification failed' }
         & "$install/runtime/node.exe" -e "const m=require('./streaming/multi-provider.cjs');m.createMultiProvider();require('node:assert/strict').deepEqual(Object.keys(m.providerNames),['tsukihime','animetosho','nyaa','nekobt']);Promise.all(['release-selector','torrent-engine','stream-server'].map(n=>import('./streaming/'+n+'.mjs'))).catch(e=>{console.error(e);process.exitCode=1})"
         if ($LASTEXITCODE) { throw 'Installed Smart Stream runtime check failed' }
     } finally { Pop-Location }

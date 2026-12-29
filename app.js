@@ -1,5 +1,9 @@
 const $=s=>document.querySelector(s), main=$('main'), modal=$('dialog')
 const paths={
+ retry:'M3 10a9 9 0 1 1 1 7M3 4v6h6',
+ alert:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 3v.2',
+ warning:'M12 3L2 21h20zM12 10v4m0 3v.1',
+ saved:'M5 3h14v18l-7-5-7 5zM9 9l2 2 4-4',
  filters:'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
  sort:'M3 5h11M3 10h8M3 15h5M18 5v15m-4-4 4 4 4-4',
  pause:'M8 5v14M16 5v14',
@@ -37,21 +41,27 @@ function read(key){
  }catch{limited=true;return []}
 }
 let saved=read('wanoList'),recent=read('wanoRecent')
-function notify(message){
- if(modal.open&&modal.querySelector('.feedback')){
-  modal.querySelector('.feedback').textContent=message
+function loadError(message,retry=''){
+ return `<div class="load-error">${icon('alert')}<span>${esc(message)}</span><button type="button" class="retry" onclick="${esc(retry)}">${icon('retry')}Retry</button></div>`
+}
+function notify(message,symbol='info'){
+ const feedback=modal.open&&modal.querySelector('.feedback')
+ const el=feedback||$('#notice')
+ el.dataset.symbol=symbol
+ el.innerHTML=icon(symbol)
+ el.append(document.createTextNode(message))
+ if(feedback){
+  el.getAnimations().forEach(animation=>{if(animation.animationName==='hide-feedback')animation.currentTime=0})
   return
  }
- const el=$('#notice')
- el.textContent=message
  el.classList.add('visible')
  clearTimeout(timer)
  timer=setTimeout(()=>el.classList.remove('visible'),2800)
 }
-function persist(key,value,message){
+function persist(key,value,message,symbol){
  try{localStorage.setItem(key,JSON.stringify(value))}
- catch{limited=true;message='Storage unavailable. Changes last until you reload.'}
- if(message)notify(message)
+ catch{limited=true;symbol='warning';message='Storage unavailable. Changes last until you reload.'}
+ if(message)notify(message,symbol)
 }
 function round(symbol,label,handler,extra=''){
  return `<button class="round ${extra}" aria-label="${label}" data-tip="${label}" onclick="${handler}">${icon(symbol)}</button>`
@@ -64,9 +74,9 @@ function save(i){
  Anime.remember(i)
  const added=!saved.includes(i)
  saved=added?[i,...saved]:saved.filter(n=>n!==i)
- persist('wanoList',saved,added?'Added to My List':'Removed from My List')
+ persist('wanoList',saved,added?'Added to My List':'Removed from My List',added?'saved':'list')
  document.querySelectorAll('.save'+i).forEach(btn=>{
-  btn.innerHTML=icon(added?'check':'plus')
+  btn.setAttribute('aria-pressed',String(added))
   btn.ariaLabel=added?'Remove from My List':'Add to My List'
   if(btn.classList.contains('card-save'))btn.title=btn.ariaLabel
   else btn.dataset.tip=btn.ariaLabel
@@ -76,9 +86,10 @@ function save(i){
  const index=card?[...card.parentNode.children].indexOf(card):-1
  const section=card?.closest('.collection')?.querySelector('h2')?.textContent
  if(page===3)grid()
+ if(page===4)markBrowseCards()
  if(!page)collections()
  if(card&&!active.isConnected){
-  const root=page===3?$('.results'):[...document.querySelectorAll('#personal .collection')].find(el=>el.querySelector('h2').textContent===section)
+  const root=page===3||page===4?$('.results'):[...document.querySelectorAll('#personal .collection')].find(el=>el.querySelector('h2').textContent===section)
   const items=root?.querySelectorAll('.card')
   const next=items?.[Math.min(index,items.length-1)]
   ;(root?.querySelector('.card[data-id="'+i+'"] .card-save')||next?.querySelector('.card-open')||$('.empty button')||$('#hero .ts-button'))?.focus({preventScroll:true})
@@ -90,28 +101,37 @@ function externalAction(i){
  if(c.url)return round('external','Watch on '+c.provider,'watch('+i+')','provider-action')
  return `<a class="round provider-action" aria-label="View on AniList" data-tip="View on AniList" href="${animeURL(c.aniId)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`
 }
-function actions(i,detail=false){
+function bookmarkIcon(){
+ return '<svg class="bookmark-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v15.6q0 1-1 .45L12 17l-6 4.05q-1 .55-1-.45Z"/><path class="saved-tick" d="m9 10 2 2 4-4"/></svg>'
+}
+function detailIcons(i,home=false){
  const has=saved.includes(i)
- const resume=!detail&&recent.includes(i)&&catalog[i].url&&!WatchHistory.latest(i)
- const saveButton=round(has?'check':'plus',has?'Remove from My List':'Add to My List',`save(${i})`,'save'+i)
- const playButton=`<button class="ts-button" onclick="${resume?'continueTitle':'showEpisodes'}(${i}${!detail&&isWano(i)?',true':''})">${icon('play')} ${resume?'Continue':'Watch Now'}</button>`
- if(detail)return `<div class="actions">${playButton}
-  <button class="trailer-action" onclick="playTrailer(${i})" hidden>${icon('trailer')} Play Trailer</button>
-  ${saveButton}${externalAction(i)}</div>`
- const trailer=catalog[i].trailer&&trailerSource(catalog[i].trailer)
- const preview=trailer?round('trailer','Play Trailer',`details(${i});playTrailer(${i})`,'hero-trailer'):''
- return `<div class="actions">${saveButton}${playButton}${preview}</div>`
+ const label=has?'Remove from My List':'Add to My List'
+ const showTrailer=!home||trailerSource(catalog[i].trailer)
+ const trailer=showTrailer?`<button class="${home?'hero-trailer':'trailer-action'}" aria-label="Play Trailer" title="Play Trailer"
+  onclick="${home?'details('+i+');':''}playTrailer(${i})"${home?'':' hidden'}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3.5"/><path fill="currentColor" stroke="none" d="M10 8.7Q10 8.2 10.6 8.5l5.1 3.1q.7.4 0 .8l-5.1 3.1q-.6.3-.6-.2Z"/></svg></button>`:''
+ return `<div class="detail-icons">
+  <button class="save${i} detail-bookmark" aria-pressed="${has}" aria-label="${label}" data-tip="${label}" onclick="save(${i})">${bookmarkIcon()}</button>
+  ${trailer}
+ </div>`
+}
+function actions(i){
+ const progress=WatchHistory.latest(i)
+ const resume=recent.includes(i)&&catalog[i].url&&!progress
+ const playLabel=resume?'Continue':progress?.done?'Rewatch Now':progress?.position?'Resume':'Watch Now'
+ const playButton=`<button class="ts-button" onclick="${resume?'continueTitle':'showEpisodes'}(${i}${isWano(i)?',true':''})">${icon('play')} ${playLabel}</button>`
+ return `<div class="actions">${playButton}${detailIcons(i,true)}</div>`
 }
 function runtimeText(duration){
  return duration>=60?Math.floor(duration/60)+'h'+(duration%60?' '+duration%60+'m':''):duration>0?duration+' min':''
 }
 function metadata(i){
- const {year,genres,type,duration}=catalog[i]
- const fields=[year,runtimeText(duration)].filter(Boolean)
- const genreStart=fields.length
- fields.push(...genres.slice(0,2).filter(Boolean))
- if(!fields.length)fields.push(type)
- return '<div class="meta">'+fields.map((value,index)=>'<span'+(index===genreStart?' class="first-genre"':'')+'>'+esc(String(value))+'</span>').join('')+'</div>'
+ const {year,season,episodes,format,type,duration,genres,description}=catalog[i]
+ const kind=format==='TV'?'TV Series':type
+ const length=type==='Movie'?runtimeText(duration):episodes?episodes+' Episode'+(episodes===1?'':'s'):runtimeText(duration)
+ const line=fields=>fields.some(Boolean)?'<div class="meta">'+fields.filter(Boolean).map(value=>'<span>'+esc(value)+'</span>').join('')+'</div>':''
+ return line([kind,length,[human(season),year].filter(Boolean).join(' ')])+
+  (description?'<p>'+esc(description)+'</p>':'')+line(genres.slice(0,2))
 }
 // The fill animation is also the slide clock, so pause and resume never drift.
 let rotation,heroVisible=false,paused=matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -174,11 +194,9 @@ function feature(n,refresh=false){
  const i=features[slide]
  const arc=isWano(i)
  const heroName=arc?names[0]:catalog[i].name
- const [title,...rest]=esc(heroName).split(': ')
- const subtitle=rest.join(': ')
  const previous=panel.querySelector('.scene:last-of-type')
  panel.innerHTML=`<div class="scene scene${i}">${media(i,true,features!==offlineFeatures)}</div>
- <article><h1 aria-label="${esc(heroName)}" class="${arc?'wano':heroName.length>35?'long-title':''}">${arc?'ONE PIECE':title}${subtitle?` <span>${subtitle}</span>`:''}</h1>${metadata(i)}${actions(i)}</article>`
+ <article><h1 aria-label="${esc(heroName)}" class="${heroName.length>35?'long-title':''}">${esc(heroName)}</h1>${metadata(i)}${actions(i)}</article>`
  // Use the image that actually loaded, including local fallback artwork.
  const artwork=panel.querySelector('.scene img')
  artwork.addEventListener('load',()=>{
@@ -189,7 +207,7 @@ function feature(n,refresh=false){
  artwork.addEventListener('error',()=>{
   if(artwork.hidden&&artwork.isConnected&&!artwork.closest('[aria-hidden="true"]'))main.style.removeProperty('--backdrop')
  })
- applyLogo(i,panel.querySelector('h1'))
+
  if(previous){
   previous.setAttribute('aria-hidden','true')
   panel.prepend(previous)
@@ -200,7 +218,7 @@ function feature(n,refresh=false){
   btn.tabIndex=slide===j?0:-1
  })
  startRotation()
- if(actionIndex>=0)panel.querySelectorAll('button')[actionIndex].focus({preventScroll:true})
+ if(actionIndex>=0)(panel.querySelectorAll('button')[actionIndex]||panel.querySelector('button')).focus({preventScroll:true})
 }
 function home(){
  main.innerHTML=`<div id="hero" role="region" aria-label="Featured anime">
@@ -246,19 +264,23 @@ function nextArtwork(img){
   img.parentNode.classList.add('failed')
  }
 }
+function cardBookmark(i){
+ const has=saved.includes(i)
+ const label=has?'Remove from My List':'Add to My List'
+ return `<button class="card-save save${i}" aria-pressed="${has}" aria-label="${label}" title="${label}" onclick="save(${i})">
+    ${bookmarkIcon()}
+   </button>`
+}
 function continueCard(i){
  const c=catalog[i],p=WatchHistory.latest(i),title=esc(c.name)
  const action=p?'showEpisodes('+i+','+p.arc+')':'continueTitle('+i+')'
  return `<div class="card continuing" data-id="${i}" data-episode="${p?.episode??''}">
   <button class="resume-art" data-continue="${i}" onclick="${action}">
-   <span class="pic">${cardArt(i,true)}
-    <span class="resume-copy">
-     <span class="resume-play">${icon('play')}</span>
-     <strong>${title}</strong>
-     <span class="resume-meta"><span class="resume-number"></span><span class="resume-status"></span></span>
-     <span class="resume-title"></span>
-    </span>
-    <span class="watch-line"></span>
+   <span class="pic">${cardArt(i,false)}<span class="watch-line"></span></span>
+   <span class="card-copy">
+    <strong>${title}</strong>
+    <span class="resume-meta"><span class="resume-number"></span><span class="resume-status"></span></span>
+    <span class="resume-title"></span>
    </span>
   </button>
   <button class="resume-remove" aria-label="Remove ${title} from Continue Watching" onclick="ContinueRow.remove(${i})">${icon('close')}</button>
@@ -268,12 +290,11 @@ function cards(list,continuing=false,wide=false){
  if(continuing)return list.map(continueCard).join("")
  return list.map(i=>{
   const c=catalog[i]
-  const title=esc(c.name),has=saved.includes(i)
-  const label=has?'Remove from My List':'Add to My List'
+  const title=esc(c.name)
   const genres=esc(c.genres.slice(0,2).join(' · '))
   const art=`<span class="pic">${cardArt(i,wide)}
    ${!wide&&genres?`<span class="preview">${genres}</span>`:''}</span>`
-  const info=cardInfo(i)
+  const info=page===4&&!wide?browseInfo(i):cardInfo(i)
   return `<div class="card ${wide?'landscape':'poster'}" data-id="${i}">
    <button class="card-open" data-id="${i}" onclick="details(${i})" title="${title}">
     ${art}
@@ -281,17 +302,15 @@ function cards(list,continuing=false,wide=false){
      ${wide&&genres?`<span class="card-genres">${genres}</span>`:''}
     </span>
    </button>
-   <button class="card-save save${i}" aria-label="${label}" title="${label}" onclick="save(${i})">${icon(has?'check':'plus')}</button>
+   ${cardBookmark(i)}
   </div>`
  }).join('')
 }
 function row(label,list,continuing=false){
  if(!list.length)return ''
  return `<section class="collection"><div class="heading"><h2><button aria-expanded="false" onclick="expandRow(this)">${label}</button></h2>
- <div class="row-actions">
- <div class="paging">${round('left','Scroll left','shiftRail(this,-1)')}${round('right','Scroll right','shiftRail(this,1)')}</div>
- <button class="see-all" aria-label="See All ${label}" aria-expanded="false" onclick="expandRow(this)"><span>See All</span>${icon('right')}</button></div></div>
- <div class="rail${continuing?' resume-grid':''}" onscroll="paging(this)" onwheel="scrollCards(event)">${cards(list,continuing)}</div></section>`
+ <button class="see-all" aria-label="View More ${label}" aria-expanded="false" onclick="expandRow(this)">View More</button></div>
+ <div class="rail${continuing?' resume-grid':''}" onwheel="scrollCards(event)">${cards(list,continuing)}</div></section>`
 }
 // Accumulate quick wheel steps against the destination while smooth scrolling catches up.
 const wheelTargets=new WeakMap()
@@ -323,7 +342,7 @@ function paging(rail){
  controls.firstElementChild.disabled=rail.scrollLeft<2
  controls.lastElementChild.disabled=rail.scrollLeft>=max-2
 }
-function updateRails(){document.querySelectorAll('.rail').forEach(paging)}
+function updateRails(){document.querySelectorAll('.suggestions.rail').forEach(paging)}
 function shiftRail(btn,dir){
  const rail=btn.closest('section').querySelector('.rail')
  rail.scrollBy({left:dir*rail.clientWidth*.8})
@@ -333,12 +352,11 @@ function expandRow(btn){
  const expanded=rail.classList.toggle('grid')
  const heading=rail.previousElementSibling.querySelector('h2 button')
  const toggle=rail.previousElementSibling.querySelector('.see-all')
- const label=expanded?'Show Less':'See All'
+ const label=expanded?'Show Less':'View More'
  heading.setAttribute('aria-expanded',expanded)
  toggle.setAttribute('aria-expanded',expanded)
  toggle.setAttribute('aria-label',label+' '+heading.textContent)
- toggle.firstElementChild.textContent=label
- paging(rail)
+ toggle.textContent=label
 }
 function collections(){
  const seeds=[...new Set([...recent,...saved])]
@@ -397,14 +415,12 @@ function render(){
  const preset=route==='series'?'SERIES':route==='movies'?'MOVIE':''
  page=preset||route==='search'?4:navigation.find(([id])=>routes[id]===route)?.[0]??0
  document.title=tabs[page]+' · Wano'
- document.querySelectorAll('nav [data-route]').forEach(btn=>btn.setAttribute('aria-current',btn.dataset.route===routes[page]?'page':'false'))
+ markNavigation(false)
  alignNav()
  if(page===5)Dashboard.render()
  else if(!page)home()
  else{
-  main.innerHTML=`<section class="library${page===4?' browse-page':''}"><h1>${tabs[page]}</h1>
-  ${page===4?`<label>${icon('search')}<input type="search" placeholder="Search anime by title or genre" aria-label="Search by title or genre"></label>`:''}
-  ${page===4?advanced():''}
+  main.innerHTML=`<section class="library ${page===4?'browse-page':'saved-page'}" aria-label="${tabs[page]}">${page===4?advanced():''}
   <div class="results" aria-live="polite"></div></section>`
   if(preset)$('#format').value=preset
   grid()
@@ -412,18 +428,36 @@ function render(){
  }
  scrollTo(0,0)
 }
+// A modal makes its siblings inert. Keep the same, working navigation inside
+// full-page dialogs and return it before focus is restored on close.
+const sidebar=$('header')
+function markNavigation(settings){
+ for(const button of sidebar.querySelectorAll('[data-route]')){
+  button.setAttribute('aria-current',!settings&&button.dataset.route===routes[page]?'page':'false')
+ }
+ const gear=sidebar.querySelector('#db-settings')
+ gear.setAttribute('aria-current',settings?'page':'false')
+ gear.title=settings?'Close settings':'Settings'
+}
+function restoreSidebar(){
+ if(sidebar.parentNode!==modal)return
+ main.before(sidebar)
+ markNavigation(false)
+}
+modal.addEventListener('beforetoggle',event=>{
+ if(event.newState==='closed')restoreSidebar()
+})
 function show(html){
  if(!modal.open)opener=document.activeElement
+ restoreSidebar()
  modal.innerHTML=round('close','Close','modal.close()','close')+html
  modal.querySelector('article').insertAdjacentHTML('beforeend','<div class="feedback" role="status"></div>')
+ const settings=modal.querySelector('.studio')
+ if(settings||modal.querySelector('.episode-list')){
+  markNavigation(Boolean(settings))
+  modal.append(sidebar)
+ }
  if(!modal.open)modal.showModal()
-}
-function previewMeta(i){
- const c=catalog[i]
- const time=c.type==='Movie'?runtimeText(c.duration):c.episodes?c.episodes+' episodes':c.type
- const parts=[c.year||c.release?.slice(0,4),time,...c.genres.slice(0,2)].filter(Boolean)
- return '<div class="meta">'+(c.score?'<span><b>★</b> '+esc(String(c.score))+'%</span>':'')+
-  parts.map(part=>'<span>'+esc(String(part))+'</span>').join('')+'</div>'
 }
 function setupDetailTabs(root){
  const tabs=[...root.querySelectorAll('[role=tab]')]
@@ -448,45 +482,7 @@ function setupDetailTabs(root){
  })
  select(tabs[0])
 }
-function details(i){
- const c=catalog[i],text=esc(c.description||desc[i]||'')
- show(`<article class="title-preview">
- <div class="title-hero">
-  ${media(i,true)}
-  <div class="title-mark">${$('#brand svg').outerHTML}</div>
-  <div class="title-copy">
-   <h2 id="dialog-title">${esc(c.name)}</h2>
-   ${previewMeta(i)}
-   <p class="synopsis">${text}</p>
-  </div>
-  <div class="preview-controls">${actions(i,true)}</div>
- </div>
- <section class="title-info">
-  <div class="detail-heading">
-   <div role="tablist" aria-label="Title information">
-    <button role="tab" id="tab-similar" aria-controls="similar">More Like This</button>
-    <button role="tab" id="tab-cast" aria-controls="characters">Characters</button>
-    <button role="tab" id="tab-about" aria-controls="about">About</button>
-   </div>
-   <div class="paging" hidden>${round('left','Scroll left','shiftRail(this,-1)')}${round('right','Scroll right','shiftRail(this,1)')}</div>
-  </div>
-  <div role="tabpanel" id="similar" aria-labelledby="tab-similar" class="suggestions rail" onscroll="paging(this)" onwheel="scrollCards(event)"></div>
-  <div role="tabpanel" id="characters" aria-labelledby="tab-cast" class="cast" tabindex="0" hidden></div>
-  <div role="tabpanel" id="about" aria-labelledby="tab-about" tabindex="0" hidden>
-   <div class="title-story">
-    <h3>About ${esc(c.name)}</h3><p class="full-story">${text}</p>
-    ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
-   </div>
-   <div id="facts"></div>
-  </div>
-  <div class="detail-status" role="status"></div>
- </section></article>`)
- const root=modal.querySelector('.title-preview')
- setupDetailTabs(root)
- applyLogo(i,root.querySelector('#dialog-title'))
- syncTrailer(i)
- loadFacts(i)
-}
+function details(i){return showEpisodes(i)}
 function finish(i){
  recent=recent.filter(n=>n!==i)
  modal.close()
@@ -494,6 +490,7 @@ function finish(i){
  refreshPersonal(i)
 }
 function refreshPersonal(i){
+ if(page===4)markBrowseCards()
  if(!page){
   collections()
   if(features[slide]===i)$('#feature .actions').outerHTML=actions(i)
@@ -519,13 +516,74 @@ function record(i){
  refreshPersonal(i)
 }
 function profileSettings(){
- show(`<article class="profile"><h2 id="dialog-title">Settings</h2><p>${saved.length} saved · ${recent.length} recently opened</p>
- <p>${limited?'Storage is limited. Changes may be lost on reload.':'Your list and recent titles stay on this device.'} Dekoy saves episode progress on this device. External services manage their own playback history.</p>
- <button class="ts-button" onclick="modal.close();go(3)">${icon('list')} My List</button></article>`)
- LibraryTransfer.mount(modal.querySelector('.profile'))
- LocalPlayer.mount(modal.querySelector(".profile"))
+ if(modal.open&&modal.querySelector('.studio'))return modal.close()
+ const links=[
+  ['Playback','M4 3h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M10 8l6 4-6 4Z'],
+  ['Smart Stream','M4 9v6M8 5v14M12 2v20M16 6v12M20 9v6'],
+  ['Subtitle providers','M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M10 10a2.5 3 0 1 0 0 4M18 10a2.5 3 0 1 0 0 4'],
+  ['Library','M4 4v16M9 4v16M14 5l6 15']
+ ]
+ show(`<article class="profile studio">
+  <div class="studio-side">
+   <h2 id="dialog-title">Settings</h2>
+   <label>${icon('search')}<input type="search" aria-label="Search settings" placeholder="Search settings"></label>
+   <div role="navigation" aria-label="Settings sections">
+    ${links.map(([name,path])=>`<button><svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${path}"/></svg>${name}</button>`).join('')}
+   </div>
+   <small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>${limited?'Storage is limited':'Saved on this device'}</small>
+  </div>
+  <div class="studio-body">
+   <p role="status" hidden>No matching settings. Try “source” or “subtitles”.</p>
+   <section data-find="video autoplay sync arabic source"><h3>Playback</h3></section>
+   <section data-find="torrent p2p"><div class="studio-heading"><h3>Smart Stream</h3><button data-all>Enable all</button></div>
+    <p>Choose which providers DEKOY checks for each episode.</p>
+    <div class="provider-options-grid"></div>
+    <p class="studio-note">${icon('info')}<small>Smart Stream uses P2P. Other peers can see your IP address and receive pieces of the video.</small></p>
+   </section>
+   <section data-find="arabic captions api keys opensubtitles animetosho subdl subsource wyzie"><h3>Subtitle providers</h3></section>
+   <section data-find="history backup"><h3>Library</h3>
+    <div class="studio-row"><div><strong>My List</strong><p>${saved.length} saved · ${recent.length} recently opened</p></div>
+    <button onclick="modal.close();go(3)">Open My List</button></div>
+   </section>
+  </div>
+ </article>`)
+ const root=modal.querySelector('.studio')
+ const body=root.querySelector('.studio-body')
+ const sections=[...body.querySelectorAll('[data-find]')]
+ const buttons=[...root.querySelectorAll('[role=navigation] button')]
+ const search=root.querySelector('input')
+ LibraryTransfer.mount(sections[3])
+ LocalPlayer.mount(root)
+ modal.scrollTop=0
+ function update(){
+  const shown=sections.filter(s=>!s.hidden)
+  const top=root.getBoundingClientRect().top
+  let current=shown.findLast(s=>s.getBoundingClientRect().top-top<root.clientHeight*.25)||shown[0]
+  if(root.scrollTop>0&&root.scrollTop+root.clientHeight>=root.scrollHeight-1)current=shown.at(-1)
+  buttons.forEach((b,n)=>b.setAttribute('aria-current',String(sections[n]===current)))
+ }
+ function filter(){
+  const q=search.value.trim().toLowerCase()
+  for(const s of sections)s.hidden=!(s.dataset.find+' '+s.textContent.toLowerCase()).includes(q)
+  body.firstElementChild.hidden=sections.some(s=>!s.hidden)
+  root.scrollTop=0
+  update()
+ }
+ search.oninput=filter
+ buttons.forEach((button,n)=>button.onclick=()=>{
+  if(search.value){search.value='';filter()}
+  sections[n].scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
+ })
+ root.onscroll=update
+ update()
+ root.tabIndex=-1
+ root.focus({preventScroll:true})
 }
 modal.onclose=()=>{
+ if(!modal.open){
+  restoreSidebar()
+  modal.replaceChildren()
+ }
  if(page===5&&!modal.open)Dashboard.render()
  if(opener&&!opener.isConnected){
   const replacement=opener.dataset.id?$('.card[data-id="'+opener.dataset.id+'"]'):$('#hero .ts-button')
@@ -565,8 +623,19 @@ document.addEventListener('keydown',e=>{
 $('nav').innerHTML=navigation.map(([i,glyph])=>
  `<button data-route="${routes[i]}" aria-label="${tabs[i]}" onclick="go(${i})">${navIcon(glyph)}</button>`
 ).join('')
+// Match the joined corners to the opening direction, including dynamically mounted selects.
+function positionPicker(event){
+ const field=event.target
+ if(!(field instanceof HTMLSelectElement)||field.multiple||field.matches(':open'))return
+ const rect=field.getBoundingClientRect()
+ field.classList.toggle('picker-above',innerHeight-rect.bottom<innerHeight*.45&&rect.top>innerHeight-rect.bottom)
+}
+if(CSS.supports('selector(select:open)')&&CSS.supports('appearance:base-select')){
+ for(const name of ['pointerdown','focusin','keydown'])document.addEventListener(name,positionPicker,true)
+}
+
 window.onhashchange=render
 window.onresize=()=>{alignNav();updateRails()}
 render()
 document.fonts.ready.then(alignNav)
-if(limited)notify('Some saved data could not be loaded.')
+if(limited)notify('Some saved data could not be loaded.','warning')

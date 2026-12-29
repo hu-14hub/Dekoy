@@ -26,6 +26,7 @@ const WatchHistory=(()=>{
   const item=entry(i,n)
   const tile=document.querySelector('[data-watch="'+i+'-'+n+'"]')
   if(tile){
+   tile.classList.toggle('done',Boolean(item?.done))
    tile.style.setProperty('--played',bar(item)+'%')
    tile.querySelector('.watch-state').textContent=item?.done?'Watched':item?.position?'In progress':''
   }
@@ -175,22 +176,7 @@ const ContinueRow=(()=>{
    const ep=rows[index]
    card.episode=ep
    paint(i)
-   const frame=card.querySelector('.image')
-   const img=frame.querySelector('img')
-   const sources=[...new Set([ep.still?.replace('/original_untouched/','/medium_landscape/'),ep.still,ep.alternate,img?.getAttribute('src'),...JSON.parse(img?.dataset.backup||'[]')].filter(Boolean))]
-   if(!sources.length||sources[0]===img?.getAttribute('src'))return
-   const still=new Image()
-   still.alt=''
-   still.decoding='async'
-   still.dataset.backup=JSON.stringify(sources.slice(1))
-   still.onerror=()=>nextArtwork(still)
-   still.onload=()=>frame.classList.add('ready')
-   frame.classList.remove('failed')
-   if(img){
-    img.onload=img.onerror=null
-    img.replaceWith(still)
-   }
-   else frame.prepend(still)
+   // Keep portrait artwork when the episode metadata arrives.
    still.src=sources[0]
   }catch{/* Keep the series artwork and the saved episode number. */}
  }

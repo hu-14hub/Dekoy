@@ -2,9 +2,11 @@
 
 ## Install
 
-Run DEKOY-0.20.6-windows-x64-setup.exe as your Windows user on Windows 10 or 11 x64. Open **DEKOY Desktop** from Start. Installation uses %LOCALAPPDATA%\Programs\DEKOY Desktop. Close DEKOY before running setup again to repair or update the installed files. The application uses the same desktop profile, library configuration and port 4180 as the development shell.
+Run DEKOY-0.21.11-windows-x64-setup.exe as your Windows user on Windows 10 or 11 x64. Open **DEKOY Desktop** from Start. Installation uses %LOCALAPPDATA%\Programs\DEKOY Desktop. Close DEKOY before running setup again to repair or update the installed files. The application uses the same desktop profile, library configuration and port 4180 as the development shell.
 
 The package includes all nine Anime4K GLSL files with their original MIT notices, the Windows shell, the Direct3D player and libmpv 0.42.0 LGPL, WebView2Loader, the Microsoft [offline Evergreen WebView2 installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution), a private Node.js 26.14.0 runtime and the application assets. It reuses a registered WebView2 runtime when present. Installation and local playback require no separate dependency downloads. Online discovery, remote streams and trailers still require connectivity. No episodes or private source configuration are distributed.
+
+Open **Profile → Subtitle providers** to choose providers and manage Windows-encrypted keys. During episode playback, press **C** to select an Arabic track or find subtitles. The installer leaves provider preferences and personal keys in the Windows user profile.
 
 AutoSync runs locally using the packaged Silero VAD v6.3 model, ONNX Runtime CPU 1.32.0, license notices and x64 Visual C++ runtime libraries in the vad directory. Open Subtitle settings > AutoSync during playback to choose Automatic, Offset only or Off. Audio-based matching requires Windows build 20348 or newer and audible playback. Reference-track matching can work without audio capture.
 
@@ -17,7 +19,7 @@ Remove **DEKOY** through Settings → Apps. The uninstaller leaves shared WebVie
 Use a 64-bit build shell with Microsoft-signed Visual C++ 14.50 or newer runtime files in the Visual Studio VCToolsRedistDir or the installed x64 redistributable. From a Git checkout on Windows x64 with PowerShell, Git, curl.exe and tar.exe, run the following command.
 
 ~~~powershell
-.\native\Packaging\build.ps1 -Version 0.20.6
+.\native\Packaging\build.ps1 -Version 0.21.11
 ~~~
 
 The first build requires internet access. The script verifies pinned downloads, builds a dedicated executable that launches runtime\node.exe by absolute path, and creates the NSIS installer and SHA-256 checksum under dist. Each build packages tracked application files from the working tree. Review local changes first. The build cache is under native\DekoyPlayer\build. Update the pinned runtime versions, URLs and checksums together when refreshing dependencies.

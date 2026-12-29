@@ -6,13 +6,33 @@
 }
 .trailer-action:hover{transform:scale(1.035)}
 .trailer-action svg{width:1.25em;height:1.25em}
-dialog:has(.trailer-stage){width:min(92vw,148dvh,1780px);max-height:95dvh;background:#000}
-.trailer-stage p{padding:40px;line-height:1.5}
-.trailer-stage{color:white;background:black}
-.trailer-bar{display:flex;align-items:center;gap:18px;padding:12px 18px;background:linear-gradient(115deg,#263347,#151720)}
-.trailer-bar strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.trailer-bar span{font-weight:450;color:#bcbcc3}
-.trailer-bar button{padding:9px 16px 9px 10px;gap:4px}
-.trailer-stage iframe{display:block;border:0;width:100%;height:min(51.75vw,calc(95dvh - 68px),1001px)}
-@media(max-width:780px){.trailer-bar{font-size:14px;padding:10px;gap:10px}}
+dialog:has(> .trailer-stage){
+ width:min(91vw,calc((100dvh - 116px)*16/9));max-width:none;max-height:100dvh;
+ background:transparent;border-radius:0;box-shadow:none;overflow:visible
+}
+dialog:has(> .trailer-stage)::backdrop{background:#030304f2;backdrop-filter:blur(40px)}
+.trailer-stage{font-family:Nunito,sans-serif;color:white;padding-bottom:18px}
+.trailer-stage p{padding:24px;line-height:1.5}
+.trailer-bar{display:flex;align-items:center;gap:16px;margin-bottom:14px;height:44px}
+.trailer-bar strong{
+ font-size:clamp(20px,2vw,36px);font-weight:900;
+ overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+.trailer-bar span{
+ flex:none;color:#bdbdc4;font-weight:600;font-size:clamp(14px,1.1vw,20px);
+ border-left:1px solid #ffffff40;padding-left:16px
+}
+.trailer-bar button{flex:none;width:44px;height:44px;margin:0 -10px 0 auto}
+.trailer-bar button svg{width:26px;height:26px;stroke-width:2.2}
+.trailer-bar button:hover svg{transform:scale(1.13)}
+.trailer-stage iframe{
+ display:block;width:100%;height:auto;aspect-ratio:16/9;border:0;border-radius:12px;
+ background:black;box-shadow:0 16px 60px #0009
+}
+@media(max-width:510px),(max-height:480px){
+ .trailer-bar{gap:8px;margin-bottom:6px}
+ .trailer-bar span{padding-left:8px}
+ .trailer-stage{padding-bottom:0}
+ dialog:has(> .trailer-stage){width:min(91vw,calc((100dvh - 72px)*16/9))}
+}
 @media(max-width:510px){.title-preview .actions .trailer-action{padding:0 10px;gap:5px}}

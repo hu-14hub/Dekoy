@@ -96,7 +96,9 @@ async function test(){
   await wait('Play S21 E1')
   assert.equal(await select.locator('option').count(),7)
   assert.equal(await select.locator('option[value=torrent]').count(),1)
+  const openOptions=()=>panel.locator('[data-play]:enabled').click({button:'right'})
   const start=async label=>{
+   await openOptions()
    if(label)await select.selectOption({label})
    if(await panel.locator('.restart').isVisible())await panel.locator('.restart').click()
    else await button.click()
@@ -117,6 +119,7 @@ async function test(){
    await wait(/(Play|Resume) S21 E1/)
   }
   assert(requests.some(r=>r.endsWith('.ts'))&&requests.some(r=>r.endsWith('.m4s')))
+  await openOptions()
   await select.selectOption({label:'Unavailable'})
   await button.click()
   await panel.getByText(/Cannot play/).waitFor()
@@ -127,7 +130,9 @@ async function test(){
   await stop()
   await wait('Resume S21 E2')
   await page.locator('.episode-list li button').nth(1).press('ArrowRight')
+  await openOptions()
   await select.selectOption('picker')
+  await page.keyboard.press('Escape')
   await wait('Choose local file')
   await panel.getByText(/expired/).waitFor()
   data['21:894']=[source('video.mp4','Refreshed')]
@@ -139,7 +144,9 @@ async function test(){
   assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth))
   await page.keyboard.press('Escape')
   await page.evaluate(()=>showEpisodes(8))
+  await openOptions()
   await select.selectOption('picker')
+  await page.keyboard.press('Escape')
   await wait('Choose local file')
   await page.keyboard.press('Escape')
   assert.deepEqual(errors,[])

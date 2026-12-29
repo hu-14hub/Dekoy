@@ -22,7 +22,7 @@ const {createDekoyServer}=require('../serve.cjs')
   const left=rail=>rail.evaluate(el=>el.scrollLeft)
   const wheel=async(rail,delta)=>{
    const box=await rail.boundingBox()
-   await p.mouse.move(box.x+10,box.y+60)
+   await p.mouse.move(box.x+box.width/2,box.y+60)
    await p.mouse.wheel(0,delta)
   }
   const native=async(rail,deltaY,options={})=>rail.evaluate((el,init)=>
@@ -59,8 +59,11 @@ const {createDekoyServer}=require('../serve.cjs')
   await p.evaluate(()=>{
    for(const i of [6,4,5,1,2])WatchHistory.save({i,aniId:catalog[i].aniId,episode:1,numbers:[1,2],index:0,arc:false},780,1440)
   })
+  // Five portrait cards fit at 900px. Exercise overflow on a smaller viewport.
+  await p.setViewportSize({width:520,height:620})
   await checkRail(p.locator('.resume-grid'))
   await checkRail(p.locator('[data-row="Picked for You"] .rail'))
+  await p.setViewportSize({width:900,height:620})
   await p.emulateMedia({reducedMotion:'no-preference'})
   await p.evaluate(()=>showEpisodes(0,true))
   const selected=p.locator('.episode-list [aria-pressed=true][data-watch]')

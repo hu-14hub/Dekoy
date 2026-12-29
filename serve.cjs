@@ -13,7 +13,7 @@ function createDekoyServer(player=require('./player-process.cjs').createPlayer()
   if(req.url==='/player')return player.handle(req,res)
   const name=req.url.split('?')[0].slice(1)||'index.html'
   const fail=()=>res.writeHead(404).end()
-  if(!/^(?:index\.html|Manrope\.ttf|(?:anilist\/)?[\w-]+\.(?:js|css)|(?:art|logos)\/[\w.-]+\.(?:jpg|png|svg|webp))$/.test(name))return fail()
+  if(!/^(?:index\.html|(?:Manrope|Nunito)\.ttf|(?:anilist\/)?[\w-]+\.(?:js|css)|(?:art|logos)\/[\w.-]+\.(?:jpg|png|svg|webp))$/.test(name))return fail()
   fs.readFile(path.join(__dirname,name),(error,data)=>{
    if(error)return fail()
    res.writeHead(200,{'X-Dekoy':'local','Content-Security-Policy':"frame-ancestors 'none'",'Content-Type':types[path.extname(name).slice(1)],'Cache-Control':'no-cache'})

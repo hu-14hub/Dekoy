@@ -103,8 +103,48 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   throw error
  }
 }
+// Share the native player's [Subtitles] preference without changing its other rows.
+// Windows profile files are either single-byte or BOM-prefixed UTF-16LE.
+async function syncPreference(enabled){
+ if(enabled!==undefined&&typeof enabled!=='boolean')throw Error('Invalid AutoSync preference')
+ const fs=require('node:fs/promises')
+ const dir=path.join(process.env.LOCALAPPDATA,'Dekoy')
+ const file=path.join(dir,'subtitles.ini')
+ let bytes
+ try{bytes=await fs.readFile(file)}catch(error){
+  if(error.code!=='ENOENT')throw error
+  bytes=Buffer.alloc(0)
+ }
+ const encoding=bytes[0]===255&&bytes[1]===254?'utf16le':'latin1'
+ const lines=bytes.toString(encoding).split(/\r?\n/)
+ const header=lines.findIndex(line=>line.trim().toLowerCase()==='[subtitles]')
+ let end=header+1
+ if(header<0)end=lines.length
+ else while(end<lines.length&&!lines[end].trim().startsWith('['))end++
+ const find=key=>lines.findIndex((line,i)=>i>header&&header>=0&&i<end&&line.split('=')[0].trim().toLowerCase()===key)
+ const index=find('autosync'),prior=find('previousautosync')
+ const read=i=>Number.parseInt(lines[i]?.split('=')[1],10)
+ const mode=[1,2].includes(read(index))?read(index):0
+ if(enabled===undefined||enabled===(mode!==2))return mode
+ const next=enabled?(read(prior)===1?1:0):2
+ if(header<0)lines.splice(end++,0,'[Subtitles]')
+ if(index>=0)lines[index]='AutoSync='+next
+ else lines.splice(end++,0,'AutoSync='+next)
+ if(!enabled){
+  if(prior>=0)lines[prior]='PreviousAutoSync='+mode
+  else lines.splice(end,0,'PreviousAutoSync='+mode)
+ }
+ await fs.mkdir(dir,{recursive:true})
+ const tmp=file+'.'+require('node:crypto').randomUUID()
+ try{
+  await fs.writeFile(tmp,lines.join('\r\n').replace(/(?:\r\n)+$/,'')+'\r\n',{encoding,flag:'wx'})
+  await fs.rename(tmp,file)
+ }finally{await fs.rm(tmp,{force:true})}
+ return next
+}
 function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent){
  const settings=process.argv.includes('--desktop')?require('./streaming/subtitle-settings.cjs').createSubtitleSettings():null
+ let syncQueue=Promise.resolve()
  const releaseLookup=discovery??createMultiProvider()
  let torrent=null
  async function releaseTorrent(job){
@@ -314,6 +354,12 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   const {action}=request
   let {value}=request
   if(action!=='subtitle-key'&&body.length>512)return reply(413,{message:'Request too large.'})
+  if(settings&&action==='sync-preference'){
+   const task=syncQueue.then(()=>syncPreference(value))
+   syncQueue=task.catch(()=>{})
+   try{return reply(200,{mode:await task})}
+   catch{return reply(400,{message:'AutoSync preference unavailable.'})}
+  }
   if(settings&&['subtitle-settings','subtitle-enabled','subtitle-key','subtitle-remove'].includes(action)){
    try{return reply(200,{providers:await settings.run(action,value)})}
    catch{return reply(400,{message:'Could not update subtitle providers.'})}

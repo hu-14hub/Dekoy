@@ -23,7 +23,7 @@ function imageFallback(img,i){
 }
 function localHome(){return row('Popular Series',[1,4,6,5,2,3,0])+row('Anime Movies',movies)}
 function warning(error,retry){
- return `<div class="statusline" role="status">${esc(AniError.describe(error))} <button onclick="${retry}">Retry</button></div>`
+ return `<div class="statusline" role="status">${loadError(AniError.describe(error),retry)}</div>`
 }
 const cachedNote='<div class="statusline">Showing cached AniList results.</div>'
 async function discover(){
@@ -48,27 +48,48 @@ async function discover(){
  updateRails()
 }
 function advanced(){
+ const names={TV:'TV Series',TV_SHORT:'TV Short',ONA:'ONA',OVA:'OVA',POPULARITY_DESC:'Most popular',SCORE_DESC:'Highest rated',TRENDING_DESC:'Trending',START_DATE_DESC:'Newest',START_DATE:'Oldest',TITLE_ROMAJI:'Title A–Z'}
  function select(id,label,values){
-  return `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${values.map(v=>`<option value="${v}">${({TV:'TV',TV_SHORT:'TV Short',OVA:'OVA',ONA:'ONA',SCORE_DESC:'Highest rated',POPULARITY_DESC:'Most popular',TRENDING_DESC:'Trending',START_DATE_DESC:'Newest',TITLE_ROMAJI:'Title A–Z'})[v]||human(v)}</option>`).join('')}</select>`
+  return `<label>${label}<select id="${id}" onchange="browse()"><option value="">${id==='sort'?'Accuracy':'Any'}</option>${values.map(v=>`<option value="${v}">${names[v]||human(v)}</option>`).join('')}</select></label>`
  }
- return `<div class="browse-tools">
-  <div class="categories" role="group" aria-label="Category">
-   ${[['','All'],['SERIES','Series'],['MOVIE','Movies']].map(([value,name])=>
-    `<button data-format="${value}" onclick="$('#format').value=this.dataset.format;browse()">${name}</button>`).join('')}
+ const years=Array.from({length:new Date().getFullYear()-1914},(_,n)=>String(new Date().getFullYear()+2-n))
+ return `<div class="advanced" id="browse-filters" role="search" aria-label="Browse anime">
+  <div>
+   <label>Title<span class="query">${icon('search')}<input type="search" placeholder="Any" aria-label="Search by title or genre"></span></label>
+   ${select('genre','Genre',MediaModel.genres)}${select('year','Year',years)}${select('season','Season',['WINTER','SPRING','SUMMER','FALL'])}
   </div>
-  <button class="filter-toggle" aria-expanded="false" aria-controls="browse-filters"
-   onclick="this.setAttribute('aria-expanded',String(!$('#browse-filters').toggleAttribute('hidden')))">${icon('filters')}Filters</button>
-  <div class="sort-shell" onchange="browse()">${icon('sort')}${select('sort','Sort by',MediaModel.sorts)}</div>
- </div>
- <div class="advanced" id="browse-filters" hidden onchange="browse()">
- ${select('genre','Genre',MediaModel.genres)}${select('format','Format',['SERIES',...MediaModel.kinds])}
- ${select('season','Season',['WINTER','SPRING','SUMMER','FALL'])}
- ${select('year','Year',Array.from({length:new Date().getFullYear()-1914},(_,n)=>String(new Date().getFullYear()+2-n)))}
- ${select('status','Status',MediaModel.statuses)}
- <button onclick="go(4)">Reset</button></div>`
+  <div>
+   ${select('format','Format',['SERIES',...MediaModel.kinds])}${select('status','Status',MediaModel.statuses)}
+   ${select('sort','Sort',[...MediaModel.sorts,'START_DATE'])}
+   <span class="catalog-actions">
+    <button title="Larger posters" aria-label="Larger posters" aria-pressed="false" onclick="this.ariaPressed=String(this.closest('.browse-page').classList.toggle('large'))">
+     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
+    </button>
+    <button title="Clear filters" aria-label="Clear filters" onclick="clearBrowse()">
+     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>
+    </button>
+   </span>
+  </div></div>`
+}
+function clearBrowse(){
+ for(const field of document.querySelectorAll('#browse-filters :is(input,select)'))field.value=''
+ browse()
+}
+function browseInfo(i){
+ const c=catalog[i]
+ const type=c.format==='TV_SHORT'?'TV Short':c.format&&c.format!=='TV'&&c.format!=='MOVIE'?c.format:c.type==='Movie'?'Movie':'TV Series'
+ return `<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 5h18v16H3zM3 10h18M8 2v6M16 2v6"/></svg>${esc(c.year||'TBA')}</span><span>${esc(type)}${icon(c.type==='Movie'?'film':'series')}</span>`
+}
+function markBrowseCards(){
+ for(const card of document.querySelectorAll('.browse-page .card')){
+  const i=Number(card.dataset.id)
+  const state=WatchHistory.latest(i)?'Watching':saved.includes(i)?'Saved':''
+  card.dataset.state=state
+  card.querySelector('.card-open').title=catalog[i].name+(state?' · '+state:'')
+ }
 }
 function optionsForPage(){
- const q=$('input')?.value.trim()
+ const q=$('#browse-filters input')?.value.trim()
  const genre=MediaModel.genres.find(g=>g.toLowerCase()===q?.toLowerCase())
  const search=genre&&!$('#genre')?.value?undefined:q||undefined
  const format=$('#format')?.value
@@ -83,30 +104,35 @@ let searchTimer,generation=0
 function cancelBrowse(){clearTimeout(searchTimer);generation++}
 function displayList(list,more=false,n=1,message=''){
  const empty=page===3
- $('.results').innerHTML=message+(list.length?`<div class="grid">${cards(list)}</div>`:
- `<div class="empty">${icon(empty?'list':'search')}<h2>${empty?'Your list is empty':'No matches found'}</h2>
- <p>${empty?'Select + on a title to keep it here.':'Try another title or change the filters.'}</p>
- <button class="ts-button" onclick="go(4)">${empty?'Browse':'Clear filters'}</button></div>`)+
+ $('.results').innerHTML=message+(list.length||more?`<div class="grid">${cards(list)}</div>`:
+ `<div class="empty">${empty?navIcon('list'):icon('search')}<h2>${empty?'Your list is empty':'No matches found'}</h2>
+ <p>${empty?'Use the bookmark on any title to save it here.':'Try another title or change the filters.'}</p>
+ <button class="ts-button" onclick="${empty?'go(4)':'clearBrowse()'}">${empty?navIcon('search')+'Browse anime':'Clear filters'}</button></div>`)+
  (more?`<button class="more" onclick="browse(false,${n+1})">Load more</button>`:'')
+ if(page===4)markBrowseCards()
 }
 function offlineMatches(o){
- return Object.values(catalog).filter(c=>
+ const found=Object.values(catalog).filter(c=>
   (!o.search||[c.name,...Object.values(c.title||{}),...c.genres].join(' ').toLowerCase().includes(o.search.toLowerCase()))&&
   (!o.formats||o.formats.includes(c.format||(c.type==='Series'?'TV':'MOVIE')))&&
   (!o.genre||c.genres.includes(o.genre))&&(!o.year||c.year===o.year)&&
   (!o.status||c.status===o.status)&&(!o.season||c.season===o.season)
- ).map(c=>c.id)
+ )
+ const compare={
+  TITLE_ROMAJI:(a,b)=>(a.title?.romaji||a.name).localeCompare(b.title?.romaji||b.name),
+  SCORE_DESC:(a,b)=>(b.score||0)-(a.score||0),
+  POPULARITY_DESC:(a,b)=>(b.popularity||0)-(a.popularity||0),
+  TRENDING_DESC:(a,b)=>(b.trending||0)-(a.trending||0),
+  START_DATE_DESC:(a,b)=>(b.year||0)-(a.year||0),
+  START_DATE:(a,b)=>(a.year||0)-(b.year||0),
+  SEARCH_MATCH:(a,b)=>Number(b.name.toLowerCase().startsWith(o.search.toLowerCase()))-Number(a.name.toLowerCase().startsWith(o.search.toLowerCase()))
+ }[o.sort[0]]
+ if(compare)found.sort(compare)
+ return found.map(c=>c.id)
 }
 function browse(debounce=false,n=1){
  cancelBrowse()
  const token=generation,opts=optionsForPage()
- const sort=$('#sort')
- sort.options[0].textContent=opts.search?'Relevance':'Most popular'
- sort.options[0].hidden=!opts.search
- const format=$('#format').value
- for(const button of document.querySelectorAll('.categories [data-format]')){
-  button.setAttribute('aria-pressed',button.dataset.format===format)
- }
  const prior=n===1?[]:Array.from(document.querySelectorAll('.results .card'),el=>Number(el.dataset.id))
  const more=$('.more')
  if(n===1)$('.results').innerHTML='<div class="statusline">Searching AniList…</div>'
@@ -120,6 +146,7 @@ function browse(debounce=false,n=1){
     const items=[...new Set(result.list)].filter(i=>!prior.includes(i))
     const grid=$('.results .grid')
     grid.insertAdjacentHTML('beforeend',cards(items))
+    markBrowseCards()
     if(result.more){
      more.disabled=false
      more.textContent='Load more'
@@ -152,7 +179,7 @@ async function loadFacts(i){
   heading.setAttribute('aria-label',c.name)
   if(!heading.querySelector('img'))heading.textContent=c.name
   root.querySelector('.title-story h3').textContent='About '+c.name
-  root.querySelector('.meta').outerHTML=previewMeta(i)
+  seriesInfo(root,i)
   const release=c.release?.length===10?new Date(c.release+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'long'}):c.release
   const values=[
    ['Original title',c.title.native],['Studio',c.studios.join(', ')],['Director',c.directors?.join(', ')],

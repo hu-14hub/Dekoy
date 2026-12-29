@@ -71,6 +71,7 @@ const LibraryTransfer=(()=>{
  }
  function mount(profile){
   const box=document.createElement('details')
+  box.open=true
   box.className='local-player'
   box.innerHTML=`<summary>Transfer library</summary>
    <p>Export your list and watch history, or merge a DEKOY export. Existing progress takes priority. Importing reloads the app.</p>

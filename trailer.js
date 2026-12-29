@@ -16,7 +16,10 @@ function playTrailer(i){
  const player=document.createElement('div')
  player.className='trailer-stage'
  const local=location.protocol==='file:'
- player.innerHTML=`<div class="trailer-bar"><button aria-label="Back to details">${icon('left')} Back</button><strong>${esc(catalog[i].name)} <span>· Trailer</span></strong></div>
+ player.innerHTML=`<div class="trailer-bar">
+  <strong>${esc(catalog[i].name)}</strong><span>Official Trailer</span>
+  <button aria-label="Close trailer" title="Back to details">${icon('close')}</button>
+ </div>
  <iframe title="${esc(catalog[i].name)} trailer" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
  if(local){
   player.querySelector('iframe').remove()

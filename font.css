@@ -7,3 +7,15 @@
   src: url("Manrope.ttf") format("truetype");
 }
 :root { --ui-font: "Manrope", "Segoe UI", sans-serif; }
+
+/* Home, library and profile pages use the bundled Nunito variable font. See Nunito-OFL.txt. */
+@font-face {
+  font-family: Nunito;
+  font-weight: 200 1000;
+  font-display: swap;
+  src: url("Nunito.ttf") format("truetype");
+}
+body:has(#hero,.library,#dashboard) > :is(header,main) {
+  --ui-font: Nunito, "Segoe UI", sans-serif;
+  font-family: var(--ui-font);
+}

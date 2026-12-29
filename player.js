@@ -20,33 +20,64 @@ const LocalPlayer=(()=>{
   }
  }catch{}
  function mountPlaybackSettings(profile){
-  const box=document.createElement('section')
+  const box=document.createElement('div')
   box.className='playback-settings'
-  box.setAttribute('aria-label','Playback sources')
-  box.innerHTML=`<strong>Playback sources</strong>
-   <label><span>Default playback source</span>
-    <select>
+  box.innerHTML=`<label class="studio-row"><span><strong>Default source</strong><span class="source-hint"></span></span>
+    <select aria-label="Default playback source">
      <option value="auto">Automatic</option>
-     <option value="torrent">Smart stream (P2P)</option>
+     <option value="torrent">Smart Stream (P2P)</option>
     </select>
    </label>
-   <p></p><div role="status"></div>`
+   <label class="studio-row"><span><strong>Autoplay next episode</strong><span>Continue to the next episode when this one ends.</span></span>
+    <input type="checkbox" aria-label="Autoplay next episode"></label>
+   <label class="studio-row"><span><strong>Arabic AutoSync</strong><span class="sync-hint">Adjust subtitle timing when dialogue drifts out of sync.</span></span>
+    <input type="checkbox" aria-label="Arabic AutoSync" disabled></label>
+   <div role="status"></div>`
   const source=box.querySelector('select')
+  const [auto,sync]=box.querySelectorAll('input')
   const status=box.querySelector('[role=status]')
-  function sync(){
+  const hint=box.querySelector('.sync-hint')
+  function describe(){
    source.value=preferred
-   box.querySelector('p').textContent=preferred==='torrent'?'Smart stream uses P2P. Peers can see your IP and receive pieces.':
-    'Automatic uses the first configured source, then Smart stream (P2P).'
+   box.querySelector('.source-hint').textContent=preferred==='torrent'?'Start each episode with Smart Stream.':'Try configured sources first, then Smart Stream.'
   }
-  source.onchange=()=>{
-   preferred=source.value
-   sync()
+  function save(key,value){
    try{
-    localStorage.setItem(playbackKey,JSON.stringify({source:preferred}))
+    localStorage.setItem(key,value)
     status.textContent='Playback settings saved.'
    }catch{status.textContent='Saved for this session only.'}
   }
-  sync()
+  source.onchange=()=>{
+   preferred=source.value
+   describe()
+   save(playbackKey,JSON.stringify({source:preferred}))
+  }
+  describe()
+  auto.checked=autoplay
+  auto.onchange=()=>{
+   autoplay=auto.checked
+   save('dekoy:autoplay',String(autoplay))
+   if(nowPlaying?.mask&2&&active(current.state))send('countdown',autoplay)
+  }
+  async function preference(value){
+   sync.disabled=true
+   try{
+    const response=await request('sync-preference',value,crypto.randomUUID())
+    if(!response.ok)throw Error()
+    const {mode}=await response.json()
+    if(![0,1,2].includes(mode))throw Error()
+    sync.checked=mode!==2
+    hint.textContent=mode===1?'Apply a single timing offset to Arabic subtitles.':'Adjust subtitle timing when dialogue drifts out of sync.'
+    if(value!==undefined)status.textContent='AutoSync saved for the next video.'
+    sync.disabled=false
+   }catch{
+    if(value!==undefined)sync.checked=!value
+    hint.textContent='AutoSync unavailable. Reopen Settings to retry.'
+   }
+  }
+  sync.onchange=()=>preference(sync.checked)
+  if(location.port==='4180')preference()
+  else hint.textContent='Open DEKOY Desktop to manage AutoSync.'
   profile.append(box)
  }
  const providerKey='dekoy:smart-providers'
@@ -58,13 +89,15 @@ const LocalPlayer=(()=>{
   if(valid.length)enabled=valid
  }catch{}
  function providerSettings(row){
-  const trigger=row.querySelector('.provider-toggle'),menu=row.querySelector('.provider-options')
+  const trigger=row.querySelector('.provider-toggle'),menu=row.querySelector('.provider-options,.provider-options-grid')
   const boxes=[...menu.querySelectorAll('input')]
-  const reset=menu.querySelector('[data-all]')
+  const reset=row.querySelector('[data-all]')
   function sync(){
    const auto=enabled.length===all.length
-   trigger.textContent='Providers · '+(auto?'All':enabled.length===1?providers[enabled[0]]:enabled.length)
-   trigger.title=enabled.map(id=>providers[id]).join(', ')
+   if(trigger){
+    trigger.textContent='Providers · '+(auto?'All':enabled.length===1?providers[enabled[0]]:enabled.length)
+    trigger.title=enabled.map(id=>providers[id]).join(', ')
+   }
    reset.disabled=auto
    for(const input of boxes){
     input.checked=enabled.includes(input.value)
@@ -75,7 +108,7 @@ const LocalPlayer=(()=>{
    enabled=ids
    sync()
    try{localStorage.setItem(providerKey,JSON.stringify(ids))}
-   catch{menu.querySelector('small').textContent='Saved for this session only.'}
+   catch{notify('Saved for this session only.')}
   }
   menu.onchange=()=>save(boxes.filter(box=>box.checked).map(box=>box.value))
   reset.onclick=()=>save(all)
@@ -283,19 +316,16 @@ const LocalPlayer=(()=>{
   return queue
  }
  function mountSubtitleSettings(profile){
-  const box=document.createElement('details')
+  const box=document.createElement('div')
   box.className='subtitle-providers'
-  box.innerHTML=`<summary>Subtitle providers</summary>
+  box.innerHTML=`
    <p>Choose where to find Arabic subtitles for the next episode. Press C during playback to switch tracks.</p>
    <div role="status"></div><fieldset aria-label="Arabic subtitle providers"></fieldset>`
   profile.append(box)
   const rows=box.querySelector('fieldset'),status=box.querySelector('[role=status]')
   const clear=()=>rows.querySelectorAll('input[type=password]').forEach(input=>input.value='')
   profile.closest('dialog')?.addEventListener('close',clear,{once:true})
-  box.ontoggle=()=>{
-   if(!box.open)clear()
-   else if(!rows.disabled)update()
-  }
+  update()
   async function update(action='subtitle-settings',value){
    rows.disabled=true
    status.textContent=value?'Saving…':'Loading…'
@@ -310,7 +340,8 @@ const LocalPlayer=(()=>{
     if(value)rows.querySelector('[data-provider="'+value.id+'"] input').focus({preventScroll:true})
    }catch{
     rows.replaceChildren()
-    status.textContent='Could not load or save settings. Reopen this section to retry.'
+    status.innerHTML=loadError('Could not load or save settings.')
+    status.querySelector('.retry').onclick=()=>update()
    }finally{rows.disabled=false}
   }
   function row({id,name,enabled,requiresKey,saved}){
@@ -318,6 +349,7 @@ const LocalPlayer=(()=>{
    item.dataset.provider=id
    item.innerHTML=`<label><input type="checkbox"><span><strong></strong><small></small></span></label>`
    item.querySelector('strong').textContent=name
+   item.querySelector('label').dataset.initial=name[0]
    item.querySelector('small').textContent=!requiresKey?'No key required':saved?'Key saved':'Key needed'
    const toggle=item.querySelector('input')
    toggle.checked=enabled
@@ -325,10 +357,11 @@ const LocalPlayer=(()=>{
    if(!requiresKey)return item
    const controls=document.createElement('div')
    item.append(controls)
-   function button(text,fn){
+   function button(text,fn,danger=false){
     const b=document.createElement('button')
     b.type='button'
     b.textContent=text
+    if(danger)b.className='key-remove'
     b.setAttribute('aria-label',text+' · '+name)
     b.onclick=fn
     controls.append(b)
@@ -338,7 +371,7 @@ const LocalPlayer=(()=>{
     clear()
     controls.replaceChildren()
     button(saved?'Change key':'Add key',()=>edit(false))
-    if(saved)button('Remove',()=>edit(true))
+    if(saved)button('Remove',()=>edit(true),true)
    }
    function edit(remove){
     clear()
@@ -357,7 +390,7 @@ const LocalPlayer=(()=>{
     const save=button(remove?'Confirm removal':'Save',()=>{
      if(remove)return update('subtitle-remove',{id})
      if(input.reportValidity())update('subtitle-key',{id,key:input.value})
-    })
+    },remove)
     button('Cancel',()=>{reset();controls.firstChild.focus()})
     input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save.click()}}
     ;(remove?save:input).focus()
@@ -367,12 +400,21 @@ const LocalPlayer=(()=>{
   }
  }
  function mount(profile){
-  if(!supported)return
+  const [playback,streams,subtitles]=profile.querySelectorAll('[data-find]')
+  streams.querySelector('.provider-options-grid').innerHTML=all.map(id=>
+   `<label><span aria-hidden="true">${providers[id][0]}</span>${providers[id]}<input type="checkbox" value="${id}"></label>`).join('')
+  providerSettings(streams)
+  if(supported&&location.port==='4180')mountSubtitleSettings(subtitles)
+  else subtitles.insertAdjacentHTML('beforeend','<p>Open DEKOY Desktop to manage Arabic subtitle providers and API keys.</p>')
+  if(!supported){
+   playback.insertAdjacentHTML('beforeend','<p>Open DEKOY Desktop for local playback and source settings.</p>')
+   return
+  }
   panel=document.createElement('section')
   panel.className='local-player'
   panel.setAttribute('aria-label','Dekoy Player')
-  panel.innerHTML=`<div class="local-row"><strong>Dekoy Player</strong>
-   <button data-player="open">Open local video</button><button data-player="stop" hidden>Stop</button></div>
+  panel.innerHTML=`<div class="studio-banner"><strong>DEKOY Player</strong><p>Play a video from this device.</p>
+   <button data-player="open"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M3 19V5h7l2 3h9v11Z"/></svg>Open local video</button><button data-player="stop" hidden>Stop</button></div>
    <div data-player="status" role="status"></div>
    <div data-player="controls" hidden>
     <div class="local-row"><input aria-label="Seek in seconds" type="range" min="0" step="0.1" data-player="seek"><span data-player="time"></span></div>
@@ -380,9 +422,8 @@ const LocalPlayer=(()=>{
      <input type="range" aria-label="Volume" min="0" max="100" data-player="volume">
      <button data-player="fullscreen"></button></div>
    </div>`
-  profile.append(panel)
-  mountPlaybackSettings(profile)
-  if(location.port==='4180')mountSubtitleSettings(profile)
+  playback.append(panel)
+  mountPlaybackSettings(playback)
   panel.onclick=e=>{
    const action=e.target.closest('button')?.dataset.player
    if(action==='stop')return stop()
@@ -411,6 +452,7 @@ const LocalPlayer=(()=>{
   const row=document.createElement('div')
   row.className='episode-playback'
   row.innerHTML=`<button class="ts-button" data-play>${icon('play')}${icon('pause')}<span></span></button>
+   <div class="playback-options" popover role="group" aria-label="Playback options">
    <select aria-label="Playback source" hidden></select>
    <button class="provider-toggle" popovertarget="provider-options" hidden></button>
    <div class="provider-options" id="provider-options" popover role="group" aria-label="Smart Stream providers">
@@ -419,24 +461,42 @@ const LocalPlayer=(()=>{
     ${all.map(id=>`<label>${providers[id]}<input type="checkbox" value="${id}"></label>`).join('')}
     <div><button data-all>Enable all</button><button popovertarget="provider-options" popovertargetaction="hide">Done</button></div>
    </div>
+   <button class="episode-control restart" hidden>Start over</button>
+   </div>
    <button class="episode-control skip" hidden></button>
    <button class="episode-control countdown" hidden></button>
-   <button class="episode-control restart" hidden>Start over</button>
    <button class="episode-control previous" hidden>Previous</button>
    <button class="episode-control next" hidden>Next</button>
    <button class="source-stop" hidden>Stop</button>
    <button class="source-refresh" hidden>Refresh sources</button>
    <span role="status"></span>
-   <div class="stream-meter" hidden>
-    <div class="stream-track" role="progressbar" aria-label="Startup buffer"><div></div></div>
-    <span></span>
-   </div>`
+   <div class="stream-track" role="progressbar" aria-label="Startup buffer" hidden>
+    <svg aria-hidden="true" viewBox="0 0 48 48">
+     <circle cx="24" cy="24" r="22"/>
+     <circle class="buffer-arc" cx="24" cy="24" r="22" pathLength="100"/>
+     <path fill="white" d="M19 16.8Q19 15.4 20.3 16.2L32 23.1Q33.4 24 32 24.9L20.3 31.8Q19 32.6 19 31.2Z"/>
+    </svg>
+   </div>
+   <div class="stream-meter" hidden><span></span></div>`
   root.querySelector('.ep-copy').append(row)
   const play=row.querySelector('[data-play]'),stopButton=row.querySelector('.source-stop')
+  const options=row.querySelector('.playback-options')
   const providerButton=providerSettings(row)
+  play.title='Right-click or press Shift+F10 for playback options'
+  play.setAttribute('aria-keyshortcuts','Shift+F10')
+  function openOptions(event){
+   if(select.hidden)return
+   event.preventDefault()
+   options.showPopover({source:play})
+   select.focus({preventScroll:true})
+  }
+  play.oncontextmenu=openOptions
+  play.onkeydown=e=>{
+   if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))openOptions(e)
+  }
   const caption=play.querySelector('span')
   const select=row.querySelector('select'),status=row.querySelector('[role=status]')
-  const meter=row.querySelector('.stream-meter'),track=meter.firstElementChild
+  const meter=row.querySelector('.stream-meter'),track=row.querySelector('.stream-track')
   const refresh=row.querySelector('.source-refresh')
   const restart=row.querySelector('.restart'),previous=row.querySelector('.previous'),next=row.querySelector('.next')
   const skip=row.querySelector('.skip'),countdown=row.querySelector('.countdown')
@@ -485,11 +545,14 @@ const LocalPlayer=(()=>{
    stopButton.textContent=preparing?'Cancel':'Stop'
    if(preparing||live){
     const t=current.transfer
-    const percent=t?.target>0?Math.min(100,Math.floor(t.buffered/t.target*100)):null
+    const percent=t?.target>0&&Number.isFinite(t.buffered)
+     ?Math.max(0,Math.min(100,Math.floor(t.buffered/t.target*100))):null
     if(percent===null)track.removeAttribute('aria-valuenow')
     else track.setAttribute('aria-valuenow',percent)
-    track.firstElementChild.style.width=percent===null?'':percent+'%'
-    meter.lastElementChild.textContent=t?[
+    track.style.setProperty('--buffered',percent??41)
+    meter.firstElementChild.textContent=preparing
+     ?displayNumber+' · '+(percent===null?'Smart Stream':percent+'% buffered')
+     :t?[
      t.provider,t.group,t.resolution&&t.resolution+'p',t.seeders!=null?t.seeders+' seeds':'',t.peers+(t.peers===1?' peer':' peers'),
      t.bytesPerSecond>=1048576?(t.bytesPerSecond/1048576).toFixed(1)+' MiB/s':Math.round(t.bytesPerSecond/1024)+' KiB/s',
      live&&t.length?Math.min(100,Math.floor(100*t.downloaded/t.length))+'% downloaded':'',
@@ -511,6 +574,7 @@ const LocalPlayer=(()=>{
    stopButton.hidden=!busy&&!transition
    stopButton.disabled=s==='stopping'
    select.hidden=busy||loading||select.length<2
+   if(select.hidden&&options.matches(':popover-open'))options.hidePopover()
    providerButton.hidden=select.hidden||select.value!=='torrent'
    if(providerButton.hidden&&row.querySelector('.provider-options:popover-open'))row.querySelector('.provider-options').hidePopover()
    play.hidden=busy&&!controlling
@@ -543,7 +607,10 @@ const LocalPlayer=(()=>{
    find(target.episode,target.label)
   }
   stopButton.onclick=()=>stop()
-  restart.onclick=()=>begin(true)
+  restart.onclick=()=>{
+   options.hidePopover()
+   begin(true)
+  }
   play.onclick=()=>begin(false)
   find.stream=()=>begin(false,true)
   function begin(restart,stream=false){

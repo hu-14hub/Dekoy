@@ -148,6 +148,7 @@ async function publicStream(id){
  await source.locator('option[value=torrent]').waitFor({state:'attached'})
  await source.selectOption('torrent',{force:true})
  if(provider){
+  await p.locator('.episode-playback [data-play]:enabled').click({button:'right'})
   await p.locator('.provider-toggle').press('Enter')
   await p.locator('.provider-options').waitFor()
   for(const box of await p.locator('.provider-options input').all()){
@@ -904,7 +905,7 @@ async function providerSettings(){
  const open=async()=>{
   await p.click('button[aria-label="Profile"]')
   await p.click('#db-settings')
-  await p.click('.subtitle-providers summary')
+  await p.click('.studio-side button:has-text("Subtitle providers")')
   await p.waitForSelector('[data-provider="wyzie"]')
  }
  await open()
