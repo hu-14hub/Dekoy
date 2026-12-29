@@ -25,7 +25,7 @@ Start Dekoy.cmd opens DEKOY.exe when available. Run `"Start Dekoy.cmd" --browser
 
 The desktop shell owns a hidden instance of serve.cjs on 127.0.0.1:4180. The regular browser launcher still uses 4178. The shell waits for a readiness signal from its child before navigating. If port 4180 is busy it reports an error instead of opening another service. A Windows job closes the shell's Node process when the shell exits. The shell limits top-level navigation to its origin and sends user-initiated HTTPS popups to the default browser. Embedded trailer frames remain in WebView2.
 
-WebView2 stores the desktop profile under %LOCALAPPDATA%\Dekoy\WebView2. To copy library data, open the old browser version in the same browser profile and origin you originally used. Select **Profile → Transfer library → Export library**. In the desktop app select **Profile → Transfer library → Import library** and choose the file. Lists merge, existing desktop episode progress and autoplay preferences take priority, and the app reloads. The file contains viewing history and title metadata. Keep it private. It does not transfer media paths, stream URLs, subtitles, credentials or cookies.
+WebView2 stores the desktop profile under %LOCALAPPDATA%\Dekoy\WebView2. The desktop and browser profiles store their libraries separately. Settings no longer displays library import or export controls.
 
 ## Startup and recovery
 

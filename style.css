@@ -584,3 +584,13 @@ main:has(#hero) .continuing .pic:after{background:linear-gradient(transparent 76
  header nav [data-route=profile]{order:2;margin-top:0}
  header #db-settings{margin-top:auto}
 }
+
+/* Startup cover. Release it even if a script fails during initialization. */
+#dekoy-opening{position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:grid;place-items:center;animation:opening-end 0s 4s forwards}
+#dekoy-opening::before{content:"";position:absolute;inset:0;background:#040406;opacity:var(--cover,1)}
+#dekoy-opening div{position:absolute;inset:0;background:radial-gradient(ellipse 25% 42% at 50% 52%,#10538460,transparent)}
+#dekoy-opening svg{position:absolute;width:clamp(84px,10vw,220px);height:auto;overflow:visible}
+#dekoy-opening path{clip-path:inset(50%)}
+#dekoy-opening path:last-child{clip-path:none;opacity:0;filter:drop-shadow(0 0 2px #40baff90)}
+@keyframes opening-end{to{visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#dekoy-opening{display:none}}

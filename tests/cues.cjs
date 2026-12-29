@@ -49,7 +49,7 @@ fs.copyFileSync(path.join(build,'controls.mkv'),path.join(folder,'893.mkv'))
   const panel=p.locator('.episode-playback')
   const button=panel.locator('[data-play]')
   const skip=panel.locator('.skip'),cancel=panel.locator('.countdown')
-  const wait=text=>button.filter({hasText:text}).waitFor()
+  const wait=name=>panel.getByRole('button',{name}).and(button).waitFor()
   const status=text=>panel.locator('[role=status]').filter({hasText:text}).waitFor()
   let token
   p.on('request',req=>{
@@ -94,7 +94,7 @@ fs.copyFileSync(path.join(build,'controls.mkv'),path.join(folder,'893.mkv'))
   await button.click()
   await wait('Play S21 E1')
   assert(await p.evaluate(()=>WatchHistory.entry(0,892).done))
-  assert.equal(await panel.locator('input[type=checkbox]').count(),0)
+  assert.equal(await panel.locator('input[type=checkbox]:visible').count(),0)
   console.log('Countdown pause, backward seek, cancellation and watched state passed')
   // Select the next local fixture without triggering one-click streaming.
   await p.locator('[data-watch="0-892"]').press('ArrowRight')

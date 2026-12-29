@@ -16,6 +16,8 @@ Keep libmpv-2.dll beside the executable. You can also drop one file on the execu
 
 ## Playback controls
 
+Click the video to toggle playback or double-click for fullscreen. On wide windows the video output, Anime4K and stats panels open at the upper right. Chapter breaks and the buffer appear on timeline hover. The Cinema overlay places play/pause and 10-second jumps in the center. Episode navigation, volume, speed, audio, captions and fullscreen sit below the blue timeline. Use the upper-right X to leave playback.
+
 Move the pointer to show the controls. They fade out after three seconds during playback and stay visible while paused, buffering, dragging, navigating with Tab or choosing a setting. Click or drag the timeline to seek on media with a known, seekable duration. Dragging previews the timestamp and releasing seeks. The volume slider changes the player's volume only.
 
 | Key | Action |
@@ -72,7 +74,7 @@ Run ./test-hdr.ps1 after building. The hidden test window simulates display capa
 
 ## Integration bridge
 
-From the repository root, start `node serve.cjs --open`, open Profile and choose **Open local video**. Windows handles file selection. The browser receives no file paths. The default standalone command line still works.
+From the repository root, start `node serve.cjs --open`, open Details, focus Play or Resume and press **Shift+F10** to select **Choose local file**. Close the menu and activate the button. Windows handles file selection. The browser receives no file paths. The default standalone command line still works.
 
 - The server spawns the fixed local executable with `--bridge` and inherited stdin/stdout pipes. The executable opens a Windows file picker. No public mpv socket or general command interface is enabled.
 - Each input line contains stop or one of pause, seek, volume, mute, navigation and fullscreen followed by a numeric value. Flags use 0 or 1. Seek uses absolute seconds and volume ranges from 0 to 100. The native client samples mpv about every 110 ms. Output is one versioned JSON snapshot per line, with diagnostics on stderr.
@@ -211,16 +213,18 @@ and run node tests/desktop.cjs --anime4k from the repository root with Playwrigh
 available. The test uses its own local library and WebView2 profile.
 
 Run .\test-ui.ps1 from native/DekoyPlayer for the native control tests, including
-paused selection and keyboard shortcuts. The Direct2D menu samples only its own
+paused selection and keyboard shortcuts. The center Play/Pause button has a white circle and a dark icon that stays dark on hover. Other Cinema controls change from white to light blue without backgrounds. Open menus stay highlighted. Cinema menus use subtle dividers, plain shortcut labels and blue selection checks. Subtitle tracks separate language and track details when space permits. The Direct2D menu samples only its own
 backdrop before drawing the controls. If the blur resources cannot be created,
 a dark panel keeps the menu readable.
 
 ## Phase 17.5 — playback statistics
 
+The Cinema statistics cards use right-aligned values, blue mode and quality labels, and a blue download progress bar. They sit side by side on short windows.
+
 Click Stats or press D during local or streamed playback. D toggles the panel
 and Escape dismisses it. Opening a settings menu temporarily hides the panel.
 
-- The first row shows the effective Anime4K tier, including the choice made by Automatic.
+- The playback stats header shows the effective Anime4K tier, including the choice made by Automatic.
 - Dimensions show encoded video size and DXGI output surface size in pixels.
 - Source FPS comes from mpv. Presented FPS counts new successful video presentations
   over approximately one second, excluding redraws, repeats and occluded presents.

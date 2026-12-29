@@ -6,7 +6,7 @@ For a standalone Windows x64 installation, run the installer from "dist" and ope
 
 Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build from source, run `.\native\Desktop\build.ps1` in PowerShell. The C++20 Win32 shell hosts the existing interface in WebView2 and starts its own local Node service. DEKOY.exe renders MPV video and controls directly in its window. Press F11 for fullscreen or use the player’s back button to return to the library.
 
-See the [desktop guide](native/Desktop/README.md) for requirements, tests and transferring your browser's My List and Continue Watching through **Profile → Transfer library**.
+See the [desktop guide](native/Desktop/README.md) for requirements, tests and local data storage.
 
 ## Desktop playback verification (Phase 16.6)
 
@@ -238,11 +238,11 @@ Search with `/`, move between cards or featured titles with the arrow keys, and 
 
 ## Windows local playback
 
-In desktop mode, use the build above. For browser mode, build the [native player](native/DekoyPlayer/README.md) with PowerShell and run "Start Dekoy.cmd" --browser. In Profile select **Open local video** and choose a trusted MP4 or MKV. Desktop mode shows native controls over the video. In browser mode the player opens in a separate window. Return to Profile to pause, resume, seek, change volume, mute, toggle fullscreen or stop. Navigation inside Dekoy keeps playback active. Reloading or closing the owning tab ends its session. Local playback requires the Node launcher. Trailers remain independent of episode playback.
+In desktop mode, use the build above. For browser mode, build the [native player](native/DekoyPlayer/README.md) with PowerShell and run "Start Dekoy.cmd" --browser. In Details, focus Play or Resume, press **Shift+F10** and select **Choose local file**. Close the menu and activate the button to choose a trusted MP4 or MKV. Desktop mode shows native controls over the video. In browser mode the player opens in a separate window. Open Settings during playback to pause, resume, seek, change volume, mute, toggle fullscreen or stop. Navigation inside Dekoy keeps playback active. Reloading or closing the owning tab ends its session. Local playback requires the Node launcher. Trailers remain independent of episode playback.
 
 ## Episode media sources
 
-Start Dekoy through the Windows launcher after building the Phase 9 native player. Choose **Watch Now**, highlight an episode, select a source if several are available, then press **Play Episode**. Moving between cards never starts playback. Pause, resume or stop from the episode browser. The other controls remain in Profile. Use **Previous** or **Next** during playback to switch directly to an adjacent episode with a configured source.
+Start Dekoy through the Windows launcher after building the Phase 9 native player. Choose **Watch Now**, then click an episode to play or resume it. To choose a different source first, highlight an episode with the arrow keys and press **Shift+F10** on Play or Resume. Pause, resume or stop from the episode browser. The other controls remain in Profile. Use **Previous** or **Next** during playback to switch directly to an adjacent episode with a configured source.
 
 ### Subtitles
 
@@ -430,7 +430,7 @@ With autoplay enabled and a playable next episode, a five-second countdown follo
 
 ### Resume and autoplay
 
-Open a card in **Continue Watching** to select its episode, then press **Resume** or **Start over**. If you originally chose a file manually, select the corresponding file again. Profile's standalone file picker has no episode identity and does not update this history.
+Click a **Continue Watching** card on Home to open Details and automatically resume the saved episode or play Next Up. The Home banner and the Profile **Continue watching** and **Series progress** panels also open Details and start playback when you select **Resume**. Closing playback returns you to Details. For **Start over**, source selection, or provider settings, focus **Play** or **Resume** and press **Shift+F10**. If you originally chose a file manually, select the corresponding file again.
 
 The browser saves seekable playback progress after the first second, then about every two seconds and on pause, stop or page exit. MPV supplies the clock. History is grouped by AniList ID and episode number under dekoy:progress: in browser storage. Tabs in the same browser profile and origin share it. No file paths, media URLs or source tokens are saved in history. There is no account or cloud sync.
 
@@ -474,9 +474,11 @@ Node 22+ is recommended. Run `node tests/client.cjs` for isolated error, rate li
 
 ## Episode browser
 
-Watch Now opens the episode selector from the hero or any anime details screen. The external button opens AniList unless an independent playback provider is configured. The offline Wano hero opens its curated arc. The One Piece catalog entry opens the whole series when online. Missing episode images and synopses are marked unavailable rather than copied from the series. Upcoming titles and series without a known episode list show availability information. Choose a card or use the arrow keys, Home and End to preview episodes. Escape returns to the carousel.
+Watch Now opens the episode selector from the hero or any anime details screen. The external button opens AniList unless an independent playback provider is configured. The offline Wano hero opens its curated arc. The One Piece catalog entry opens the whole series when online. Missing episode images and synopses are marked unavailable rather than copied from the series. Upcoming titles and series without a known episode list show availability information. Use the arrow keys, Home and End to select episodes without playing. Click a card or press Enter or Space to start playback. Escape returns to the carousel.
 
 Episode names, air dates, ratings, runtimes, still URLs and synopses in `episodes-data.js` are adapted from [TVmaze](https://www.tvmaze.com/api#licensing) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The data subset is redistributed under that license. Source show IDs are [One Piece](https://www.tvmaze.com/shows/1505), [Frieren](https://www.tvmaze.com/shows/69956), [Demon Slayer](https://www.tvmaze.com/shows/41469) and [Solo Leveling](https://www.tvmaze.com/shows/64632). Stills load from static.tvmaze.com and remain the property of their respective owners.
+
+For series with more than 50 episodes, use the sticky range menu or press **/** and enter an episode number. **Current** returns to the playing or saved episode. Jumping scrolls without starting playback.
 
 ### Episode data sources
 

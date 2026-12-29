@@ -59,6 +59,7 @@ const WatchHistory=(()=>{
    refreshPersonal(i)
   }else if(before!==h.latest)refreshPersonal(i)
   paint(i,episode)
+  if(before!==h.latest)document.querySelector('.episode-list')?.dispatchEvent(new Event('episode-progress'))
  }
  // Only recheck unfinished broadcasts after the last available episode.
  const pending=new Set()

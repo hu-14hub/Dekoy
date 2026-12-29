@@ -174,7 +174,7 @@ async function loadFacts(i){
   syncTrailer(i)
   const synopsis=c.description||desc[i]||'No synopsis available.'
   root.querySelector('.synopsis').textContent=synopsis
-  root.querySelector('.full-story').textContent=synopsis.replace(/\n\s*\n/g,'\n\n')
+  root.querySelector('.full-story').textContent=aboutSynopsis(synopsis)
   const heading=root.querySelector('#dialog-title')
   heading.setAttribute('aria-label',c.name)
   if(!heading.querySelector('img'))heading.textContent=c.name

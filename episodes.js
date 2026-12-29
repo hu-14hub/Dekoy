@@ -15,16 +15,20 @@ function seriesInfo(root,i){
  ).join('')+'</div>'
 }
 
-async function showEpisodes(i,arc=false){
+function aboutSynopsis(text){
+ return text.replace(/\s*\(Source:\s*[^\n]*\)\s*$/i,'').replace(/\n\s*\n/g,'\n\n')
+}
+
+async function showEpisodes(i,arc=false,resumeEpisode){
  const item=catalog[i]
  const title=arc?names[0]:i===0?'One Piece':item.name
- const text=esc(item.description||desc[i]||'')
+ const description=item.description||desc[i]||''
  show(`<article class="title-preview episode-list">
   <div class="back-art">${media(i,true)}</div>
   <div class="series-top">
    ${cardArt(i,false)}
    <div><div class="season"></div><h2 id="dialog-title" aria-label="${esc(title)}">${esc(title)}</h2>
-   <div class="original"></div><div class="badges"></div><p class="synopsis">${text}</p></div>
+   <div class="original"></div><div class="badges"></div><p class="synopsis">${esc(description)}</p></div>
   </div>
   <div class="ep-copy preview-controls">
    <button class="ts-button pending" disabled>Loading episodes…</button>
@@ -45,8 +49,7 @@ async function showEpisodes(i,arc=false){
    <div role="tabpanel" id="episode-options" aria-labelledby="tab-episodes"></div>
    <div role="tabpanel" id="characters" aria-labelledby="tab-cast" class="cast" tabindex="0" hidden></div>
    <div role="tabpanel" id="about" aria-labelledby="tab-about" tabindex="0" hidden>
-    <div class="title-story"><h3>About ${esc(title)}</h3><p class="full-story">${text}</p>
-     ${externalAction(i)}
+    <div class="title-story"><h3>About ${esc(title)}</h3><p class="full-story">${esc(aboutSynopsis(description))}</p>
      ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
     </div><div id="facts"></div>
    </div>
@@ -98,7 +101,7 @@ async function showEpisodes(i,arc=false){
   pending.disabled=false
   pending.onclick=()=>c.url?watch(i):notify('Open DEKOY Desktop to play this title.')
  }
- let selected
+ let selected,updateNav
  function choose(n,focus=false){
   if(!buttons[n])return
   if(selected!==n){
@@ -107,10 +110,14 @@ async function showEpisodes(i,arc=false){
     buttons[selected].ariaPressed='false'
    }
    selected=n
+   updateNav?.()
    buttons[n].tabIndex=0
    buttons[n].ariaPressed='true'
    playback(numbers[n],number(n))
-   if(!row)pending.textContent='Play '+displayNumber(n)
+   if(!row){
+    pending.textContent='Play'
+    pending.ariaLabel='Play '+displayNumber(n)
+   }
   }
   if(focus)buttons[n].focus()
  }
@@ -119,8 +126,8 @@ async function showEpisodes(i,arc=false){
   btn.onclick=()=>{
    if(LocalPlayer.busy())return
    choose(n)
-   const play=controls.querySelector('[data-play]')||pending
-   if(!play.disabled)play.focus({preventScroll:true})
+   if(row)playback.play()
+   else pending.click()
    controls.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
   }
   const img=btn.querySelector('img'),ep=episodes[n]
@@ -136,11 +143,82 @@ async function showEpisodes(i,arc=false){
  modal.querySelector('.close').onkeydown=e=>{
   if(!rail.hidden&&['ArrowLeft','ArrowRight'].includes(e.key))rail.onkeydown(e)
  }
+ if(!movie&&buttons.length>50){
+  const available=new Set(numbers)
+  updateNav=episodeNavigator(root,rail,title,numbers,buttons,()=>{
+   const number=LocalPlayer.playing(c.aniId)??WatchHistory.latest(i)?.episode
+   return available.has(number)?number:numbers[selected??0]
+  })
+ }
  rail.onkeydown=e=>{
   if(LocalPlayer.busy())return
   const cols=getComputedStyle(rail).gridTemplateColumns.split(' ').length
-  const next={ArrowLeft:selected-1,ArrowRight:selected+1,ArrowUp:selected-cols,ArrowDown:selected+cols,Home:0,End:buttons.length-1}[e.key]
+  const from=e.target.matches('.episode')?buttons.indexOf(e.target):selected
+  const next={ArrowLeft:from-1,ArrowRight:from+1,ArrowUp:from-cols,ArrowDown:from+cols,Home:0,End:buttons.length-1}[e.key]
   if(next!==undefined){e.preventDefault();choose(next,true)}
  }
- choose(Math.max(0,numbers.indexOf(LocalPlayer.playing(c.aniId)??WatchHistory.latest(i)?.episode)))
+ const saved=WatchHistory.latest(i)
+ choose(Math.max(0,numbers.indexOf(LocalPlayer.playing(c.aniId)??saved?.episode)))
+ // Never auto-start a fallback episode when the saved one is unavailable.
+ if(row&&resumeEpisode!=null&&saved?.episode===resumeEpisode&&saved.arc===arc&&
+    numbers[selected]===resumeEpisode&&!LocalPlayer.busy())playback.play()
+}
+
+function episodeNavigator(root,rail,title,numbers,buttons,current){
+ const bar=document.createElement('div')
+ bar.className='episode-nav'
+ bar.setAttribute('role','navigation')
+ bar.setAttribute('aria-label','Episode navigation')
+ bar.innerHTML=`<strong>${esc(title)}</strong><span>Episodes</span>
+  <select aria-label="Episode range"></select>
+  <button type="button">${bookmarkIcon()}<span></span></button>
+  <form>${icon('search')}<input type="number" required placeholder="Episode #" aria-label="Episode number" aria-keyshortcuts="/">
+   <button>Go</button></form>`
+ rail.before(bar)
+ const range=bar.querySelector('select'),back=bar.querySelector('button'),label=back.querySelector('span')
+ const input=bar.querySelector('input')
+ const size=50
+ for(let n=0;n<numbers.length;n+=size){
+  const end=Math.min(n+size,numbers.length)-1
+  range.add(new Option(n===end?String(numbers[n]):numbers[n]+' – '+numbers[end],n))
+ }
+ function update(){
+  if(rail.hidden)return
+  const text='Current · Ep '+current()
+  if(label.textContent!==text)label.textContent=text
+  // Find the first visible row without measuring the whole episode list.
+  const edge=bar.getBoundingClientRect().bottom
+  let lo=0,hi=buttons.length-1
+  while(lo<hi){
+   const mid=(lo+hi)>>1
+   if(buttons[mid].getBoundingClientRect().bottom<=edge)lo=mid+1
+   else hi=mid
+  }
+  const index=root.scrollTop+root.clientHeight>=root.scrollHeight-1?range.length-1:Math.floor(lo/size)
+  if(range.selectedIndex!==index)range.selectedIndex=index
+ }
+ function jump(index){
+  const card=buttons[index]
+  card.focus({preventScroll:true})
+  card.scrollIntoView({block:'start',behavior:'instant'})
+  update()
+ }
+ range.onchange=()=>jump(Number(range.value))
+ back.onclick=()=>jump(numbers.indexOf(current()))
+ input.oninput=()=>input.setCustomValidity('')
+ bar.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  const index=numbers.indexOf(input.valueAsNumber)
+  if(index<0){
+   input.setCustomValidity('This episode is not in the list.')
+   input.reportValidity()
+   return
+  }
+  input.value=''
+  jump(index)
+ }
+ root.addEventListener('scroll',update)
+ root.addEventListener('episode-progress',update)
+ update()
+ return update
 }

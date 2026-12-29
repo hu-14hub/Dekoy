@@ -95,6 +95,34 @@ private:
     bool visible = true, raised = false, shifted = false;
     float opacity = 1;
 
+    // Fade control ink independently of the video and overlay opacity.
+    static constexpr UINT_PTR surfaceClick=0xDE41;
+    static constexpr UINT_PTR hoverTimer=0xDE40;
+    struct Tint {
+        float from=0, target=0;
+        ULONGLONG start=0;
+    };
+    Tint tints[Item]{};
+    ULONGLONG animateUntil=0;
+    static constexpr UINT blue=0x72caff;
+    UINT tint(Control id,bool hot) {
+        auto& state=tints[id];
+        auto now=GetTickCount64();
+        float t=std::min(1.f,float(now-state.start)/160.f);
+        float value=state.from+(state.target-state.from)*t*(2-t);
+        if ((state.target>0)!=hot) {
+            state={value,hot?1.f:0.f,now};
+            if (window && !animateUntil) SetTimer(window,hoverTimer,16,nullptr);
+            animateUntil=now+160;
+        }
+        constexpr UINT base=0xffffff;
+        auto channel=[&](int shift) {
+            float a=(base>>shift)&255, b=(blue>>shift)&255;
+            return UINT(a+(b-a)*value+.5f)<<shift;
+        };
+        return channel(16)|channel(8)|channel(0);
+    }
+
     Hit hit() const {
         for (auto it=hits.rbegin();it!=hits.rend();++it) {
             auto r=it->area;
@@ -306,7 +334,7 @@ public:
         bool hold=data.paused||data.buffering||drag!=None||menu!=None||focus!=None||!data.error.empty();
         if (hold) activity=GetTickCount64();
         auto elapsed=GetTickCount64()-activity;
-        float next=std::clamp((3000.f-float(elapsed))/240.f,0.f,1.f);
+        float next=std::clamp((3240.f-float(elapsed))/240.f,0.f,1.f);
         bool changed=next!=opacity;
         opacity=next;
         visible=opacity>0;
@@ -340,7 +368,7 @@ public:
         } else if (code=='D' && available(Stats)) activate(hwnd,Stats);
         else if (code==VK_ESCAPE && statistics) activate(hwnd,Stats);
         else if (code==VK_TAB) {
-            constexpr Control order[]={Back,Hdr,Enhancement,Stats,Skip,CancelNext,Seek,Play,Previous,Rewind,Forward,Next,Mute,Volume,Speed,Audio,Captions,Full};
+            constexpr Control order[]={Stats,Hdr,Enhancement,Back,Rewind,Play,Forward,Skip,CancelNext,Seek,Previous,Next,Mute,Volume,Speed,Audio,Captions,Full};
             constexpr int n=int(std::size(order));
             int index=int(std::find(order,order+n,focus)-order);
             bool reverse=GetKeyState(VK_SHIFT)<0;
@@ -370,6 +398,27 @@ public:
     }
 
     bool pointer(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+        if (msg==WM_TIMER && w==surfaceClick) {
+            KillTimer(hwnd,surfaceClick);
+            activate(hwnd,Play);
+            return true;
+        }
+        if (msg==WM_TIMER && w==hoverTimer) {
+            if (GetTickCount64()>=animateUntil) {
+                KillTimer(hwnd,hoverTimer);
+                animateUntil=0;
+            }
+            return true;
+        }
+        if (msg==WM_MOUSELEAVE && drag==None) {
+            mx=my=-1;
+            return true;
+        }
+        if (msg==WM_MOUSEMOVE && mx<0) {
+            TRACKMOUSEEVENT tracking{sizeof(TRACKMOUSEEVENT),TME_LEAVE,hwnd,0};
+            POINT screen{};
+            if (GetCursorPos(&screen) && WindowFromPoint(screen)==hwnd) TrackMouseEvent(&tracking);
+        }
         if (msg==WM_CAPTURECHANGED) {
             drag=None;
             return false;
@@ -392,6 +441,7 @@ public:
         if (target.id!=old.id) hoverStart=activity;
         SetCursor(LoadCursorW(nullptr,target.id!=None?IDC_HAND:IDC_ARROW));
         if (msg==WM_LBUTTONDBLCLK) {
+            KillTimer(hwnd,surfaceClick);
             if (target.id==None && menu==None) activate(hwnd,Full);
             return true;
         }
@@ -403,7 +453,13 @@ public:
                     choose(target.index,menu==SubSettings && offset>=32 && offset<66?-1:1);
                 }
                 else if (target.id==Hdr||target.id==Enhancement||target.id==Audio||target.id==Speed||target.id==Captions) open(target.id);
-                else menu=None;
+                else {
+                    menu=None;
+                    if (target.id!=None && target.id!=Seek && target.id!=Volume) activate(hwnd,target.id);
+                }
+            } else if (target.id==None) {
+                // Wait only for bare video clicks so double-click fullscreen preserves playback.
+                SetTimer(hwnd,surfaceClick,GetDoubleClickTime(),nullptr);
             } else if (target.id==Seek || target.id==Volume) {
                 drag=target.id;
                 SetCapture(hwnd);
@@ -449,9 +505,15 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     const bool showStats=statistics && available(Stats) && menu==None;
     if (!visible && !skip && !countdown && !showStats) return;
     scale=std::min({pixelsX/760.f,pixelsY/350.f,
-        std::clamp(std::min(pixelsX/1280.f,pixelsY/720.f),1.f,1.85f)});
+        std::clamp(std::min(pixelsX/1360.f,pixelsY/765.f),1.f,1.85f)});
     float w=pixelsX/scale,h=pixelsY/scale;
-    float y=h-52,bar=h-101,mid=w/2;
+    using Icon=Canvas::Symbol;
+    const bool cinema=w>=1100 && h>=600;
+    const float y=h-(cinema?h*.032f+21:43),bar=y-(cinema?37:35),mid=w/2,margin=w*.04f;
+    const bool compact=w<950;
+    // Reserve a lane above the timeline for transport and simultaneous prompts.
+    const bool streamCard=showStats && data.transfer.peers>=0 &&
+        !(h<375 && skip) && !(h<450 && countdown);
     auto drawStats=[&]{
         if (!showStats) return;
         const auto& v=data.stats;
@@ -472,39 +534,50 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         auto codec=wide(v.codec);
         auto mode=std::wstring(presets[anime4k::Automatic].selected?L"Auto · ":L"")+anime4k::names[enhancement.effective.load()];
         c.begin(scale,1,w,h,false);
-        auto panel=RectF(29,74,345,218);
-        c.box(panel,17,.88f,0x10141e);
-        c.border(panel,17,.2f);
-        c.text(L"Anime4K",RectF(45,80,145,105),15,true);
-        c.text(mode,RectF(154,80,334,105),14,false,.93f);
-        c.line(45,108,329,108,1,.16f);
-        c.text(source+L"  →  "+size(pixelsX,pixelsY),RectF(45,111,332,131),13,true);
-        c.text(L"FPS   "+fps+L" source  /  "+shown+L" presented",RectF(45,131,332,151),13,true,.9f);
-        c.text(L"GPU   "+gpu+L"      Dropped   "+(v.drops<0?missing:std::to_wstring(v.drops)),
-               RectF(45,151,332,171),13,true,.9f);
-        c.text((codec.empty()?missing:codec)+L"  ·  "+(decoder.empty()?missing:decoder),
-               RectF(45,171,332,191),13,true,.9f);
-        c.text(L"A/V sync   "+(running && std::isfinite(v.syncMs)?number(v.syncMs)+L" ms":missing),
-               RectF(45,191,186,211),13,true,.9f);
-        c.text(color.output(),RectF(187,191,332,211),13,false,.95f);
-        if (t.peers<0 || (h<375 && (skip || countdown))) { c.end(); return; }
+        // Keep the statistics aligned with the player header and clear of the timeline.
+        const bool stacked=h>=560;
+        const float width=332, row=stacked?24:18, head=stacked?42:34;
+        const float start=cinema?h*.12f:stacked?90:78;
+        const float origin=cinema?w-margin-width:margin;
+        auto trailing=[&](const std::wstring& text,Rect area,int font,UINT ink=0xffffff) {
+            c.text(text,area,font,false,1,false,ink,true);
+        };
+        auto card=[&](float x,float top,float height,const std::wstring& title,const std::wstring& value) {
+            c.glass(RectF(x,top,x+width,top+height),false);
+            c.text(title,RectF(x+17,top,x+width-162,top+head),stacked?18:16,true);
+            trailing(value,RectF(x+width-161,top,x+width-17,top+head),14,blue);
+            c.line(x+17,top+head,x+width-17,top+head,1,.13f);
+        };
+        const float height=head+6*row+14;
+        card(origin,start,height,L"Playback stats",L"Anime4K · "+mode);
+        auto metric=[&](int index,const wchar_t* label,const std::wstring& value) {
+            float y=start+head+7+index*row;
+            c.text(label,RectF(origin+17,y,origin+103,y+row),13,true,.68f);
+            trailing(value,RectF(origin+104,y,origin+width-17,y+row),13);
+        };
+
+        metric(0,L"Resolution",source+L"  →  "+size(pixelsX,pixelsY));
+        metric(1,L"FPS",fps+L" source  /  "+shown+L" presented");
+        metric(2,L"GPU",gpu+L"  ·  "+(v.drops<0?missing:std::to_wstring(v.drops))+L" dropped");
+        metric(3,L"Decoder",(codec.empty()?missing:codec)+L"  ·  "+(decoder.empty()?missing:decoder));
+        metric(4,L"A/V sync",running && std::isfinite(v.syncMs)?number(v.syncMs)+L" ms":missing);
+        metric(5,L"Output",color.output());
+        if (!streamCard) { c.end(); return; }
         const auto speed=std::to_wstring(t.kib)+L" KiB/s";
         const auto peers=std::to_wstring(t.peers)+(t.peers==1?L" peer":L" peers");
         const auto cache=data.cache>=0?std::to_wstring(int(data.cache))+L"s buffered":L"";
         const auto quality=data.height>0?std::to_wstring(data.height)+L"p":L"";
         const auto group=wide(t.group);
-        // Keep the prompt lane clear before the timeline on compact players.
-        const float x=h>=500?29:357, top=h>=500?228:74;
-        auto box=RectF(x,top,x+300,top+(t.providers?130:100));
-        c.box(box,17,.88f,0x10141e);
-        c.border(box,17,.18f);
-        c.text(group.empty()?L"Smart stream":group,RectF(x+17,top+9,x+218,top+34),16,true);
-        c.text(quality,RectF(x+218,top+9,x+291,top+34),14,false,.85f);
-        c.text(peers+L"   ·   "+speed,RectF(x+17,top+34,x+284,top+58),14,true,.9f);
-        c.text(std::to_wstring(t.percent)+L"% downloaded"+(cache.empty()?L"":L"   ·   "+cache),
-               RectF(x+17,top+58,x+284,top+81),13,true,.78f);
-        c.box(RectF(x+17,top+85,x+283,top+88),1.5f,.25f);
-        if (t.percent) c.box(RectF(x+17,top+85,x+17+2.66f*t.percent,top+88),1.5f);
+        const float x=stacked?origin:margin+width+12, top=stacked?start+height+12:start;
+        card(x,top,head+row*(t.providers?4:2)+27,group.empty()?L"Smart stream":group,quality);
+        const float left=x+17,right=x+width-17,y=top+head+6;
+        c.text(peers,RectF(left,y,left+126,y+row),14,true);
+        trailing(speed,RectF(left+126,y,right,y+row),14);
+        c.text(std::to_wstring(t.percent)+L"% downloaded",RectF(left,y+row,left+146,y+2*row),13,true,.8f);
+        trailing(cache,RectF(left+146,y+row,right,y+2*row),13,0xc2c2ca);
+        float track=y+2*row+4;
+        c.box(RectF(left,track,right,track+4),2,.2f);
+        if (t.percent) c.box(RectF(left,track,left+(right-left)*t.percent/100,track+4),2,1,0x56bfff);
         if (t.providers) {
             // Separate the indexers from the swarm counters, even on compact windows.
             std::wstring source;
@@ -513,19 +586,19 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
                 if (!source.empty()) source+=L" + ";
                 source+=names[i];
             }
-            c.text(source,RectF(x+17,top+91,x+291,top+109),12,true,.95f);
+            c.text(source,RectF(left,track+10,right,track+10+row),12,true,.95f);
             std::wstring detail=t.seeds<0?L"Seeds unknown":std::to_wstring(t.seeds)+(t.seeds==1?L" seed":L" seeds");
             if (t.attempt>1) detail+=L"  ·  Attempt "+std::to_wstring(t.attempt);
-            c.text(detail,RectF(x+17,top+108,x+288,top+126),12,true,.8f);
+            c.text(detail,RectF(left,track+10+row,right,track+10+2*row),12,true,.8f);
         }
         c.end();
     };
     // Keep prompts anchored as the transport fades or the pointer moves over them.
     auto prompts=[&] {
-        if ((!skip && !countdown) || menu!=None || drag!=None) return;
+        if ((!skip && !countdown) || menu!=None || drag!=None || hit().id==Seek) return;
         c.begin(scale,1,w,h,false);
-        float right=w-34,cy=h-181;
-        if (showStats && h>=375 && h<500 && data.transfer.peers>=0) cy=std::max(cy,228.f);
+        float right=w-margin,cy=bar-38;
+        if (streamCard && h<560) cy=std::max(cy,240.f);
 
         if (countdown) {
             auto panel=RectF(right-216,cy-22,right,cy+22);
@@ -535,19 +608,20 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
                 RectF(right-208,cy-19,right-46,cy+19),15);
             auto cancel=center(right-23,cy,34,34);
             hits.push_back({CancelNext,cancel});
-            c.box(cancel,17,hit().id==CancelNext?.35f:.15f);
+            c.foreground=tint(CancelNext,hit().id==CancelNext);
             if (focus==CancelNext) c.border(cancel,17,1,2);
             c.icon(L'\uE8BB',right-23,cy,13);
+            c.foreground=0xffffff;
             right-=228;
         }
         if (skip) {
-            auto r=RectF(right-148,cy-22,right,cy+22);
+            auto r=center(right-51,cy,102,38);
             hits.push_back({Skip,r});
-            c.box(r,22,hit().id==Skip?1.f:.94f);
-            if (focus==Skip) c.border(center(right-74,cy,156,52),26,1,2);
-            c.icon(L'\uE893',right-122,cy,16,0x111115);
-            c.text(std::string_view(data.prompt.kind)=="intro"?L"Skip Intro":L"Skip Outro",
-                RectF(right-108,cy-20,right-10,cy+20),16,false,1,false,0x111115);
+            c.box(r,6,hit().id==Skip?.74f:.68f,0x080811);
+            c.border(r,6,.4f);
+            if (focus==Skip) c.border(r,6,1,2);
+            c.text(std::string_view(data.prompt.kind)=="intro"?L"Skip Intro":L"Skip Outro",r,14);
+            c.foreground=0xffffff;
         }
         c.end();
     };
@@ -558,10 +632,17 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     }
     int count=int(choices().size());
     float previewHeight=menu==SubSettings?86.f:menu==SyncMenu?114.f:menu==Hdr?std::min(91.f,h-302.f):0.f;
-    float rowHeight=menu==Captions && h>=630?46.f:36.f;
-    float inset=h<390?32.f:52.f;
-    int rows=std::clamp(count,1,std::max(1,int((bar-inset-62-previewHeight)/rowHeight)));
-    float right=w-44,left=right-(menu==Speed?196:354),bottom=bar-inset,top=bottom-54-rows*rowHeight-previewHeight;
+    bool upper=menu==Hdr || menu==Enhancement;
+    bool detailed=menu==SubSettings || menu==Languages || menu==SyncMenu;
+    float rowHeight=cinema?42.f:menu==Captions && h>=500?46.f:36.f;
+    float inset=cinema?h*.16f:h<390?32.f:52.f;
+    float limit=cinema?h*.70f:bar-inset-8;
+    float header=cinema?52.f:43.f, padding=cinema?17.f:11.f;
+    int rows=std::clamp(count,1,std::max(1,int((limit-header-padding-previewHeight)/rowHeight)));
+    float right=w-margin,left=right-(cinema&&!detailed?300.f:menu==Speed?196.f:354.f);
+    float panelHeight=header+padding+rows*rowHeight+previewHeight;
+    float top=cinema?(upper?h*.12f:h-inset-panelHeight):bar-inset-panelHeight;
+    float bottom=top+panelHeight;
     auto panel=RectF(left,top,right,bottom);
     bool glass=menu!=None && c.prepareGlass(panel,scale);
 #ifdef DEKOY_UI_TEST
@@ -569,7 +650,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
 #endif
     c.begin(scale,opacity,w,h);
     std::wstring tooltip;
-    float tipX=0;
+    float tipX=0,tipY=y-78;
     auto add=[&](Control id,Rect r,const wchar_t* name,int index=-1) {
         hits.push_back({id,r,index});
         bool hot=hit().id==id && (id!=Item||hit().index==index);
@@ -577,61 +658,54 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         if (hot && name && menu==None && drag==None && GetTickCount64()-hoverStart>430) {
             tooltip=name;
             tipX=(r.left+r.right)/2;
+            if (id==Play||id==Forward||id==Rewind) tipY=r.top-22;
         }
         return hot;
     };
-    auto button=[&](Control id,float x,const wchar_t* name,wchar_t glyph=0) {
-        auto r=center(x,y,42,42);
-        bool hot=add(id,r,name);
-        if (hot||menu==id) c.box(r,21,.21f);
-        if (glyph) c.icon(glyph,x,y,21);
+    auto button=[&](Control id,float x,const wchar_t* name) {
+        c.foreground=0xffffff;
+        bool hot=add(id,center(x,y,42,42),name);
+        c.foreground=tint(id,hot||menu==id);
     };
-    auto pill=[&](Control id,float x,float width,bool active=false) {
-        auto r=center(x,56,width,44);
-        bool hot=add(id,r,nullptr);
-        c.box(r,22,.48f,0x18182c);
-        if (hot || active) c.box(r,22,hot?.24f:.15f);
-        c.border(r,22,.24f);
+    const float closeX=w-margin-20,hy=cinema?h*.04f+28:56;
+    auto headerButton=[&](Control id,float x,float width,bool active=false) {
+        c.foreground=0xffffff;
+        c.foreground=tint(id,add(id,center(x,hy,width,42),nullptr)||active);
     };
-    pill(Back,66,44);
-    c.icon(L'\uE72B',66,56,18);
-    pill(Stats,w-66,44,statistics);
-    for (int i=0;i<4;++i) {
-        float x=w-73.5f+5*i;
-        c.line(x,63,x,56-(i%2?4:0)-i,1.7f);
+    headerButton(Back,closeX,42);
+    c.symbol(Icon::Close,closeX,hy,28);
+    headerButton(Stats,closeX-299,44,statistics);
+    c.symbol(Icon::Stats,closeX-299,hy,23);
+    headerButton(Hdr,closeX-219,84,menu==Hdr);
+    c.symbol(Icon::Sun,closeX-240,hy,23);
+    c.text(color.presented==hdr::Standard?L"SDR":L"HDR",center(closeX-202,hy,47,30),15);
+    headerButton(Enhancement,closeX-110,116,menu==Enhancement);
+    c.symbol(Icon::Sparkle,closeX-148,hy,23);
+    c.text(L"Anime4K",center(closeX-91,hy,80,30),15);
+    c.foreground=0xffffff;
+    c.logo(margin,hy-19.5f);
+    c.line(margin+61,hy-20,margin+61,hy+20,1,.38f);
+    float tx=margin+84,end=closeX-330;
+    auto heading=data.series.empty()?(data.transfer.peers>=0?L"Smart stream":title):data.series;
+    if (data.episode.empty()) c.text(heading,RectF(tx,hy-22,end,hy+22),23,true);
+    else {
+        c.text(heading,RectF(tx,hy-30,end,hy+5),int(std::clamp(w*.0195f,19.f,36.f)),true);
+        auto episode=data.episode;
+        if (auto dot=episode.find(L" · ");dot!=episode.npos)
+            episode.replace(dot,3,L"    ·     ");
+        c.text(episode,RectF(tx,hy+6,end,hy+30),15,true,.92f);
     }
-    pill(Hdr,w-275,86,menu==Hdr);
-    c.icon(L'\uE706',w-296,56,15);
-    c.text(color.presented==hdr::Standard?L"SDR":L"HDR",center(w-264,56,47,30),14);
-    pill(Enhancement,w-160,124,menu==Enhancement);
-    auto sparkle=[&](float x,float cy,float radius) {
-        for (int a:{-1,1}) for (int b:{-1,1}) {
-            float u=x+a*radius*.28f,v=cy+b*radius*.28f;
-            c.line(x+a*radius,cy,u,v,1.4f);
-            c.line(u,v,x,cy+b*radius,1.4f);
-        }
-    };
-    sparkle(w-198,57,8);
-    sparkle(w-190,50,3);
-    c.text(L"Anime4K",center(w-145,56,80,30),15);
-    if (enhancement.effective!=anime4k::Off) c.box(center(w-111,56,4,4),2);
-    if (showStats) c.text(data.series.empty()?title:data.series,RectF(104,30,w-330,73),19,true);
-    else if (!data.episode.empty()) {
-        c.text(data.series,RectF(104,30,w-330,53),14,true,.9f);
-        c.text(data.episode,RectF(104,51,w-330,84),23,true);
-    } else c.text(data.transfer.peers>=0?L"Smart stream":title,RectF(104,32,w-330,80),20,true);
     std::wstring notice=data.error.empty() && data.buffering?L"Buffering…":data.error;
     if (data.error.empty() && data.buffering && data.transfer.peers>=0)
         notice=data.transfer.peers?L"Buffering   ·   "+std::to_wstring(data.transfer.kib)+L" KiB/s":L"Reconnecting to peers…";
     if (notice.empty() && GetTickCount64()<messageUntil) notice=message;
     if (!notice.empty()) {
-        auto r=center(showStats ? std::max(mid,536.f) : mid,
-                      showStats && data.transfer.peers>=0 && h<500 ? h-158 : h*.42f,350,42);
+        auto r=center(showStats && !cinema ? std::max(mid,536.f) : mid,
+                      showStats && data.transfer.peers>=0 && h<500 ? h-158 : h*.17f+20,350,42);
         c.box(r,21,.82f,0x17171b);
         c.text(notice,r,15);
     }
-    const bool compact=w<950 || (data.duration>=3600 && w<1020);
-    const float margin=compact?24.f:44.f;
+
     timeline=RectF(margin,bar-13,w-margin,bar+13);
     bool seekable=data.duration>0;
     bool preview=seekable && (add(Seek,timeline,nullptr)||drag==Seek);
@@ -640,17 +714,18 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         return timeline.left+(timeline.right-timeline.left)*
             (seekable?float(std::clamp(seconds/data.duration,0.,1.)):0.f);
     };
-    const float playhead=position(at);
+    const float playhead=margin+6.5f+(position(at)-margin)*(w-2*margin-13)/(w-2*margin);
     const float bufferEnd=position(data.time+std::max(0.,data.cache));
-    const float half=preview||focus==Seek?3.5f:2.5f;
-    // Gaps are visual only. Seeking stays continuous across chapter boundaries.
+    const float half=preview||focus==Seek?3.f:2.f;
+    // Reveal chapters and buffer extent while seeking. Keep the resting track continuous.
+    const UINT seekColor=preview?blue:0x56bfff;
     float from=timeline.left;
     auto segment=[&](float to) {
         c.box(RectF(from,bar-half,to,bar+half),1,.26f);
-        if (bufferEnd>from) c.box(RectF(from,bar-half,std::min(bufferEnd,to),bar+half),1,.31f);
-        if (playhead>from) c.box(RectF(from,bar-half,std::min(playhead,to),bar+half),1,1,0xeee8ff);
+        if (preview && bufferEnd>from) c.box(RectF(from,bar-half,std::min(bufferEnd,to),bar+half),1,.31f);
+        if (playhead>from) c.box(RectF(from,bar-half,std::min(playhead,to),bar+half),1,1,seekColor);
     };
-    for (double t:data.chapters) {
+    if (preview) for (double t:data.chapters) {
         float mark=position(t);
         if (mark-from<13 || timeline.right-mark<13) continue;
         segment(mark-2.5f);
@@ -658,8 +733,8 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     }
     segment(timeline.right);
     if (seekable) {
-        for (float r:{9.f,6.f,4.f}) c.box(center(playhead,bar,2*r,14+2*r),r,.065f);
-        c.box(center(playhead,bar,preview?7:5,preview?24:20),2.5f);
+        float radius=preview?8.f:6.5f;
+        c.box(center(playhead,bar,2*radius,2*radius),radius,1,seekColor);
     }
     if (preview) {
         auto r=center(std::clamp(mx,52.f,w-52),bar-31,90,33);
@@ -667,71 +742,87 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         c.text(timestamp(fraction(mx,timeline)*data.duration),r,15);
     }
 
-    float playX=margin+26;
-    auto play=center(playX,y,52,52);
-    if (add(Play,play,data.paused?L"Play":L"Pause")) c.box(center(playX,y,60,60),30,.25f);
-    c.box(play,26);
-    c.icon(data.paused?L'\uE768':L'\uE769',playX+(data.paused?2:0),y,21,0x141418);
-    float step=compact?43.f:50.f;
-    float firstX=playX+(compact?52:60);
-    for (int side : {-1,1}) {
-        float x=firstX+step*(side<0?1:2);
-        button(side<0?Rewind:Forward,x,side<0?L"Back 10 seconds":L"Skip 10 seconds");
-        c.border(center(x,y+1,20,20),10,.98f,1.8f);
-        c.line(x+side*3,y-9,x-side*2,y-13);
-        c.line(x+side*3,y-9,x-side*2,y-5);
-        c.text(L"10",center(x,y+1,18,16),10);
+    if (menu==None || (cinema && left>mid+150)) {
+        // Leave the diagnostic panels clear on short or narrow windows.
+        float x=showStats && !cinema?std::max(mid,margin+465.f):mid;
+        float cy=streamCard && h<560?std::min(bar-(h<390?41.f:54.f),std::max(h*.5f,260.f)):h*.5f;
+        const float base=streamCard && h<390?27.f:std::clamp(w*.031f,34.f,55.f);
+        auto zoom=[&](Control id,bool hot) {
+            auto ink=tint(id,hot);
+            return 1.f+.09f*(255-(ink>>16))/141.f;
+        };
+        float r=base*zoom(Play,add(Play,center(x,cy,2*base,2*base),data.paused?L"Play":L"Pause"));
+        for (int i=1;i<=10;++i) {
+            float b=r+i*1.5f;
+            c.box(center(x,cy+3,2*b,2*b),b,.035f,0x000000);
+        }
+        c.box(center(x,cy,2*r,2*r),r);
+        c.foreground=0x0b0b11;
+        if (data.paused) c.symbol(Icon::Play,x,cy,.92f*r);
+        else for (int side : {-1,1}) c.box(center(x+side*r*.173f,cy,r*.192f,r*.69f),2);
+        for (int side : {-1,1}) {
+            float sx=x+side*(base+20+std::clamp(.03f*w,24.f,60.f));
+            Control jump=side<0?Rewind:Forward;
+            c.foreground=0xffffff;
+            bool hot=add(jump,center(sx,cy,48,48),side<0?L"Back 10 seconds":L"Skip 10 seconds");
+            float factor=zoom(jump,hot);
+            c.foreground=tint(jump,hot);
+            c.symbol(Icon::Jump,sx,cy,34*factor,side>0);
+            c.text(L"10",center(sx,cy+1,22,18),int(13*factor));
+        }
     }
+    c.foreground=0xffffff;
+    float firstX=margin+12;
     for (Control id:{Previous,Next}) {
         bool next=id==Next;
-        float x=firstX+(next?3*step:0);
-        auto glyph=next?L'\uE893':L'\uE892';
-        if (available(id)) button(id,x,next?L"Next episode":L"Previous episode",glyph);
-        else c.icon(glyph,x,y,19,0x777784);
+        float x=firstX+(next?48:0);
+        if (available(id)) button(id,x,next?L"Next episode":L"Previous episode");
+        else c.foreground=0x777784;
+        c.symbol(Icon::Previous,x,y,24,next);
     }
-    float divider=firstX+3*step+(compact?26:44);
-    c.line(divider,y-12,divider,y+12,1,.3f);
-    float muteX=divider+(compact?26:44);
-    button(Mute,muteX,data.muted?L"Unmute":L"Mute",data.muted?L'\uE74F':L'\uE767');
-    volumeBar=RectF(muteX+25,y-14,muteX+(compact?85:113),y+14);
+    float muteX=firstX+(cinema?112:106);
+    button(Mute,muteX,data.muted?L"Unmute":L"Mute");
+    c.symbol(data.muted?Icon::Muted:Icon::Speaker,muteX,y,24);
+    c.foreground=0xffffff;
+    volumeBar=RectF(muteX+(cinema?35:25),y-14,muteX+(cinema?35+.07f*w:compact?85:113),y+14);
     bool volumeHot=add(Volume,volumeBar,nullptr)||drag==Volume||focus==Volume;
     float level=data.muted?0:std::clamp(float(data.volume/100),0.f,1.f);
-    float knob=volumeBar.left+level*(volumeBar.right-volumeBar.left);
-    c.box(RectF(volumeBar.left,y-2,volumeBar.right,y+2),2,.3f);
-    if (level>0) c.box(RectF(volumeBar.left,y-2,knob,y+2),2);
-    float radius=volumeHot?7.f:5.5f;
+    float knob=volumeBar.left+5+level*(volumeBar.right-volumeBar.left-10);
+    c.box(RectF(volumeBar.left,y-1.5f,volumeBar.right,y+1.5f),2,.3f);
+    c.foreground=tint(Volume,volumeHot);
+    if (level>0) c.box(RectF(volumeBar.left,y-1.5f,knob,y+1.5f),2);
+    float radius=volumeHot?7.f:5.f;
     c.box(center(knob,y,2*radius,2*radius),radius);
 
-    float fullX=w-margin-12;
-    float ccWidth=compact?44.f:std::max(104.f,56.f+data.captionLanguage.size()*8.f);
-    float ccX=fullX-(compact?50:35+ccWidth/2),audioX=ccX-ccWidth/2-(compact?26:36),speedX=audioX-(compact?54:60);
-    float clockX=volumeBar.right+(compact?12:22);
-    float clockWidth=at>=3600?68:46;
+    c.foreground=0xffffff;
+    float fullX=w-margin-(cinema?20:12);
+    float ccWidth=44,ccX=fullX-(cinema?58:51),audioX=ccX-(cinema?58:51),speedX=audioX-58;
+    float clockX=volumeBar.right+(cinema?33:compact?12:22);
+    float clockWidth=at>=36000?76:at>=3600?66:at>=600?47:36;
     c.text(timestamp(at),RectF(clockX,y-16,clockX+clockWidth,y+16),15,true);
-    if (seekable) c.text(L"/   "+timestamp(data.duration),RectF(clockX+clockWidth+5,y-16,speedX-30,y+16),15,true,.73f);
+    if (seekable) c.text(L"/ "+timestamp(data.duration),RectF(clockX+clockWidth+1,y-16,speedX-30,y+16),15,true,.73f);
     button(Audio,audioX,L"Audio tracks");
-    for (int i=-2;i<=2;++i) c.box(center(audioX+i*5,y,2.6f,i==0?21:i%2?14:8),1.3f);
-    auto cc=center(ccX,y,ccWidth,36);
+    c.symbol(Icon::Audio,audioX,y,24);
+    c.foreground=0xffffff;
     bool selected=menu==Captions||menu==SubSettings||menu==Languages||menu==SyncMenu;
-    if (add(Captions,center(ccX,y,ccWidth,42),L"Subtitles   C")||selected) {
-        c.box(cc,12,.15f);
-        c.border(cc,12,.32f);
-    }
-    float iconX=compact?ccX:cc.left+25;
+    c.foreground=tint(Captions,add(Captions,center(ccX,y,ccWidth,42),L"Subtitles   C")||selected);
+    float iconX=ccX;
     c.border(center(iconX,y,21,16),4,1,1.7f);
-    c.text(L"CC",center(iconX,y,20,16),11);
-    if (!compact) c.text(data.captionLanguage,RectF(iconX+20,y-16,cc.right-6,y+16),14,true);
+    c.symbol(Icon::CC,iconX,y,24);
+    c.foreground=0xffffff;
     auto rate=center(speedX,y,48,31);
     bool speedHot=add(Speed,center(speedX,y,52,42),L"Playback speed");
-    c.box(rate,10,speedHot||menu==Speed?.24f:.09f);
-    c.border(rate,10,.31f);
+    c.foreground=tint(Speed,speedHot||menu==Speed);
     std::wstring speed=std::to_wstring(data.speed);
     speed.erase(speed.find_last_not_of(L'0')+1);
     if (speed.back()==L'.') speed.pop_back();
     c.text(speed+L"\u00d7",rate,14);
-    button(Full,fullX,fullscreen?L"Exit fullscreen":L"Fullscreen",fullscreen?L'\uE73F':L'\uE740');
+    c.foreground=0xffffff;
+    button(Full,fullX,fullscreen?L"Exit fullscreen":L"Fullscreen");
+    c.symbol(fullscreen?Icon::Restore:Icon::Expand,fullX,y,24);
+    c.foreground=0xffffff;
     if (!tooltip.empty()) {
-        auto r=center(std::clamp(tipX,90.f,w-90),y-78,tooltip.size()*7.5f+28,30);
+        auto r=center(std::clamp(tipX,90.f,w-90),tipY,tooltip.size()*7.5f+28,30);
         c.box(r,10,.94f,0x212126);
         c.text(tooltip,r,13);
     }
@@ -747,7 +838,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             if (sample.empty()) sample=prefs.value[P::LanguageRow]==languageIndex("ar")
                 ?L"معاينة الترجمة":L"Subtitle preview";
             auto area=RectF(left+10,bottom-previewHeight,right-10,bottom-10);
-            c.box(area,12,.13f,0xa5bcdf);
+            c.box(area,8,.05f);
             c.text(prefs.value[P::Override]?L"Live preview":L"Preview · ASS uses original styles",
                    RectF(area.left,area.top,area.right,area.top+20),11,false,.78f);
             c.subtitle(sample,RectF(area.left+6,area.top+19,area.right-6,area.bottom-2),
@@ -759,10 +850,10 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         if (menu==Enhancement) {
             std::wstring status=presets[anime4k::Automatic].selected ?
                 std::wstring(L"Auto · ")+anime4k::names[enhancement.effective.load()] : L"Cycle   F5";
-            c.text(status,RectF(right-156,top,right-9,top+42),13,false,.82f);
+            c.text(status,RectF(right-140,top+(cinema?6:0),right-7,top+header),13,false,.7f);
         }
         if (menu==Hdr) {
-            c.text(L"H",RectF(right-52,top,right-10,top+42),13,false,.7f);
+            c.text(L"H",RectF(right-52,top+(cinema?6:0),right-10,top+header),13,false,.7f);
             const auto display=color.failed?L"HDR unavailable":color.display?L"Windows HDR on":L"SDR / HDR off";
             c.line(left+18,bottom-previewHeight,right-18,bottom-previewHeight,1,.2f);
             auto line=[&](int n,const wchar_t* name,const std::wstring& value){
@@ -779,7 +870,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         if (menu==SyncMenu) {
             const auto& timing=data.timing;
             const auto area=RectF(left+10,bottom-previewHeight,right-10,bottom-10);
-            c.box(area,12,.13f,0xa5bcdf);
+            c.box(area,8,.05f);
             auto metric=[&](int row,const wchar_t* label,const std::wstring& value,UINT color=0xffffff) {
                 float line=area.top+6+row*23;
                 c.text(label,RectF(left+23,line,left+131,line+23),13,true,.73f);
@@ -794,27 +885,37 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         }
         bool nested=menu==Languages||menu==SubSettings||menu==SyncMenu;
         if (nested) {
-            add(ParentMenu,RectF(left,top,right,top+42),nullptr);
+            c.foreground=tint(ParentMenu,add(ParentMenu,RectF(left,top,right,top+42),nullptr));
             c.icon(L'\uE76B',left+23,top+21,13);
         }
-        c.text(menu==Hdr?L"HDR output":menu==Enhancement?L"Anime4K":menu==Audio?L"Audio":menu==Captions?L"Subtitles":menu==Languages?L"Preferred language":
+        c.text(menu==Hdr?L"Video output":menu==Enhancement?L"Anime4K":menu==Audio?L"Audio":menu==Captions?L"Subtitles":menu==Languages?L"Preferred language":
                menu==SubSettings?L"Subtitle settings":menu==SyncMenu?L"AutoSync":L"Playback speed",
-               RectF(left+(nested?40:19),top,right-10,top+42),17,true,.95f);
+               RectF(left+(nested?40:19),top+(cinema?6:0),right-10,top+header),19,true);
+        c.foreground=0xffffff;
         for (int j=0;j<rows;++j) {
             int index=first+j;
-            float cy=top+43+(j+.5f)*rowHeight, halfRow=rowHeight/2-1;
+            float cy=top+header+(j+.5f)*rowHeight, halfRow=rowHeight/2-1;
             Rect r=RectF(left+8,cy-halfRow,right-8,cy+halfRow);
             if (!count) { c.text(L"No tracks available",r,14); break; }
             bool over=add(Item,r,nullptr,index);
-            if (menu==Captions && list[index].value=="sync") c.line(left+18,cy-rowHeight/2,right-18,cy-rowHeight/2,1,.22f);
-            if (over||cursor==index||list[index].selected) c.box(r,11,over?.24f:cursor==index?.17f:.09f);
-            if (menu==Enhancement) {
-                if (cursor==index && mx<0) c.border(r,10,.75f);
-                auto cap=center(right-76,cy,61,23);
-                c.box(cap,7,.09f);
-                c.text(L"Ctrl + "+std::to_wstring(index),cap,12,false,.86f);
-            }
-            c.text(list[index].label,RectF(left+19,r.top,right-46,r.bottom),15,true);
+            const auto& item=list[index];
+            const bool current=item.selected;
+            const bool focused=cursor==index;
+            const float separator=cy-rowHeight/2;
+            c.line(left+19,separator,right-19,separator,1,
+                   menu==Captions && item.value=="sync"?.22f:.09f);
+            c.foreground=over || (focused && !current)?blue:0xffffff;
+            if (menu==Enhancement)
+                c.text(L"Ctrl + "+std::to_wstring(index),center(right-76,cy,72,24),13,false,.7f);
+
+            // Keep the language prominent, with release and codec details below it.
+            const bool track=menu==Captions && index<int(data.subs.size());
+            auto split=track && rowHeight>=46?item.label.find(L" · "):std::wstring::npos;
+            float labelEnd=right-(menu==Enhancement?118.f:46.f);
+            if (split!=std::wstring::npos) {
+                c.text(item.label.substr(0,split),RectF(left+19,cy-21,labelEnd,cy+2),15,true);
+                c.text(item.label.substr(split+3),RectF(left+19,cy,labelEnd,cy+20),12,true,.7f);
+            } else c.text(item.label,RectF(left+19,r.top,labelEnd,r.bottom),15,true);
             if (menu==Captions && list[index].value=="sync") {
                 c.text(manualSync?L"Manual":prefs.label(SubtitlePrefs::AutoSync),RectF(right-159,r.top,right-44,r.bottom),14,false,.85f);
                 c.icon(L'\uE76C',right-27,cy,13);
@@ -827,10 +928,11 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
                 c.icon(L'\uE76C',right-26,cy,12);
             } else if (menu==Captions && list[index].value=="settings") c.icon(L'\uE76C',right-27,cy,13);
             else if (menu==Captions && list[index].value=="file") c.text(L"L",center(right-27,cy,30,24),13,false,.65f);
-            else if (list[index].selected) c.icon(L'\uE73E',right-28,cy,15);
+            else if (current) c.icon(L'\uE73E',right-28,cy,15,blue);
+            c.foreground=0xffffff;
         }
-        if (count>rows) c.box(RectF(right-6,top+43+rowHeight*rows*first/count,
-            right-3,top+43+rowHeight*rows*(first+rows)/count),2,.5f);
+        if (count>rows) c.box(RectF(right-6,top+header+rowHeight*rows*first/count,
+            right-3,top+header+rowHeight*rows*(first+rows)/count),2,.32f);
     }
     c.end();
     drawStats();

@@ -236,7 +236,6 @@ const LocalPlayer=(()=>{
   if(!panel?.isConnected)return
   const s=current.state
   const get=name=>panel.querySelector('[data-player="'+name+'"]')
-  get('open').hidden=running(s)
   get('stop').hidden=!running(s)
   get('stop').disabled=s==='stopping'
   get('status').textContent=current.message||({
@@ -413,8 +412,7 @@ const LocalPlayer=(()=>{
   panel=document.createElement('section')
   panel.className='local-player'
   panel.setAttribute('aria-label','Dekoy Player')
-  panel.innerHTML=`<div class="studio-banner"><strong>DEKOY Player</strong><p>Play a video from this device.</p>
-   <button data-player="open"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M3 19V5h7l2 3h9v11Z"/></svg>Open local video</button><button data-player="stop" hidden>Stop</button></div>
+  panel.innerHTML=`<button data-player="stop" hidden>Stop</button>
    <div data-player="status" role="status"></div>
    <div data-player="controls" hidden>
     <div class="local-row"><input aria-label="Seek in seconds" type="range" min="0" step="0.1" data-player="seek"><span data-player="time"></span></div>
@@ -451,7 +449,7 @@ const LocalPlayer=(()=>{
   if(!supported)return ()=>{}
   const row=document.createElement('div')
   row.className='episode-playback'
-  row.innerHTML=`<button class="ts-button" data-play>${icon('play')}${icon('pause')}<span></span></button>
+  row.innerHTML=`<button class="ts-button" data-play>${icon('pause')}<span></span></button>
    <div class="playback-options" popover role="group" aria-label="Playback options">
    <select aria-label="Playback source" hidden></select>
    <button class="provider-toggle" popovertarget="provider-options" hidden></button>
@@ -468,8 +466,16 @@ const LocalPlayer=(()=>{
    <button class="episode-control previous" hidden>Previous</button>
    <button class="episode-control next" hidden>Next</button>
    <button class="source-stop" hidden>Stop</button>
-   <button class="source-refresh" hidden>Refresh sources</button>
-   <span role="status"></span>
+   <div class="source-status">
+    <span role="status"></span>
+    <button type="button" class="source-refresh" hidden>
+     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>Retry
+    </button>
+    <button type="button" class="source-details" popovertarget="source-reasons" hidden>Details
+     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <div id="source-reasons" popover role="group" aria-label="Source details"></div>
+   </div>
    <div class="stream-track" role="progressbar" aria-label="Startup buffer" hidden>
     <svg aria-hidden="true" viewBox="0 0 48 48">
      <circle cx="24" cy="24" r="22"/>
@@ -482,7 +488,7 @@ const LocalPlayer=(()=>{
   const play=row.querySelector('[data-play]'),stopButton=row.querySelector('.source-stop')
   const options=row.querySelector('.playback-options')
   const providerButton=providerSettings(row)
-  play.title='Right-click or press Shift+F10 for playback options'
+  play.title='Press Shift+F10 for playback options'
   play.setAttribute('aria-keyshortcuts','Shift+F10')
   function openOptions(event){
    if(select.hidden)return
@@ -490,7 +496,7 @@ const LocalPlayer=(()=>{
    options.showPopover({source:play})
    select.focus({preventScroll:true})
   }
-  play.oncontextmenu=openOptions
+  play.oncontextmenu=e=>e.preventDefault()
   play.onkeydown=e=>{
    if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))openOptions(e)
   }
@@ -498,6 +504,31 @@ const LocalPlayer=(()=>{
   const select=row.querySelector('select'),status=row.querySelector('[role=status]')
   const meter=row.querySelector('.stream-meter'),track=row.querySelector('.stream-track')
   const refresh=row.querySelector('.source-refresh')
+  const details=row.querySelector('.source-details'),reasons=row.querySelector('#source-reasons')
+  let lastFailure=''
+  function showFailure(message){
+   if(message===lastFailure)return
+   lastFailure=message
+   if(reasons.matches(':popover-open'))reasons.hidePopover()
+   refresh.parentElement.classList.toggle('failed',Boolean(message))
+   refresh.hidden=!message
+   reasons.replaceChildren()
+   details.hidden=true
+   if(!message)return
+   const release=message.startsWith('No playable release')
+   const summary=release?message.replace(/^No playable release found\. /,'').replace(/\.$/,''):''
+   const counts=summary.split(', ').map(part=>part.match(/^(\d+) (.+)$/))
+   if(counts.every(Boolean)){
+    for(const [,count,reason] of counts){
+     const line=document.createElement('div'),total=document.createElement('b')
+     total.textContent=count
+     line.append(reason[0].toUpperCase()+reason.slice(1),total)
+     reasons.append(line)
+    }
+   }else if(release)reasons.textContent=message
+   details.hidden=!reasons.childNodes.length
+   status.textContent=release?'No playable source found':message
+  }
   const restart=row.querySelector('.restart'),previous=row.querySelector('.previous'),next=row.querySelector('.next')
   const skip=row.querySelector('.skip'),countdown=row.querySelector('.countdown')
   skip.onclick=()=>{
@@ -516,7 +547,7 @@ const LocalPlayer=(()=>{
    const n=context.numbers.indexOf(ep.episode)
    if(n>=0)context.choose(n)
   }
-  let target,displayNumber,delay,loading,warning,lookup
+  let target,displayNumber,delay,loading,warning,lookup,pendingPlay
   // WatchHistory refreshes its cache first when another tab updates this title.
   function progressChanged(event){
    if(event.key==='dekoy:progress:'+aniId)draw()
@@ -570,7 +601,8 @@ const LocalPlayer=(()=>{
    const at=progress?.position
    const nextUp=!progress&&WatchHistory.latest(context.i)?.episode===target.episode
    restart.hidden=busy||loading||!at||Boolean(transition)
-   refresh.hidden=busy||loading||!(warning||(same&&current.message))
+   const failure=busy||loading?'':(same&&current.message)||warning||''
+   showFailure(failure)
    stopButton.hidden=!busy&&!transition
    stopButton.disabled=s==='stopping'
    select.hidden=busy||loading||select.length<2
@@ -583,7 +615,10 @@ const LocalPlayer=(()=>{
    const text=controlling?(s==='playing'?'Pause':'Resume'):
     transition?'Opening '+transition.label+'…':loading?'Finding sources…':
     select.value==='picker'?'Choose local file'+(at?' · '+clock(at):''):
-    at?'Resume '+displayNumber+' · '+clock(at):(nextUp?'Next Up • ':'Play ')+displayNumber
+    at?'Resume':nextUp?'Next Up':'Play'
+   const label=controlling||transition||loading||select.value==='picker'?text:
+    text+(nextUp?' • ':' ')+displayNumber+(at?' · '+clock(at):'')
+   if(play.ariaLabel!==label)play.ariaLabel=label
    if(caption.textContent!==text)caption.textContent=text
    if(busy){
     const title=nowPlaying?.title||'Local video'
@@ -597,7 +632,7 @@ const LocalPlayer=(()=>{
    }else{
     status.title=''
     status.setAttribute('aria-live','polite')
-    status.textContent=loading?'':(same&&current.message)||warning||''
+    if(!failure)status.textContent=''
    }
   }
   renderEpisode=draw
@@ -612,6 +647,11 @@ const LocalPlayer=(()=>{
    begin(true)
   }
   play.onclick=()=>begin(false)
+  find.play=()=>{
+   if(!dialog.open||!root.isConnected||transition||running(current.state))return
+   if(loading)pendingPlay=true
+   else begin(false)
+  }
   find.stream=()=>begin(false,true)
   function begin(restart,stream=false){
    if(transition)return
@@ -628,6 +668,7 @@ const LocalPlayer=(()=>{
   function find(episode,label){
    clearTimeout(delay)
    lookup?.abort()
+   pendingPlay=false
    target={aniId,episode,label}
    displayNumber=context.displayNumber(context.numbers.indexOf(episode))
    warning=''
@@ -653,6 +694,10 @@ const LocalPlayer=(()=>{
     loading=false
     if(preferred==='torrent')select.value='torrent'
     draw()
+    if(pendingPlay){
+     pendingPlay=false
+     find.play()
+    }
    },120)
   }
  }

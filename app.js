@@ -117,9 +117,11 @@ function detailIcons(i,home=false){
 }
 function actions(i){
  const progress=WatchHistory.latest(i)
- const resume=recent.includes(i)&&catalog[i].url&&!progress
- const playLabel=resume?'Continue':progress?.done?'Rewatch Now':progress?.position?'Resume':'Watch Now'
- const playButton=`<button class="ts-button" onclick="${resume?'continueTitle':'showEpisodes'}(${i}${isWano(i)?',true':''})">${icon('play')} ${playLabel}</button>`
+ const external=recent.includes(i)&&catalog[i].url&&!progress
+ const resume=progress?.position&&!progress.done
+ const playLabel=external?'Continue':progress?.done?'Rewatch Now':resume?'Resume':'Watch Now'
+ const action=resume?`resumeSavedEpisode(${i})`:`${external?'continueTitle':'showEpisodes'}(${i}${isWano(i)?',true':''})`
+ const playButton=`<button class="ts-button" onclick="${action}">${icon('play')} ${playLabel}</button>`
  return `<div class="actions">${playButton}${detailIcons(i,true)}</div>`
 }
 function runtimeText(duration){
@@ -273,9 +275,8 @@ function cardBookmark(i){
 }
 function continueCard(i){
  const c=catalog[i],p=WatchHistory.latest(i),title=esc(c.name)
- const action=p?'showEpisodes('+i+','+p.arc+')':'continueTitle('+i+')'
  return `<div class="card continuing" data-id="${i}" data-episode="${p?.episode??''}">
-  <button class="resume-art" data-continue="${i}" onclick="${action}">
+  <button class="resume-art" data-continue="${i}" onclick="resumeSavedEpisode(${i})">
    <span class="pic">${cardArt(i,false)}<span class="watch-line"></span></span>
    <span class="card-copy">
     <strong>${title}</strong>
@@ -496,6 +497,11 @@ function refreshPersonal(i){
   if(features[slide]===i)$('#feature .actions').outerHTML=actions(i)
  }
 }
+function resumeSavedEpisode(i){
+ const saved=WatchHistory.latest(i)
+ if(!saved)return continueTitle(i)
+ return showEpisodes(i,saved.arc,saved.episode)
+}
 function continueTitle(i,arc=false){
  if(catalog[i].url&&!LocalPlayer.hasDefault())return watch(i)
  return showEpisodes(i,arc)
@@ -518,33 +524,27 @@ function record(i){
 function profileSettings(){
  if(modal.open&&modal.querySelector('.studio'))return modal.close()
  const links=[
-  ['Playback','M4 3h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M10 8l6 4-6 4Z'],
-  ['Smart Stream','M4 9v6M8 5v14M12 2v20M16 6v12M20 9v6'],
-  ['Subtitle providers','M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M10 10a2.5 3 0 1 0 0 4M18 10a2.5 3 0 1 0 0 4'],
-  ['Library','M4 4v16M9 4v16M14 5l6 15']
+  ['settings-stream','Smart Stream','M4 9v6M8 5v14M12 2v20M16 6v12M20 9v6'],
+  ['settings-subtitles','Subtitle providers','M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M10 10a2.5 3 0 1 0 0 4M18 10a2.5 3 0 1 0 0 4'],
  ]
  show(`<article class="profile studio">
   <div class="studio-side">
    <h2 id="dialog-title">Settings</h2>
    <label>${icon('search')}<input type="search" aria-label="Search settings" placeholder="Search settings"></label>
    <div role="navigation" aria-label="Settings sections">
-    ${links.map(([name,path])=>`<button><svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${path}"/></svg>${name}</button>`).join('')}
+    ${links.map(([id,name,path])=>`<button aria-controls="${id}"><svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${path}"/></svg>${name}</button>`).join('')}
    </div>
    <small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>${limited?'Storage is limited':'Saved on this device'}</small>
   </div>
   <div class="studio-body">
    <p role="status" hidden>No matching settings. Try “source” or “subtitles”.</p>
-   <section data-find="video autoplay sync arabic source"><h3>Playback</h3></section>
-   <section data-find="torrent p2p"><div class="studio-heading"><h3>Smart Stream</h3><button data-all>Enable all</button></div>
+   <section aria-label="Playback" data-find="playback video autoplay sync arabic source"></section>
+   <section id="settings-stream" data-find="torrent p2p"><div class="studio-heading"><h3>Smart Stream</h3><button data-all>Enable all</button></div>
     <p>Choose which providers DEKOY checks for each episode.</p>
     <div class="provider-options-grid"></div>
     <p class="studio-note">${icon('info')}<small>Smart Stream uses P2P. Other peers can see your IP address and receive pieces of the video.</small></p>
    </section>
-   <section data-find="arabic captions api keys opensubtitles animetosho subdl subsource wyzie"><h3>Subtitle providers</h3></section>
-   <section data-find="history backup"><h3>Library</h3>
-    <div class="studio-row"><div><strong>My List</strong><p>${saved.length} saved · ${recent.length} recently opened</p></div>
-    <button onclick="modal.close();go(3)">Open My List</button></div>
-   </section>
+   <section id="settings-subtitles" data-find="arabic captions api keys opensubtitles animetosho subdl subsource wyzie"><h3>Subtitle providers</h3></section>
   </div>
  </article>`)
  const root=modal.querySelector('.studio')
@@ -552,17 +552,26 @@ function profileSettings(){
  const sections=[...body.querySelectorAll('[data-find]')]
  const buttons=[...root.querySelectorAll('[role=navigation] button')]
  const search=root.querySelector('input')
- LibraryTransfer.mount(sections[3])
+ const targets=buttons.map(b=>root.querySelector('#'+b.getAttribute('aria-controls')))
  LocalPlayer.mount(root)
+ let requested
  modal.scrollTop=0
  function update(){
   const shown=sections.filter(s=>!s.hidden)
   const top=root.getBoundingClientRect().top
   let current=shown.findLast(s=>s.getBoundingClientRect().top-top<root.clientHeight*.25)||shown[0]
   if(root.scrollTop>0&&root.scrollTop+root.clientHeight>=root.scrollHeight-1)current=shown.at(-1)
-  buttons.forEach((b,n)=>b.setAttribute('aria-current',String(sections[n]===current)))
+  // Both destinations can share the same scroll limit in a tall window.
+  if(requested){
+   const limit=Math.max(0,root.scrollHeight-root.clientHeight)
+   const y=requested.getBoundingClientRect().top-top+root.scrollTop
+   const offset=parseFloat(getComputedStyle(requested).scrollMarginTop)||0
+   if(Math.abs(root.scrollTop-Math.min(limit,Math.max(0,y-offset)))<2)current=requested
+  }
+  buttons.forEach((b,n)=>b.setAttribute('aria-current',String(targets[n]===current)))
  }
  function filter(){
+  requested=null
   const q=search.value.trim().toLowerCase()
   for(const s of sections)s.hidden=!(s.dataset.find+' '+s.textContent.toLowerCase()).includes(q)
   body.firstElementChild.hidden=sections.some(s=>!s.hidden)
@@ -572,7 +581,9 @@ function profileSettings(){
  search.oninput=filter
  buttons.forEach((button,n)=>button.onclick=()=>{
   if(search.value){search.value='';filter()}
-  sections[n].scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
+  requested=targets[n]
+  requested.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
+  update()
  })
  root.onscroll=update
  update()
@@ -595,6 +606,14 @@ modal.onclick=e=>{
  if(e.target===modal&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))modal.close()
 }
 document.addEventListener('keydown',e=>{
+ if(modal.open&&e.key==='/'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.target.matches('input,textarea,select')){
+  const field=modal.querySelector('.episode-nav input')
+  if(field?.offsetWidth){
+   e.preventDefault()
+   field.focus()
+   field.select()
+  }
+ }
  if((modal.open&&!e.target.closest('.suggestions .card'))||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select'))return
  if(!modal.open&&e.key==='/'){e.preventDefault();go(4)}
  if(features.length&&e.target.closest('#hero')&&['Home','End'].includes(e.key)){
@@ -639,3 +658,59 @@ window.onresize=()=>{alignNav();updateRails()}
 render()
 document.fonts.ready.then(alignNav)
 if(limited)notify('Some saved data could not be loaded.','warning')
+
+// One launch per document. Home renders underneath and remains interactive.
+function playOpening(){
+ const layer=document.getElementById('dekoy-opening')
+ const motion=matchMedia('(prefers-reduced-motion: reduce)')
+ if(page||motion.matches)return layer.remove()
+ const logo=layer.querySelector('svg'),parts=logo.querySelectorAll('path')
+ const target=document.querySelector('#brand svg')
+ const listeners=new AbortController()
+ let frame,start,destination,assembled=false
+ function finish(){
+  cancelAnimationFrame(frame)
+  listeners.abort()
+  layer.remove()
+ }
+ for(const event of ['pointerdown','keydown','wheel','hashchange','pagehide']){
+  window.addEventListener(event,finish,{capture:true,passive:true,signal:listeners.signal})
+ }
+ motion.addEventListener('change',finish,{signal:listeners.signal})
+ window.addEventListener('resize',()=>{destination=null},{signal:listeners.signal})
+ function draw(now){
+  start??=now
+  const t=now-start
+  if(t>=1800)return finish()
+  function ease(from,to){
+   const x=Math.max(0,Math.min(1,(t-from)/(to-from)))
+   return x*x*(3-2*x)
+  }
+  const dock=ease(1020,1720)
+  if(dock){
+   destination??=target.getBoundingClientRect()
+   const {x,y,width,height}=destination
+   const dx=x+width/2-innerWidth/2,dy=y+height/2-innerHeight/2
+   const scale=1+(width/logo.clientWidth-1)*dock
+   logo.style.transform='translate('+dx*dock+'px,'+dy*dock+'px) scale('+scale+')'
+  }
+  layer.style.setProperty('--cover',1-ease(1120,1770))
+  logo.style.opacity=1-ease(1710,1780)
+  layer.firstElementChild.style.opacity=ease(0,400)*(1-ease(870,1350))
+  const play=parts[4]
+  play.style.opacity=ease(0,190)
+  play.style.fill='color-mix(in srgb,#51c0ff,white '+100*dock+'%)'
+  play.style.transform='translateY('+(-6.3*(1-ease(145,550)))+'px)'
+  if(!assembled){
+   assembled=t>=710
+   parts.forEach((part,i)=>{
+    if(i===4)return
+    const k=ease([220,330,330,420][i],[530,670,670,710][i])
+    part.style.clipPath=i===0||i===3?'inset(0 '+50*(1-k)+'% 0)':'inset(0 0 '+100*(1-k)+'% 0)'
+   })
+  }
+  frame=requestAnimationFrame(draw)
+ }
+ frame=requestAnimationFrame(draw)
+}
+playOpening()

@@ -148,7 +148,7 @@ async function publicStream(id){
  await source.locator('option[value=torrent]').waitFor({state:'attached'})
  await source.selectOption('torrent',{force:true})
  if(provider){
-  await p.locator('.episode-playback [data-play]:enabled').click({button:'right'})
+  await p.locator('.episode-playback [data-play]:enabled').press('Shift+F10')
   await p.locator('.provider-toggle').press('Enter')
   await p.locator('.provider-options').waitFor()
   for(const box of await p.locator('.provider-options input').all()){
@@ -160,7 +160,7 @@ async function publicStream(id){
  const play=p.locator('.episode-playback [data-play]')
  const episode=aniId===19603?0:1
  await p.locator('[data-watch$="-'+episode+'"][aria-pressed=true]').waitFor()
- assert.match(await play.innerText(),/^Play (S\d+ E\d+|Episode \d+|Movie)$/)
+ assert.match(await play.getAttribute('aria-label'),/^Play (S\d+ E\d+|Episode \d+|Movie)$/)
  const pending=p.waitForRequest(r=>r.url()===origin+'player'&&r.postDataJSON()?.action==='torrent')
  const startTime=performance.now()
  await play.click()
@@ -1033,10 +1033,10 @@ async function test(){
  await defaults.selectOption('torrent')
  assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.getItem('dekoy:playback-source'))),{source:'torrent'})
  await defaults.selectOption('auto')
- await p.click('summary')
- await p.locator('details input[type=file]').setInputFiles({name:'library.json',mimeType:'application/json',
-  buffer:Buffer.from(JSON.stringify({version:1,list:[199],recent:[21],autoplay:false,cards:[],
-   progress:[{id:21,arc:true,latest:892,episodes:{892:{position:4,duration:30,done:false}}}]}))})
+ assert.equal(await p.locator('.studio details,.studio-banner').count(),0)
+ await p.evaluate(()=>LibraryTransfer.merge({version:1,list:[199],recent:[21],autoplay:false,cards:[],
+  progress:[{id:21,arc:true,latest:892,episodes:{892:{position:4,duration:30,done:false}}}]}))
+ await p.reload()
  await p.waitForFunction(()=>saved.includes(8)&&saved.includes(0))
  assert.deepEqual(await p.evaluate(()=>LibraryTransfer.snapshot().list),[21,199])
  await p.click('#brand')
@@ -1064,7 +1064,7 @@ async function test(){
  }
  await p.click('[data-continue="0"]')
  const play=p.locator('[data-play]')
- await play.filter({hasText:'Resume S21 E1'}).click()
+ await p.locator('dialog[open] .episode-list').waitFor()
  await p.locator('.episode-playback [role=status]').filter({hasText:/892 · 0:0[5-9]/}).waitFor()
  assert(mpvLoaded(),'Playback should load the private media runtime')
  assert(await p.evaluate(()=>typeof episodeData==='object'))
@@ -1094,7 +1094,7 @@ async function test(){
  await status.filter({hasText:/892 · 0:/}).waitFor()
  key(27)
  console.log('MP4 to MKV next episode and previous episode passed')
- await play.filter({hasText:'Resume S21 E1'}).waitFor()
+ await p.getByRole('button',{name:'Resume S21 E1'}).and(play).waitFor()
  await p.waitForFunction(()=>!document.hidden)
  console.log('In-process MPV surface, native pause, resize, fullscreen and return passed')
  await p.evaluate(()=>{modal.close();return showEpisodes(8)})
@@ -1119,7 +1119,7 @@ async function test(){
  await delay(350)
  assert(p.url().startsWith(origin))
  await p.click('[data-continue="0"]')
- await p.locator('[data-play]').filter({hasText:'Resume S21 E1'}).click()
+ await p.locator('dialog[open] .episode-list').waitFor()
  await p.locator('[data-play]').filter({hasText:'Pause'}).waitFor()
  assert.deepEqual(errors,[])
  await close()
