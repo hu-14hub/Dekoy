@@ -4,6 +4,12 @@ svg{width:1.32em;height:1.32em;flex:none;fill:none;stroke:currentColor;stroke-wi
 aside{position:sticky;top:0;background:#101013;border-right:1px solid var(--line);padding:3.3em 1.55em 2em;height:100vh;display:flex;flex-direction:column;overflow:auto}
 h1,h2,h3,p{margin:0}h1,h2{font-size:2em;font-weight:900;letter-spacing:-.036em;line-height:1.2}
 h1{margin-left:.26em}aside label{display:flex;gap:.6em;align-items:center;border:1px solid #32323a;background:#09090b;border-radius:.68em;padding:.8em;color:#aeadbd;margin:1.85em 0 1.6em;font-size:.93em}
+/* The desktop shell alone connects this action and supplies its current version. */
+.desktop-update[hidden],.desktop-update:not([href]){display:none}
+.desktop-update{display:flex;align-items:center;justify-content:space-between;flex:none;gap:6px;padding:10px 12px;margin:12px 0 2px;background:#bcb0ff18;border:1px solid #bcb0ff38;border-radius:10px;color:#d6ceff;text-decoration:none;font:800 14px Nunito,sans-serif}
+.desktop-update:hover{background:#bcb0ff26}
+.desktop-update:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.desktop-version{font-size:12px;color:#c1bdd4}
 aside input{width:100%;min-width:0;padding:0;color:white}aside input::placeholder{color:#aeadbd}aside label:focus-within{border-color:var(--accent)}aside input:focus-visible{outline:none}
 nav button{display:flex;align-items:center;gap:.85em;width:100%;text-align:left;padding:1em;color:#bab9c7;font-weight:780;border-radius:.68em;margin:.15em 0}
 nav button:hover{background:#ffffff08}nav button[aria-current=true]{background:#2a253b;color:#d3c7ff}

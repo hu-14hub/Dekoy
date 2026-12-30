@@ -120,7 +120,9 @@ function mount(host){
  }
  const root=host.attachShadow({mode:'open'})
  root.innerHTML=`<link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="settings-pickers.css"><div class="shell">
-<aside class="studio-side"><h1>Settings</h1><label id="find"><input type="search" placeholder="Search settings" aria-label="Search settings"></label><nav></nav><small id="saved" role="status">Saved on this device</small></aside>
+<aside class="studio-side"><h1>Settings</h1>
+<a class="desktop-update" aria-label="Check for updates" hidden><span>Check for updates</span><span class="desktop-version"></span></a>
+<label id="find"><input type="search" placeholder="Search settings" aria-label="Search settings"></label><nav></nav><small id="saved" role="status">Saved on this device</small></aside>
 <main><div class="section-heading"><h2></h2><button id="reset">Reset section</button></div><slot name="transport"></slot><div class="layout"><div id="rows"></div><div class="preview"></div></div></main></div>
 `
 const status=root.querySelector('#saved')

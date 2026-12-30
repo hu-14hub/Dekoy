@@ -27,11 +27,28 @@ const {once}=require('node:events')
  })
  const open=async()=>{await p.goto('http://127.0.0.1:4180/index.html#my-list');await p.click('#db-settings');await p.waitForSelector('[data-provider=wyzie]',{state:'attached'})}
  await open()
+ const update=p.locator('.studio-side .desktop-update')
+ assert.equal(await update.count(),1)
+ assert.equal(await update.getAttribute('href'),null)
+ assert(await update.isHidden())
+ // Exercise the presentation with an inert fragment. Only the Windows shell wires the real action.
+ await update.evaluate(a=>{
+  a.querySelector('.desktop-version').textContent='1.2.3'
+  a.href='#fixture'
+  a.hidden=false
+ })
+ const check=p.getByRole('link',{name:'Check for updates',exact:true})
+ assert(await check.isVisible())
+ assert.equal(await check.locator('.desktop-version').textContent(),'1.2.3')
+ await check.focus()
+ assert(await check.evaluate(a=>a.matches(':focus')))
  await p.evaluate(()=>LibraryTransfer.merge({version:1,list:[199],recent:[21],cards:[],
   progress:[{id:21,arc:true,latest:892,episodes:{892:{position:45,duration:1440,done:false}}}]}))
  await p.reload()
  await p.click('#db-settings')
  await p.waitForSelector('[data-provider=wyzie]',{state:'attached'})
+ assert(await update.isHidden())
+ assert.equal(await update.getAttribute('href'),null)
  const library=()=>p.evaluate(()=>{
   const {list,recent,progress}=LibraryTransfer.snapshot()
   return {list,recent,progress}
