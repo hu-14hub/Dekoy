@@ -40,6 +40,10 @@
 .profile-tools #profile-storage.ready::before {content:'✓';margin-right:7px}
 .profile-tools .covers {display:flex;gap:10px;margin-bottom:5px}
 .profile-tools .covers>div {position:relative;overflow:hidden;width:calc((100% - 40px)/5);aspect-ratio:.7;border-radius:9px}
-.profile-tools .line .danger {color:#ffadb8}
+.profile-tools .line .danger,.profile-tools .buttons .danger {color:#ffadb8}
+.profile-tools label.entry {display:block}
+.profile-tools .buttons.alternatives {margin-top:12px}
+.profile-tools .buttons.alternatives button {flex:1 1 190px}
+.profile-tools .buttons.alternatives button:last-child {background:transparent;color:#c5b6ff}
 @media(max-width:1200px){.profile-tools{gap:2.5vw}}
 @media(max-width:1020px){.profile-tools{grid-template-columns:minmax(0,1fr);gap:2em}}

@@ -5,11 +5,17 @@
 ## Try an account
 
 1. Open Settings → Account in the accounts build. If you want to keep a guest library, use Settings → Library backup → Export library first. That JSON contains private viewing data and pictures. Store it privately.
-2. Create an account with a Thropic team email and a new password. Keep DEKOY open and follow the confirmation link on that computer. Return to DEKOY, select Back to sign in and sign in. A browser redirect alone never signs the app in. The app uses a fresh PKCE challenge with no stored verifier so the unneeded code cannot be exchanged for a session. The callback ignores its inputs. Sign-in with the confirmed email and password is the authentication step.
+2. With Google enabled, choose Continue with Google, sign in through the system browser and confirm the displayed email in DEKOY. For email and password, use a Thropic team email until custom SMTP is active. Keep the app open, follow the email link on the same PC and return to sign in.
 3. Import a guest backup from Library backup only if it belongs to this account. Import fills gaps and keeps existing values. Check for Synced, then reopen. Test with a second Windows device signed into the same account. Change a goal on the second device and check the first after reconnecting or choosing Sync now.
 4. Sign out on a shared PC. This restores the separate guest view and removes the active browser cache and session file. It does not erase local SQLite backup records or revoke sessions on other devices. Use separate Windows users on shared machines.
 
 Only http://127.0.0.1:4180/account-confirmed was added to the project's redirect allowlist. No wildcard. The built-in Supabase mail service restricts recipients to project team addresses and rate limits email. For wider registration configure a verified [custom SMTP sender](https://supabase.com/docs/guides/auth/auth-smtp) in the dashboard first. No paid plan or external sender has been configured. Do not invite ordinary users into the dashboard. Review email retries, recovery, account deletion, privacy terms and free quotas before opening enrollment.
+
+## Authentication and account controls
+
+The desktop service opens the fixed Supabase authorization URL in the Windows default browser. No Google client secret ships. OAuth and email recovery use a fresh PKCE verifier in Node memory, the exact loopback callback above and a ten-minute deadline. Keep the app and Account panel open. A recovery grant can set a password only. Reset completion signs out the temporary session. Changing a DEKOY password or email leaves Google credentials intact.
+
+Confirm email changes in both inboxes, then sign in again. For deletion, sign in again, export first and type DELETE. The delete-self Edge Function requires a verified user token and a password or OAuth login within five minutes. The server derives the target from the verified user. The profile foreign key cascades. Successful deletion removes the active session, user cache and SQLite profile rows on this PC. Guest data, exports, copies on other devices, Google accounts and provider backups are separate. The Edge Function uses server-managed credentials. Never include its environment in a desktop package.
 
 ## What travels
 

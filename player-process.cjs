@@ -142,7 +142,7 @@ async function syncPreference(enabled,root){
  }finally{await fs.rm(tmp,{force:true})}
  return next
 }
-function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent){
+function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent,{preferencesOnly=false}={}){
  const root=process.env.LOCALAPPDATA
  const settings=process.argv.includes('--desktop')?require('./streaming/subtitle-settings.cjs').createSubtitleSettings(root):null
  let syncQueue=Promise.resolve()
@@ -353,6 +353,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   if(request?.v!==1||Object.keys(request).some(k=>!['v','action','value'].includes(k)))
    return reply(400,{message:'Unsupported player request.'})
   const {action}=request
+  if(preferencesOnly&&!['preferences','sync-preference','subtitle-settings','subtitle-enabled','state','sources'].includes(action))
+   return reply(403,{message:'Account preview only. Playback and credentials are disabled.'})
   let {value}=request
   if(action!=='subtitle-key'&&body.length>512)return reply(413,{message:'Request too large.'})
   if(action==='network-cost'&&value===undefined){

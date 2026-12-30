@@ -65,7 +65,16 @@ function openProfiles(root){
   if(!r||r.revision!==revision||!db.prepare('UPDATE profiles SET cloud_rev=?,cloud_hash=? WHERE owner=? AND revision=? AND cloud_rev<=?')
     .run(remote,digest(r.current),owner,revision,remote).changes)throw Error('Concurrent profile edit')
  }
- return {get,put,base,acknowledge,close:()=>db.close()}
+ function forget(owner){
+  if(!/^account:[a-f0-9-]{36}$/.test(owner))throw Error('Invalid account')
+  db.exec('BEGIN IMMEDIATE')
+  try{
+   db.prepare('DELETE FROM preference_base WHERE owner=?').run(owner)
+   db.prepare('DELETE FROM profiles WHERE owner=?').run(owner)
+   db.exec('COMMIT')
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
+ return {get,put,base,acknowledge,forget,close:()=>db.close()}
 }
 function endpoint(root,options){
  let store,accounts
@@ -96,6 +105,6 @@ function endpoint(root,options){
    if(e.kind)return reply(res,400,{error:e.kind})
    reply(res,e.status===409?409:e instanceof SyntaxError||e.message==='Invalid library record'?400:503)}
  }
- return {handle,close:()=>store?.close()}
+ return {handle,callback:query=>accounts?.callback(query),close:()=>store?.close()}
 }
 module.exports={openProfiles,endpoint,preferenceBase}

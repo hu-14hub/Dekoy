@@ -103,8 +103,8 @@ const ProfileMirror=(()=>{
   await flush()
   if(dirty||pending||blocked)throw Object.assign(Error(),{kind:'save'})
   const r=await request(input,true)
+  if(['waiting','newPassword','confirmGoogle','reset','emailSent','confirm'].includes(r.state)||input.action==='cancelFlow')return r
   if(!scope&&r.scope)await Preferences.preserveGuest()
-  if(r.state==='confirm')return r
   if(!r.scope){switchTo('',null,0);return r}
   const local=await request({action:'read',scope:r.scope},true)
   switchTo(r.scope,local.data,local.revision)

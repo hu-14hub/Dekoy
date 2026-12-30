@@ -1,15 +1,17 @@
 'use strict'
-const {randomBytes,createHash}=require('node:crypto')
+const {randomBytes}=require('node:crypto')
+const {flows,proof,redirect,emailAddress}=require('./account-flow.cjs')
 const {account,connect}=require('./account/sync.cjs')
 const {vault}=require('./account-vault.cjs')
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function fail(kind){throw Object.assign(Error('Account request failed'),{kind})}
-function createAccounts(root,store,{config=require('./supabase-config.cjs'),request=fetch,storage=vault,now=Date.now}={}){
+function createAccounts(root,store,{config=require('./supabase-config.cjs'),request=fetch,storage=vault,now=Date.now,browse}={}){
  const {project,publishableKey}=config
  const enabled=/^[a-z0-9]{20}$/.test(project)&&/^sb_publishable_[\w-]+$/.test(publishableKey)
  const sessions=new Map()
- async function auth(route,body,access){
-  const res=await request('https://'+project+'.supabase.co/auth/v1/'+route,{method:'POST',redirect:'error',credentials:'omit',
+ const flow=flows({auth,project,now,browse})
+ async function auth(route,body,access,method='POST'){
+  const res=await request('https://'+project+'.supabase.co/auth/v1/'+route,{method,redirect:'error',credentials:'omit',
    signal:AbortSignal.timeout(12000),headers:{apikey:publishableKey,'Content-Type':'application/json',
     ...(access?{Authorization:'Bearer '+access}:{})},body:JSON.stringify(body)})
   if(!res.ok){
@@ -19,7 +21,8 @@ function createAccounts(root,store,{config=require('./supabase-config.cjs'),requ
    if(route.includes('refresh_token'))fail('expired')
    if(code==='email_not_confirmed')fail('confirm')
    if(code==='email_address_not_authorized'||code==='email_provider_disabled')fail('sender')
-   if(code==='weak_password')fail('weak')
+   if(code==='weak_password'||code==='same_password')fail('weak')
+   if(code==='reauthentication_needed'||code==='reauthentication_not_valid')fail('recent')
    fail('denied')
   }
   return res.status===204?null:res.json()
@@ -56,6 +59,25 @@ function createAccounts(root,store,{config=require('./supabase-config.cjs'),requ
    if(session&&session.project!==project)fail('configuration')
    if(q.action==='status')return info()
    if((q.scope||'')!==(session?.scope||''))fail('changed')
+   if(q.action==='cancelFlow'){flow.cancel(device);return info()}
+   if(['google','recover','poll','confirmGoogle','resetPassword'].includes(q.action)){
+    if(session)fail('changed')
+    if(q.action==='google'||q.action==='recover')return {...info(),...await flow.begin(device,q.action,q.email)}
+    if(q.action==='poll')return {...info(),...await flow.poll(device)}
+    if(q.action==='confirmGoogle'){
+     await bind(flow.take(device,'google'))
+     return info()
+    }
+    if(typeof q.password!=='string'||q.password.length<8||q.password.length>1024)fail('weak')
+    const result=flow.take(device,'recover')
+    try{
+     const updated=await auth('user',{password:q.password},result.access_token,'PUT')
+     if(updated.id!==result.user.id)fail('denied')
+    }finally{
+     await auth('logout?scope=local',{},result.access_token).catch(()=>{})
+    }
+    return {...info(),state:'reset'}
+   }
    if(q.action==='logout'){
     if(session){
      const access=session.access
@@ -66,8 +88,8 @@ function createAccounts(root,store,{config=require('./supabase-config.cjs'),requ
    }
    if(['signup','login','verify'].includes(q.action)){
     if(session)fail('changed')
-    const email=q.email?.trim()
-    if(typeof email!=='string'||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail('invalid')
+    flow.cancel(device)
+    const email=emailAddress(q.email)
     let result
     if(q.action==='verify'){
      if(!/^\d{6,10}$/.test(q.code))fail('invalid')
@@ -78,9 +100,7 @@ function createAccounts(root,store,{config=require('./supabase-config.cjs'),requ
      if(q.action==='login')result=await auth('token?grant_type=password',{email,password:q.password})
      else{
       // Confirmation only. Discard the verifier so the browser cannot obtain a session.
-      const challenge=createHash('sha256').update(randomBytes(48).toString('base64url')).digest('base64url')
-      const redirect=encodeURIComponent('http://127.0.0.1:4180/account-confirmed')
-      result=await auth('signup?redirect_to='+redirect,{email,password:q.password,code_challenge:challenge,code_challenge_method:'s256'})
+      result=await auth('signup?redirect_to='+encodeURIComponent(redirect),{email,password:q.password,...proof().challenge})
      }
      if(q.action==='signup'&&!result?.access_token)return {...info(),state:'confirm'}
     }
@@ -89,6 +109,26 @@ function createAccounts(root,store,{config=require('./supabase-config.cjs'),requ
    }
    if(!session)fail('expired')
    const owner='account:'+session.user
+   if(q.action==='changeEmail'){
+    const email=emailAddress(q.email)
+    if(email.toLowerCase()===session.email.toLowerCase())fail('invalid')
+    await client()
+    const result=await auth('user?redirect_to='+encodeURIComponent(redirect),{email,...proof().challenge},session.access,'PUT')
+    if(result.id!==session.user)fail('denied')
+    return {...info(),state:'emailSent'}
+   }
+   if(q.action==='deleteAccount'){
+    if(q.confirmation!=='DELETE')fail('invalid')
+    await client()
+    const res=await request('https://'+project+'.supabase.co/functions/v1/delete-self',{
+     method:'POST',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(25000),
+     headers:{apikey:publishableKey,Authorization:'Bearer '+session.access,'X-Dekoy-Confirm':'DELETE'}})
+    if(res.status===401||res.status===403)fail('recent')
+    if(res.status!==204)fail('unavailable')
+    session=null;transport=null
+    try{await disk.write(null)}finally{store.forget(owner)}
+    return {...info(),state:'deleted'}
+   }
    if(q.action==='read')return {...info(),...store.get(owner)}
    if(q.action==='save'){
     if(q.data?.version!==2||!Number.isSafeInteger(q.revision)||q.revision<0)fail('invalid')
@@ -113,7 +153,7 @@ function createAccounts(root,store,{config=require('./supabase-config.cjs'),requ
    return result
   }
  }
- return (device,q)=>{
+ const dispatch=(device,q)=>{
   if(!enabled)return {enabled:false,scope:''}
   if(!sessions.has(device)){
    if(sessions.size>=16)fail('busy')
@@ -121,5 +161,7 @@ function createAccounts(root,store,{config=require('./supabase-config.cjs'),requ
   }
   return sessions.get(device)(q)
  }
+ dispatch.callback=flow.callback
+ return dispatch
 }
 module.exports={createAccounts}

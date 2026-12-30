@@ -12,10 +12,15 @@ function createDekoyServer(player=require('./player-process.cjs').createPlayer()
  const server=http.createServer((req,res)=>{
   if(req.headers.host!==host+':'+req.socket.localPort)return res.writeHead(403).end()
   if(profiles&&req.method==='GET'&&req.url.split('?')[0]==='/account-confirmed'){
-   // Never redeem, echo or persist a browser callback. Authentication stays in the app.
+   if(req.url.length>2048)return res.writeHead(414).end()
+   const query=new URLSearchParams(req.url.split('?')[1]||'')
+   const accepted=profiles.callback(query)
+   const notice=accepted?'Continue in the Account panel. You can close this tab.':
+    query.has('error')?'This link could not be completed. Return to the app and try again.':
+    'Return to Settings → Account. After confirming your email, sign in. For Google or password reset, retry in the app if the request expired.'
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
     'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"})
-   return res.end('<!doctype html><title>DEKOY</title><h1>Return to DEKOY</h1><p>Sign in with your email and password in Profile → Settings → Account. If your link expired, request another confirmation.</p>')
+   return res.end('<!doctype html><title>DEKOY</title><h1>Return to DEKOY</h1><p>'+notice+'</p>')
   }
   if(profiles&&req.url==='/profile')return profiles.handle(req,res)
   if(req.url==='/player')return player.handle(req,res)
