@@ -29,8 +29,8 @@ server.listen(0,'127.0.0.1',async()=>{
  await p.click('#db-settings')
  await p.waitForSelector('#idstart')
  await snap('home')
- assert.equal(await p.locator('.studio-side nav button').count(),10)
- for(const i of [0,1,2,3,8,4,5,9,6,7]){
+ assert.equal(await p.locator('.studio-side nav button').count(),12)
+ for(const i of [0,1,2,3,8,4,5,9,6,10,11,7]){
   await tab(i)
   if(i===8){
    assert.equal(await p.locator('#rows .row').count(),4)
@@ -128,7 +128,7 @@ server.listen(0,'127.0.0.1',async()=>{
  try{assert.equal(stream.initialTarget,20000000)}finally{await stream.close()}
  console.log('Fixture reminders, completion, Smart Stream options and startup buffer passed')
  assert.deepEqual(errors,[])
- console.log('All 10 sections, search, persistence, reset, provider selection, cache clearing and native preferences passed')
+ console.log('All 12 sections, search, persistence, reset, provider selection, cache clearing and native preferences passed')
  }catch(e){console.error(e);process.exitCode=1}
  finally{await b?.close();server.close();fs.rmSync(dir,{recursive:true,force:true})}
 })

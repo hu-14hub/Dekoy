@@ -1,0 +1,71 @@
+'use strict'
+// Node only. Accept an authenticated user session from a trusted host, never a renderer account ID.
+const {clean,maxBytes}=require('../profile-format.js')
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+function ensure(ok){if(!ok)throw Error('Account sync unavailable')}
+function account(store,remote){
+ ensure(uuid.test(remote.user))
+ const owner='account:'+remote.user
+ const load=()=>store.get(owner)
+ const save=(revision,profile)=>store.put(owner,revision,clean(profile))
+ const conflict=()=>({state:'conflict'})
+ async function sync(choice,expected,deferPull=false){
+  const local=load()
+  const other=await remote.read(local.remote)
+  const revision=other?.revision??0
+  ensure(!other||(Number.isSafeInteger(revision)&&revision>0&&(revision===local.remote||other.data?.version===2)))
+  if(revision!==local.remote){
+   if(!other||revision<local.remote)return conflict()
+   if(deferPull)return {state:'waiting'}
+   const data=clean(other.data)
+   const identical=JSON.stringify(data)===JSON.stringify(local.data)
+   if(local.data&&!local.synced&&!identical){
+    if(expected!==revision)return {state:'conflict',remote:revision}
+    if(choice==='device'){
+     const next=await remote.write(revision,local.data)
+     if(next!==revision+1)return conflict()
+     store.acknowledge(owner,local.revision,next)
+     return {state:'uploaded'}
+    }
+    if(choice!=='cloud')return {state:'conflict',remote:revision}
+   }
+   const row=save(local.revision,data)
+   store.acknowledge(owner,row.revision,revision)
+   return {state:'downloaded'}
+  }
+  if(!local.data||local.synced)return {state:'current'}
+  const next=await remote.write(revision,local.data)
+  if(next===null)return conflict()
+  ensure(next===revision+1)
+  store.acknowledge(owner,local.revision,next)
+  return {state:'uploaded'}
+ }
+ return {load,save,sync}
+}
+// Only the project ID and publishable key ship. Session tokens stay in Node.
+async function connect({project,publishableKey,accessToken},request=fetch){
+ ensure(/^[a-z0-9]{20}$/.test(project)&&/^sb_publishable_[\w-]+$/.test(publishableKey)&&typeof accessToken==='string'&&accessToken.length>0)
+ async function call(path,body){
+  const res=await request('https://'+project+'.supabase.co/'+path,{method:body?'POST':'GET',redirect:'error',
+   credentials:'omit',signal:AbortSignal.timeout(15000),headers:{apikey:publishableKey,Authorization:'Bearer '+accessToken,
+   'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+  if(res.status===401)throw Object.assign(Error('Session expired'),{kind:'expired'})
+  ensure(res.ok)
+  const chunks=[];let n=0
+  for await(const chunk of res.body){n+=chunk.length;ensure(n<=maxBytes*2);chunks.push(chunk)}
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+ }
+ const {id:user}=await call('auth/v1/user')
+ ensure(uuid.test(user))
+ return {user,async read(revision){
+  if(revision){
+   const meta=await call('rest/v1/dekoy_profiles?select=owner,revision&owner=eq.'+user)
+   ensure(Array.isArray(meta)&&meta.length<=1&&(!meta.length||meta[0].owner===user))
+   if(meta[0]?.revision===revision)return meta[0]
+  }
+  const rows=await call('rest/v1/dekoy_profiles?select=owner,revision,data&owner=eq.'+user)
+  ensure(Array.isArray(rows)&&rows.length<=1&&(!rows.length||rows[0].owner===user))
+  return rows[0]??null
+ },write:(expected,data)=>call('rest/v1/rpc/save_dekoy_profile',{expected,body:clean(data)})}
+}
+module.exports={account,connect}

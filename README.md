@@ -55,8 +55,9 @@ Use **Settings → Subtitle providers** to configure Arabic subtitle searches an
 
 ## Settings
 
-Use the gear in the sidebar to search all ten sections. Changes save on this device. **Reset section** restores that section’s defaults. Manage provider keys separately under **Subtitle providers**.
+Use the gear in the sidebar to search all twelve sections. Changes save on this device. **Reset section** restores that section’s defaults. Manage provider keys separately under **Subtitle providers**.
 
+- **Account** and **Library backup** manage desktop sign-in, library sync, and manual export and import.
 - **Home & library** controls the start page, banner, first row, card details, saved list order and episode completion threshold.
 - **Playback**, **Video quality** and **Audio & subtitles** set defaults for the next video. Opening and ending controls require chapter or episode timing data. Cinematic HDR can enhance SDR without changing Windows HDR. Styled subtitles can retain their own formatting.
 - **Appearance** controls spoilers, title language, launch animation and motion. **Keyboard shortcuts** lists Cinema Player controls.

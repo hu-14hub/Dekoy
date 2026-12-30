@@ -45,7 +45,7 @@ const Reminders=(()=>{
  let timer,events=[],generation=0,cursor=0
  const key='dekoy:seen-alerts'
  let seen=[]
- try{const data=JSON.parse(localStorage.getItem(key));if(Array.isArray(data))seen=data.slice(-500)}catch{}
+ try{const data=JSON.parse(ProfileCache.store.getItem(key));if(Array.isArray(data))seen=data.slice(-500)}catch{}
  let audio
  function enableSound(){
   if(!v.sound)return
@@ -55,7 +55,7 @@ const Reminders=(()=>{
  function show(id,message){
   if(seen.includes(id)||LocalPlayer.busy()||document.hidden)return
   seen=[...seen.slice(-499),id]
-  try{localStorage.setItem(key,JSON.stringify(seen))}catch{}
+  try{ProfileCache.store.setItem(key,JSON.stringify(seen))}catch{}
   notify(message)
   if(v.sound&&audio){
    const tone=audio.createOscillator(),gain=audio.createGain()

@@ -24,6 +24,9 @@ groups.push(
 [['Temporary storage',['limit','Cache limit','Remove the oldest cached artwork first.','5 GB|2 GB|10 GB|20 GB'],['clean','Clear cache on exit','Keep watch history, saved titles and local videos.',false],['images','Cache artwork','Reuse posters and banners across sessions.',true]],
 ['Network',['cap','Download speed limit','Applies to Smart Stream downloads.','Unlimited|2 MB/s|5 MB/s|10 MB/s'],['meter','Pause automatic loading on metered networks','Ask before streaming the next episode.',true],['buffer','Startup buffer','Approximate Smart Stream duration before playback.','Automatic|10 seconds|20 seconds|30 seconds']]],
 )
+names.push('Account','Library backup')
+icons.push('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 7 0 0 1 16 0','M4 15v5h16v-5M12 3v13M6 10l6 6 6-6')
+groups.push([],[])
 const key='dekoy:settings:v1'
 const values={},defaults={},allowed={}
 for(const section of groups)for(const [, ...items] of section)for(const [id,,,options] of items){
@@ -33,9 +36,9 @@ for(const section of groups)for(const [, ...items] of section)for(const [id,,,op
 }
 Object.assign(values,defaults)
 try{
- const stored=JSON.parse(localStorage.getItem(key)||'{}')
+ const stored=JSON.parse(ProfileCache.store.getItem(key)||'{}')
  for(const id in allowed)if(allowed[id].includes(stored?.[id]))values[id]=stored[id]
- values.auto=localStorage.getItem('dekoy:autoplay')!=='false'
+ values.auto=ProfileCache.store.getItem('dekoy:autoplay')!=='false'
 }catch{}
 const nativeKeys=['hdr','anime','fit','skip','count','intro','ending','audio','sub','font','size','color','outline','bg','position']
 const local=location.hostname==='127.0.0.1'
@@ -69,7 +72,7 @@ function title(item){
  return item.title?.[lang]||item.name
 }
 function mount(host){
- const panel=host.querySelector('.local-player')
+ const panel=host.querySelector('[slot=stream] .local-player')
  if(panel){
   panel.slot='transport'
   panel.classList.add('studio-body')
@@ -103,7 +106,7 @@ function save(keys){
   if(id==='sync'&&sync&&!sync.disabled){sync.checked=v;sync.onchange()}
   if(id==='source'&&source){source.value=v==='Automatic'?'auto':'torrent';source.onchange()}
  }
- try{localStorage.setItem(key,JSON.stringify(values));message('Saved on this device')}
+ try{ProfileCache.store.setItem(key,JSON.stringify(values));message('Saved on this device')}
  catch{message('Saved for this session only')}
  apply()
  if(keys.includes('sound'))Reminders.enableSound()
@@ -135,7 +138,7 @@ const nav=el('nav'),query=el('input[type=search]'),rows=el('#rows'),view=el('.pr
 let page=7,scene=0
 const art=['21519','20954','199','154587'],lines=['سنلتقي مجددًا تحت هذه السماء.','لا تخف، أنا هنا معك.','لنَعْبُر الجسر معًا.','ما زالت رحلتنا في بدايتها.'],eng=['We’ll meet again under this sky.','Don’t worry, I’m here with you.','Let’s cross the bridge together.','Our journey has only just begun.']
 function reset(p){for(const [, ...items] of groups[p])for(const [key,,,v] of items)values[key]=typeof v==='string'?v.split('|')[0]:v}
-[7,0,1,2,3,8,4,5,9,6].forEach(i=>{let n=names[i];if(i===4||i===6)nav.insertAdjacentHTML('beforeend','<hr>');const btn=document.createElement('button');btn.dataset.page=i;btn.setAttribute('aria-controls','rows');btn.innerHTML=icon(icons[i])+n;btn.onclick=()=>{host.closest('.studio').scrollTop=0;page=i;query.value='';render()};nav.append(btn)})
+[7,0,1,2,3,8,4,5,9,6,10,11].forEach(i=>{let n=names[i];if(i===4||i===6||i===10)nav.insertAdjacentHTML('beforeend','<hr>');const btn=document.createElement('button');btn.dataset.page=i;btn.setAttribute('aria-controls','rows');btn.innerHTML=icon(icons[i])+n;btn.onclick=()=>{host.closest('.studio').scrollTop=0;page=i;query.value='';render()};nav.append(btn)})
 el('#find').insertAdjacentHTML('afterbegin',icon('M17 17l5 5M19 10.8a8.2 8.2 0 1 1-16.4 0 8.2 8.2 0 1 1 16.4 0'))
 el('aside small').insertAdjacentHTML('afterbegin',icon('M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 7v6l4 2'))
 el('#reset').insertAdjacentHTML('afterbegin',icon('M3 11a9 9 0 1 1 2 7M3 4v7h7'))
@@ -143,6 +146,7 @@ el('#reset').onclick=()=>{for(const [, ...items] of groups[page])for(const [id] 
 function preview(){
 const v=values,ar=['Arabic','Automatic'].includes(v.sub),enabled=v.sub!=='Off'
 for(let key of ['count','sync','font','size','color','outline','bg','position']){let c=el('#id'+key);if(c)c.disabled=key==='count'?!v.auto:key==='sync'?!ar||!sync||sync.disabled:!enabled}
+if(page>=10){view.innerHTML='';return}
 if(page>=7){view.innerHTML=newView(v);if(page===9)Artwork.display(el('#usage'));return}
 let info=['Choose how episodes start and end. Automatic skips only run when the episode has timing data.','This image approximates the contrast change. The native player handles HDR and upscaling.','Defaults apply to the next video. Styled ASS subtitles may use their own formatting. Press C during playback to adjust subtitles for one episode.','Unwatched episodes stay blurred until watched.','Smart Stream uses P2P. Other peers can see your IP address and receive pieces of the video.','Provider keys stay on this device.','These are the current player shortcuts.'][page]
 let caption='<div class="caption" dir="auto" style="bottom:'+({Bottom:9,Raised:21,Middle:43,High:72}[v.position])+'%;font-size:'+({Small:4,Medium:5,Large:6,'Extra large':7}[v.size])+'cqw;font-family:'+v.font+';color:'+subtitleColors[v.color]+'"><span style="background:'+(v.bg?'#000b':'none')+';-webkit-text-stroke:'+({Medium:.55,Heavy:.85,Thin:.25,None:0}[v.outline])+'cqw black;paint-order:stroke fill">'+(ar?lines[scene]:eng[scene])+'</span></div>'
@@ -153,9 +157,17 @@ function render(){
 const q=query.value.trim().toLowerCase()
 el('h2').textContent=q?'Search results':names[page];el('#reset').hidden=!!q;el('#reset').style.display=q||page===6?'none':'flex'
 nav.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-current',!q&&+b.dataset.page===page))
-rows.innerHTML='';el('.layout').classList.toggle('wide',!!q||page===4||page===5||page===6);if(page===5)el('#reset').style.display='none'
+rows.innerHTML='';el('.layout').classList.toggle('wide',!!q||page===4||page===5||page===6||page>=10);if(page===5||page>=10)el('#reset').style.display='none'
 let first=-1
 groups.forEach((section,i)=>{if(!q&&page!==i)return
+if(i>=10){
+ const section=host.querySelector(i===10?'#settings-account':'#settings-backup')
+ if(!q||section.dataset.find.includes(q)||names[i].toLowerCase().includes(q)){
+  if(first<0)first=i
+  rows.insertAdjacentHTML('beforeend','<slot name="'+section.slot+'"></slot>')
+ }
+ return
+}
 if(i===5||i===4){
  const slot=i===5?'subs':'stream'
  if(!q||[names[i],i===5?'Arabic captions API keys':'torrent p2p',...section.flat().flat()].join(' ').toLowerCase().includes(q)){

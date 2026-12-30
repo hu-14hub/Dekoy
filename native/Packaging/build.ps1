@@ -34,6 +34,7 @@ Copy-Item "$cache/$node/node.exe","$cache/$node/LICENSE" "$app/runtime" -Force
 $files=git -C $root ls-files
 if ($LASTEXITCODE) { throw 'Build from a Git checkout' }
 $files=@($files | Where-Object { $_ -cmatch '^(index\.html|OFL\.txt|[\w-]+\.(c?js|css)|anilist/[\w-]+\.js|(art|logos)/[\w.-]+\.(jpg|svg|png|webp|md))$' })
+$files+='account/sync.cjs'
 $files+='Manrope.ttf','Nunito.ttf','Nunito-OFL.txt'
 $files+=@(git -C $root ls-files ':(glob)streaming/*.cjs' ':(glob)streaming/*.mjs' ':(glob)streaming/package*.json')
 # Prevent a successful build that silently omits a new Smart Stream module.

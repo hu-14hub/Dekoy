@@ -2,7 +2,7 @@ const Dashboard=(()=>{
  const daysKey='dekoy:activity',prefsKey='dekoy:profile'
  function readObject(key){
   try{
-   const value=JSON.parse(localStorage.getItem(key))
+   const value=JSON.parse(ProfileCache.store.getItem(key))
    if(value&&typeof value==='object'&&!Array.isArray(value))return value
   }catch{}
   return {}
@@ -113,7 +113,7 @@ const Dashboard=(()=>{
  function records(){
   const list=[]
   try{
-   for(const key of Object.keys(localStorage)){
+   for(const key of Object.keys(ProfileCache.store)){
     if(!/^dekoy:progress:\d+$/.test(key))continue
     const i=MediaModel.key(+key.split(':')[2])
     if(!Anime.restore(i))continue
@@ -282,7 +282,7 @@ const Dashboard=(()=>{
    <div class="db-save"><button type="button" onclick="modal.close()">Cancel</button>
    <button class="ts-button" type="submit">Save changes</button></div></form></article>`)
   const form=modal.querySelector('form'),input=form.querySelector('label input')
-  input.value=prefs.name||'Wano Guest'
+  input.value=prefs.name||(ProfileCache.scope?'Dekoy member':'Wano Guest')
   input.oninput=()=>form.querySelector('label small').textContent=input.value.length+' / '+input.maxLength
   input.oninput()
   let selected=prefs.avatar
@@ -345,7 +345,7 @@ const Dashboard=(()=>{
  }
  function identity(prefs){
   for(const el of [$('#dashboard'),modal])setBanner(el,prefs.banner,prefs.bannerY??50)
-  $('#dashboard h1').textContent=prefs.name||'Wano Guest'
+  $('#dashboard h1').textContent=prefs.name||(ProfileCache.scope?'Dekoy member':'Wano Guest')
   picture($('#dashboard .avatar'),prefs.avatar)
   $('#dashboard .avatar').onclick=$('#db-edit').onclick=()=>edit(prefs)
  }

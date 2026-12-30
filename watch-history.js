@@ -5,7 +5,7 @@ const WatchHistory=(()=>{
  function history(i){
   if(!cache.has(i)){
    let data
-   try{data=JSON.parse(localStorage.getItem(prefix+catalog[i].aniId))}catch{}
+   try{data=JSON.parse(ProfileCache.store.getItem(prefix+catalog[i].aniId))}catch{}
    cache.set(i,data?.episodes&&typeof data.episodes==='object'?data:{episodes:{}})
   }
   return cache.get(i)
@@ -97,10 +97,10 @@ const WatchHistory=(()=>{
  }
  window.addEventListener('load',()=>{
   try{
-   for(const key of Object.keys(localStorage)){
+   for(const key of Object.keys(ProfileCache.store)){
     if(!key.startsWith(prefix))continue
     const i=MediaModel.key(Number(key.slice(prefix.length)))
-    if(JSON.parse(localStorage.getItem(key))?.waiting&&Anime.restore(i))track(i,history(i))
+    if(JSON.parse(ProfileCache.store.getItem(key))?.waiting&&Anime.restore(i))track(i,history(i))
    }
   }catch{}
   checkReleases()

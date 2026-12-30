@@ -36,7 +36,7 @@ const isWano=i=>i===0&&features===offlineFeatures
 let page,slide=0,timer,opener,limited=false
 function read(key){
  try{
-  const value=JSON.parse(localStorage.getItem(key)||'[]')
+  const value=JSON.parse(ProfileCache.store.getItem(key)||'[]')
   if(!Array.isArray(value))throw Error()
   return [...new Set(value.filter(Anime.restore))]
  }catch{limited=true;return []}
@@ -60,7 +60,7 @@ function notify(message,symbol='info'){
  timer=setTimeout(()=>el.classList.remove('visible'),2800)
 }
 function persist(key,value,message,symbol){
- try{localStorage.setItem(key,JSON.stringify(value))}
+ try{ProfileCache.store.setItem(key,JSON.stringify(value));ProfileMirror.schedule()}
  catch{limited=true;symbol='warning';message='Storage unavailable. Changes last until you reload.'}
  if(message)notify(message,symbol)
 }
@@ -522,11 +522,15 @@ function profileSettings(){
     <div class="studio-heading"><h3>Providers</h3><button data-all>Enable all</button></div>
     <div class="provider-options-grid"></div>
    </section>
+   <section slot="account" class="studio-body" id="settings-account" data-find="account login register cloud sign in"></section>
+   <section slot="backup" class="studio-body" id="settings-backup" data-find="backup library export import profile restore"></section>
    <section slot="subs" class="studio-body" id="settings-subtitles" data-find="subtitles"></section>
   </div>
  </article>`)
  const root=modal.querySelector('.studio')
  LocalPlayer.mount(root)
+ LibraryTransfer.mount(root.querySelector("#settings-backup"))
+ AccountUI.mount(root.querySelector("#settings-account"))
  Preferences.mount(root.querySelector('.settings-host'))
  modal.scrollTop=0
  root.tabIndex=-1
