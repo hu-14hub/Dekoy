@@ -40,8 +40,12 @@ const {chromium}=require('playwright-core')
   }
   throw Error('unexpected request')
  }
+ let failed=true
  const server=require('../serve.cjs').createDekoyServer(undefined,{request,config,browse:async href=>{
-  const u=new URL(href)
+  if(failed)throw Error('No default browser')
+  const redirect=await fetch('http://127.0.0.1:'+server.address().port+new URL(href).pathname,{redirect:'manual'})
+  assert.equal(redirect.status,302)
+  const u=new URL(redirect.headers.get('location'))
   assert.equal(u.searchParams.get('provider'),'google')
   challenge=u.searchParams.get('code_challenge');launches++
  }})
@@ -75,6 +79,29 @@ const {chromium}=require('playwright-core')
   await p.getByText(/passwords do not match/).waitFor();assert(!reset)
   await fill('password','new-secret-1234');await fill('repeat','new-secret-1234');await btn('Save password')
   await p.getByText(/Password changed/).waitFor();assert(reset)
+  const button=p.locator('.google-signin')
+  await button.locator('img').waitFor()
+  for(const width of [1440,390,1280]){
+   await p.setViewportSize({width,height:850})
+   await p.waitForTimeout(350)
+   const metrics=await button.evaluate(b=>{
+    const rect=b.getBoundingClientRect(),r=b.parentElement.getBoundingClientRect(),img=b.querySelector('img')
+    return [Math.abs(rect.x+rect.width/2-r.x-r.width/2),img.naturalWidth,img.getBoundingClientRect().width]
+   })
+   assert(metrics[0]<1&&metrics[1]===20&&metrics[2]===20,JSON.stringify({width,metrics}))
+  }
+  await btn('Continue with Google')
+  await p.getByText(/Waiting for your browser/).waitFor()
+  const link=await p.locator('.signin-fallback input').inputValue()
+  assert.match(link,/^http:\/\/127\.0\.0\.1:4180\/google\/start\/[0-9a-f]{48}$/)
+  const visit=()=>fetch(base+new URL(link).pathname,{redirect:'manual'})
+  assert.equal((await visit()).status,302)
+  await p.getByText(/Choose your account/).waitFor()
+  await btn('Cancel')
+  await button.waitFor()
+  assert.equal((await visit()).status,410)
+  failed=false
+  console.log('PASS centered Google icon at three widths, browser fallback, redirect and cancellation')
   await btn('Continue with Google');await p.getByText(/Choose your account/).waitFor()
   assert.equal(launches,1);await callback()
   await p.getByText(/Continue as test@example.invalid/).waitFor()

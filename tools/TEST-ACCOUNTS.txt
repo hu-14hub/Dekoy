@@ -2,11 +2,11 @@ DEKOY Windows x64 account preview
 
 Use only on two PCs you control. Edge is required. No installation, video playback, peer traffic or updater. The preview uses the live Dekoy account service. Keep Windows protections on. If Windows blocks the preview, stop and record the message.
 
-On each PC close regular DEKOY, extract the whole folder and double-click Try Dekoy Accounts.cmd. Keep the console open. Use Settings > Account > Continue with Google once the owner enables Google. Complete login on the same PC and confirm the email in DEKOY. Sign into the same test account on the second PC yourself. Never share a password, token, code or confirmation link.
+On each PC close regular DEKOY, extract the whole folder and double-click Try Dekoy Accounts.cmd. Keep the console open. Use Settings > Account > Continue with Google. If your browser does not open, use Copy sign-in link and paste it into your browser on this PC. Complete login on the same PC and confirm the email in DEKOY. Sign into the same test account on the second PC yourself. Never share a password, token, code or confirmation link.
 
 1. On PC A save one title, change Home & library > First row to Trending, and wait for the sync status to say up to date.
 2. On PC B check the saved title and Trending. Set a different profile goal, wait until synced and choose Sync now on A. Both the new goal and Trending should remain.
 3. Close both preview windows, press Enter in each console, then reopen both. Check that you are still signed in and the data remains. Record results for A to B, B to A and restart.
-4. Sign out. The guest view should return. The preview uses a separate profile in %LOCALAPPDATA%\DekoyGooglePreview. Sign-out does not remove every local copy.
+4. Sign out. The guest view should return. The preview uses a separate profile in %LOCALAPPDATA%\DekoyGooglePreview2. Sign-out does not remove every local copy.
 
 Optional email testing requires a configured sender. Use a separate throwaway account. Test registration, the reset link on the same PC, a new password, and both email confirmations. Never test deletion on your real account. Report pass/fail only. No personal data or screenshots of credentials.

@@ -8,11 +8,15 @@ const user={id:'00000000-0000-4000-8000-000000000002',email:'one@example.invalid
 const code='fixture-code-123456789'
 const token={access_token:'test-access',refresh_token:'test-refresh',expires_in:3600,user}
 test('callback is single use, bound to a local device, expiring and cancelable',async()=>{
- let time=0,url
+ let time=0,link
  const auth=async r=>r==='settings'?{external:{google:true}}:token
- const f=flows({project,auth,now:()=>time,browse:v=>{url=new URL(v)}})
+ const f=flows({project,auth,now:()=>time,browse:v=>{link=new URL(v)}})
  assert.equal(f.callback(new URLSearchParams({code})),false)
- await f.begin('a','google')
+ const pending=await f.begin('a','google')
+ assert.equal(pending.link,link.href)
+ assert.equal(link.origin,'http://127.0.0.1:4180')
+ assert.equal(f.start(link.pathname+'?x'),null)
+ const url=new URL(f.start(link.pathname))
  assert.equal(url.origin,'https://'+project+'.supabase.co')
  assert.equal(url.searchParams.get('redirect_to'),redirect)
  assert.equal(url.searchParams.get('provider'),'google')
@@ -24,6 +28,7 @@ test('callback is single use, bound to a local device, expiring and cancelable',
  assert.deepEqual(await f.poll('a'),{state:'confirmGoogle',email:user.email})
  assert.throws(()=>f.take('a','recover'))
  assert.equal(f.take('a','google'),token)
+ assert.equal(f.start(link.pathname),null)
  assert.throws(()=>f.take('a','google'))
  await f.begin('a','google');time+=610000
  await assert.rejects(f.poll('a'),{kind:'timeout'})
@@ -66,7 +71,7 @@ test('PKCE, consent, identity checks, email update, recent login, and confirmed 
   assert.equal(payload,null)
   return new Response(null,{status:remove?204:403})
  }
- const run=createAccounts('',{forget:id=>{deleted=id}},{config,storage,request,browse:url=>{challenge=new URL(url).searchParams.get('code_challenge')}})
+ const run=createAccounts('',{forget:id=>{deleted=id}},{config,storage,request,browse:url=>{challenge=new URL(run.start(new URL(url).pathname)).searchParams.get('code_challenge')}})
  const call=(action,data={})=>run('a',{action,scope:session?.scope,...data})
  await call('google')
  assert.equal((await call('poll')).state,'waiting')
@@ -98,4 +103,18 @@ test('local deletion removes the matching account only',t=>{
  assert.equal(store.get(owner).data,null)
  assert.equal(store.base(owner),null)
  assert.deepEqual(store.get('guest:fixture').data.list,[21])
+})
+
+test('failed browser launch offers a temporary local redirect, expiring without a callback',async()=>{
+ let t=0
+ const f=flows({project,now:()=>t,auth:async()=>({external:{google:true}}),browse:()=>{throw Error('no browser')}})
+ const {link,opened}=await f.begin('a','google')
+ assert.equal(opened,false)
+ const path=new URL(link).pathname
+ assert.equal(f.start(path+'0'),null)
+ assert.equal((await f.poll('a')).opened,false)
+ assert.equal(new URL(f.start(path)).hostname,project+'.supabase.co')
+ assert.equal((await f.poll('a')).opened,true)
+ t=600000
+ assert.equal(f.start(path),null)
 })

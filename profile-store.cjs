@@ -105,6 +105,6 @@ function endpoint(root,options){
    if(e.kind)return reply(res,400,{error:e.kind})
    reply(res,e.status===409?409:e instanceof SyntaxError||e.message==='Invalid library record'?400:503)}
  }
- return {handle,callback:query=>accounts?.callback(query),close:()=>store?.close()}
+ return {handle,start:path=>accounts?.start(path),callback:query=>accounts?.callback(query),close:()=>store?.close()}
 }
 module.exports={openProfiles,endpoint,preferenceBase}

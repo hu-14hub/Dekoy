@@ -13,12 +13,19 @@ function emailAddress(value){
  if(typeof value!=='string'||value.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()))fail('invalid')
  return value.trim()
 }
-function openBrowser(url){
- if(process.platform!=='win32')fail('browser')
+const startPath='/google/start/'
+function openBrowser(url,localAppData=process.env.LOCALAPPDATA){
+ if(process.platform!=='win32'||!/^http:\/\/127\.0\.0\.1:4180\/google\/start\/[a-f0-9]{48}$/.test(url))fail('browser')
  return new Promise((resolve,reject)=>{
-  const child=spawn(path.join(process.env.SystemRoot,'explorer.exe'),[url],{windowsHide:true,stdio:'ignore',shell:false})
-  child.once('error',()=>reject(Object.assign(Error('Browser unavailable'),{kind:'browser'})))
-  child.once('spawn',()=>{child.unref();resolve()})
+  // Use the registered HTTP handler. No dynamic shell commands or renderer URLs.
+  const command="$ErrorActionPreference='Stop'; $p=New-Object System.Diagnostics.ProcessStartInfo; $p.FileName=[Console]::In.ReadToEnd(); $p.UseShellExecute=$true; [void][System.Diagnostics.Process]::Start($p)"
+  const child=spawn(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+   ['-NoProfile','-NonInteractive','-Command',command],{env:{...process.env,LOCALAPPDATA:localAppData},windowsHide:true,stdio:['pipe','ignore','ignore'],shell:false,timeout:8000})
+  const failed=()=>reject(Object.assign(Error('Browser unavailable'),{kind:'browser'}))
+  child.once('error',failed)
+  child.once('exit',code=>code===0?resolve():failed())
+  child.stdin.on('error',failed)
+  child.stdin.end(url)
  })
 }
 // One outstanding flow per local server. The callback can deliver a code, never
@@ -28,6 +35,12 @@ function flows({project,auth,now,browse=openBrowser}){
  function clear(){
   clearTimeout(timer)
   active=null
+ }
+ function start(pathname){
+  if(!active||active.kind!=='google'||!active.path||active.path!==pathname||
+     active.expires<=now()||active.code||active.exchanging||active.result)return null
+  active.opened=true
+  return active.authorize
  }
  function callback(query){
   const codes=query.getAll('code')
@@ -48,7 +61,11 @@ function flows({project,auth,now,browse=openBrowser}){
     if(settings?.external?.google!==true)fail('googleDisabled')
     const url=new URL('https://'+project+'.supabase.co/auth/v1/authorize')
     url.search=new URLSearchParams({provider:'google',redirect_to:redirect,...challenge,prompt:'select_account'})
-    await browse(url.href)
+    flow.path=startPath+randomBytes(24).toString('hex')
+    flow.authorize=url.href
+    const link=new URL(flow.path,redirect).href
+    try{await browse(link)}catch{ /* A manual visit uses the same verifier. */ }
+    return {state:'waiting',link,opened:!!flow.opened}
    }else{
     flow.email=emailAddress(email)
     await auth('recover?redirect_to='+encodeURIComponent(redirect),{email:flow.email,...challenge})
@@ -63,7 +80,7 @@ function flows({project,auth,now,browse=openBrowser}){
  async function poll(device){
   const flow=owned(device)
   if(!flow.result){
-   if(!flow.code)return {state:'waiting'}
+   if(!flow.code)return {state:'waiting',opened:!!flow.opened}
    flow.exchanging=true
    try{
     const result=await auth('token?grant_type=pkce',{auth_code:flow.code,code_verifier:flow.verifier})
@@ -85,6 +102,6 @@ function flows({project,auth,now,browse=openBrowser}){
   return flow.result
  }
  function cancel(device){if(active?.device===device)clear()}
- return {callback,begin,poll,take,cancel}
+ return {start,callback,begin,poll,take,cancel}
 }
-module.exports={flows,redirect,proof,emailAddress}
+module.exports={openBrowser,flows,redirect,proof,emailAddress}

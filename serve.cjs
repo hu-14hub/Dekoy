@@ -11,6 +11,12 @@ function createDekoyServer(player=require('./player-process.cjs').createPlayer()
  const profiles=desktop?require('./profile-store.cjs').endpoint(process.env.LOCALAPPDATA,options):null
  const server=http.createServer((req,res)=>{
   if(req.headers.host!==host+':'+req.socket.localPort)return res.writeHead(403).end()
+  if(profiles&&req.method==='GET'&&req.url.startsWith('/google/start/')){
+   const destination=profiles.start(req.url)
+   const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
+   if(!destination)return res.writeHead(410,headers).end('Sign-in link expired. Start again in DEKOY.')
+   return res.writeHead(302,{...headers,Location:destination}).end()
+  }
   if(profiles&&req.method==='GET'&&req.url.split('?')[0]==='/account-confirmed'){
    if(req.url.length>2048)return res.writeHead(414).end()
    const query=new URLSearchParams(req.url.split('?')[1]||'')

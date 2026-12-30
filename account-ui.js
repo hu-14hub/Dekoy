@@ -145,15 +145,37 @@ const AccountUI=(()=>{
    control(buttons,'Cancel',cancel)
    const active=()=>current===generation&&body.isConnected
    try{
-    await ProfileMirror.auth({action,email})
+    const result=await ProfileMirror.auth({action,email})
     if(!active())return
-    message.textContent=google?'Choose your account in the browser. Then return here to confirm.':'If an account exists, open the reset link on this PC. Keep this panel open.'
+    const fallback=document.createElement('div')
+    let opened=!!result.opened
+    const prompt='Choose your account in the browser. Then return here to confirm.'
+    message.textContent=google?(opened?prompt:'Waiting for your browser. If it did not open, copy the link below and paste it in a browser on this PC.'):'If an account exists, open the reset link on this PC. Keep this panel open.'
+    if(google){
+     fallback.className='signin-fallback'
+     const label=document.createElement('label')
+     label.textContent='Sign-in link for this PC only · do not share'
+     const link=document.createElement('input')
+     link.readOnly=true;link.value=result.link;link.onclick=()=>link.select()
+     label.append(link);fallback.append(label)
+     body.prepend(fallback)
+     const copy=control(buttons,'Copy sign-in link',async()=>{
+      link.select()
+      try{await navigator.clipboard.writeText(result.link);copy.textContent='Link copied'}
+      catch{link.focus();link.select();copy.textContent='Press Ctrl+C to copy'}
+     })
+     fallback.append(copy)
+    }
     while(active()){
      await new Promise(resolve=>setTimeout(resolve,1500))
      if(!active())return
      const r=await ProfileMirror.auth({action:'poll'})
      if(!active())return
-     if(r.state==='waiting')continue
+     if(r.state==='waiting'){
+      if(google&&!opened&&r.opened){opened=true;message.textContent=prompt}
+      continue
+     }
+     fallback.remove()
      if(r.state==='confirmGoogle'){
       message.textContent='Continue as '+r.email+'? Your guest library will stay separate.'
       control(buttons,'Confirm sign-in',()=>ProfileMirror.auth({action:'confirmGoogle'}),'primary')
@@ -224,7 +246,10 @@ const AccountUI=(()=>{
    if(mode==='login'){
     const alternatives=document.createElement('div')
     alternatives.className='buttons alternatives'
-    control(alternatives,'Continue with Google',()=>start('google'))
+    const google=control(alternatives,'Continue with Google',()=>start('google'),'google-signin')
+    const mark=document.createElement('img')
+    mark.src='logos/google-signin.svg';mark.alt='';mark.width=20;mark.height=20
+    google.prepend(mark)
     control(alternatives,'Forgot password?',()=>{
      const current=f.elements.email.value
      const body=screen('Forgot password?','Request a reset link for your DEKOY password. Google passwords are managed by Google.')

@@ -5,16 +5,17 @@ const app=__dirname
 const edge=['ProgramFiles(x86)','ProgramFiles'].map(k=>path.join(process.env[k]||'','Microsoft','Edge','Application','msedge.exe')).find(p=>path.isAbsolute(p)&&fs.existsSync(p))
 if(!edge)throw Error('Edge is required')
 const test=process.argv.includes('--self-test')
-const home=test?fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dekoy-sanity-')):path.join(process.env.LOCALAPPDATA,'DekoyGooglePreview')
+const home=test?fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dekoy-sanity-')):path.join(process.env.LOCALAPPDATA,'DekoyGooglePreview2')
 const browser=path.join(home,'Edge')
 for(const d of [home,browser,path.join(home,'Dekoy')]){
  if(!fs.existsSync(d))fs.mkdirSync(d)
  if(fs.lstatSync(d).isSymbolicLink()||fs.realpathSync(d).toLowerCase()!==d.toLowerCase())throw Error('Unexpected preview path')
 }
+const localAppData=process.env.LOCALAPPDATA
 process.env.LOCALAPPDATA=home
 process.argv.push('--desktop')
 const player=require('./player-process.cjs').createPlayer(undefined,async()=>({sources:[]}),{},undefined,{preferencesOnly:true})
-const server=require('./serve.cjs').createDekoyServer(player)
+const server=require('./serve.cjs').createDekoyServer(player,{browse:url=>require("./account-flow.cjs").openBrowser(url,localAppData)})
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?'Close DEKOY and any other account preview first.':'Cannot start the preview.');process.exitCode=1})
 server.listen(test?0:4180,'127.0.0.1',async()=>{
  const url='http://127.0.0.1:'+server.address().port

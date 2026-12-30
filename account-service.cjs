@@ -161,6 +161,7 @@ function createAccounts(root,store,{config=require('./supabase-config.cjs'),requ
   }
   return sessions.get(device)(q)
  }
+ dispatch.start=flow.start
  dispatch.callback=flow.callback
  return dispatch
 }

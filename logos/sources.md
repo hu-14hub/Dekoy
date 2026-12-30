@@ -32,3 +32,7 @@ Bundled site icons used for provider identification. The ICO files were converte
 - [SubDL](https://subdl.com/favicon.ico)
 - [SubSource](https://subsource.net/icon.png)
 - [Wyzie Subs](https://sub.wyzie.io/wyzie-subs-logo.png)
+
+## Google authentication
+
+The 20px gradient G in google-signin.svg comes from the Android + Web light icon in the [Google Identity assets](https://developers.google.com/static/identity/images/signin-assets.zip). Only the surrounding button frame and padding are supplied by CSS. [Button guidelines](https://developers.google.com/identity/branding-guidelines).

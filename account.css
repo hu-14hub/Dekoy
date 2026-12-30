@@ -42,8 +42,12 @@
 .profile-tools .covers>div {position:relative;overflow:hidden;width:calc((100% - 40px)/5);aspect-ratio:.7;border-radius:9px}
 .profile-tools .line .danger,.profile-tools .buttons .danger {color:#ffadb8}
 .profile-tools label.entry {display:block}
-.profile-tools .buttons.alternatives {margin-top:12px}
-.profile-tools .buttons.alternatives button {flex:1 1 190px}
+.profile-tools .buttons.alternatives {margin:18px auto 0;display:flex;flex-direction:column;align-items:center;gap:8px}
+.profile-tools .buttons.alternatives button {flex:none}
+.profile-tools .buttons.alternatives .google-signin {display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:42px;padding:0 18px;border-radius:22px;border:1px solid #747775;background:#fff;color:#1f1f1f;font:500 14px/20px 'Google Sans','Segoe UI',sans-serif;letter-spacing:.2px;max-width:100%}
+.profile-tools .google-signin img {width:20px;height:20px;flex:none}
 .profile-tools .buttons.alternatives button:last-child {background:transparent;color:#c5b6ff}
-@media(max-width:1200px){.profile-tools{gap:2.5vw}}
-@media(max-width:1020px){.profile-tools{grid-template-columns:minmax(0,1fr);gap:2em}}
+.profile-tools .signin-fallback {margin:16px 0}
+.profile-tools .signin-fallback label {font-size:.92em;color:var(--muted)}
+.profile-tools .signin-fallback input {width:100%;box-sizing:border-box;margin:8px 0 12px;padding:12px;background:#17171c;color:white;border:1px solid #ffffff32;border-radius:8px;font:inherit}
+.profile-tools .signin-fallback button {font-weight:750;color:#c5b6ff}
