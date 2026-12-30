@@ -4,6 +4,14 @@
 
 These development notes include earlier implementation phases. For current installation and playback instructions, start with the README.
 
+## Settings integration
+
+The Settings dialog mounts a shadow root from `settings.js` and `settings.css`. Named slots preserve the player transport, provider controls, and credential UI. The allowlisted values in `dekoy:settings:v1` use the existing autoplay, AutoSync and provider stores as authoritative when available. The local player endpoint serializes native preference changes with AutoSync writes. `player-preferences.cjs` maps only known fields to video.ini and subtitles.ini. The embedded and standalone players read these settings at startup. Rebuild both after changing native preference behavior.
+
+`settings-services.js` handles in-app reminders and communicates with `artwork-worker.js`. The worker caches readable image responses, tracks their byte sizes, and evicts the oldest entries first. The cache button also clears transient AniList metadata. Smart Stream download and startup options travel with the selected episode and are checked before release discovery. Active video sessions own their temporary files separately.
+
+Use `node tests/settings.cjs`, `node tests/settings-studio.cjs`, and `node tests/desktop.cjs --player-settings` with the app closed. These use disposable profiles. The desktop test verifies that the chosen seek interval reaches the native player.
+
 ## Windows desktop
 
 For a standalone Windows x64 installation, run the installer from "dist" and open **DEKOY Desktop** from Start. See the [packaging guide](native/Packaging/README.md) for building, verifying, repairing and uninstalling the package.

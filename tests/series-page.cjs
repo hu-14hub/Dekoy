@@ -29,7 +29,13 @@ const path=require('node:path')
    localStorage.setItem('dekoy:progress:154587',JSON.stringify({
     latest:23,episodes:{23:{position:153,duration:1440},1:{position:1440,duration:1440,done:true}}
    }))
-   Anime.details=async i=>({item:{...catalog[i],description:'Story.\n\n(Source: Crunchyroll)',title:{},studios:[],tags:[],characters:[],recommendations:[1,2]}})
+   Anime.details=async i=>({item:{...catalog[i],description:'Story.\n\n(Source: Crunchyroll)',title:{english:catalog[i].name},
+    directors:['Test director'],studios:['Test studio'],tags:['Adventure'],recommendations:[1,2,3,4,6,7,8,9],
+    characters:mapCharacters({edges:[
+     {node:{name:{full:'First'},image:{large:'https://example.invalid/first.jpg'}}},
+     {node:{name:{full:'Second',native:'二'}},voiceActors:[{name:{full:'Test actor'}}]},
+     {node:{name:{full:'Third'}}}
+    ]})}})
    await details(5)
   })
   assert.equal(await page.locator('.episode').count(),28)
@@ -70,10 +76,62 @@ const path=require('node:path')
   for(const id of ['cast','about','similar','episodes']){
    const tab=page.locator('#tab-'+id)
    await tab.click()
+   if(id==='similar'){
+    assert.equal(await page.locator('.similar-sort').count(),0)
+    const active=page.locator('#similar .card[data-distance="0"]')
+    const dots=page.locator('.similar-controls>div button')
+    assert.equal(await dots.count(),8)
+    assert.equal(await active.getAttribute('data-id'),'1')
+    for(const width of [2560,1280,800,390,1738]){
+     await page.setViewportSize({width,height:1307})
+     assert(await page.locator('#similar').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    }
+    const bookmark=active.locator('.card-save')
+    await active.hover()
+    await bookmark.click()
+    assert.equal(await bookmark.getAttribute('aria-pressed'),'true')
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await active.getAttribute('data-id'),'9')
+    assert.equal(await dots.last().getAttribute('aria-current'),'true')
+    await page.getByRole('button',{name:'Next recommendation'}).click()
+    assert.equal(await active.getAttribute('data-id'),'1')
+    assert.equal(await bookmark.getAttribute('aria-pressed'),'true')
+    await active.hover()
+    await bookmark.click()
+    await dots.nth(2).click()
+    assert.equal(await active.getAttribute('data-id'),'3')
+    await page.locator('#similar .card[data-id="4"] .card-open').click()
+    assert.equal(await active.getAttribute('data-id'),'4')
+   }
+   if(id==='cast'){
+    const selected=page.locator('.portrait[aria-pressed=true]')
+    assert.equal(await selected.locator('small').innerText(),'二')
+    assert.match(await selected.innerText(),/Test actor/)
+    assert(await selected.locator('.cast-initial').isVisible())
+    await page.locator('.portrait').first().click()
+    assert.equal(await selected.locator('strong').innerText(),'First')
+    assert.equal(await selected.locator('.cast-voice').count(),0)
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await selected.locator('strong').innerText(),'Third')
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await selected.locator('strong').innerText(),'First')
+    for(const width of [1280,390,1738]){
+     await page.setViewportSize({width,height:1307})
+     assert(await page.locator('#characters').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    }
+   }
    if(id==='about'){
     assert.equal(await page.locator('#about .full-story').innerText(),'Story.')
     assert.equal(await page.locator('#about .provider-action').count(),0)
     assert(await page.locator('#facts dl').isVisible())
+    assert.deepEqual(await page.locator('#about h3').allTextContents(),['Synopsis','Production','Titles','Series details'])
+    assert.equal(await page.locator('#about>img').count(),0)
+    await page.click('#facts summary')
+    assert.match(await page.locator('#facts details[open]').innerText(),/Adventure/)
+    for(const width of [2560,1280,390,1738]){
+     await page.setViewportSize({width,height:1307})
+     assert(await page.locator('#about').evaluate(el=>el.scrollWidth<=el.clientWidth))
+    }
    }
    assert(await page.locator('#'+await tab.getAttribute('aria-controls')).isVisible())
   }

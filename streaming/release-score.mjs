@@ -92,7 +92,8 @@ export function scoreRelease(media,live={},preferences={}){
   connectivity:complete?1:connectivity,
   // Verified startup data carries more confidence than advertised pieces alone.
   availability:complete?1:0.75*clamp(live.coverage||0)+0.25*clamp((live.buffered||0)/Math.min(media.bytes||Infinity,2*target)),
-  quality:media.resolution?Math.min(media.resolution/resolution,resolution/media.resolution):0.45,
+  quality:preferences.adaptiveQuality ? (media.resolution?Math.min(1,media.resolution/2160):.45) :
+   media.resolution?Math.min(media.resolution/resolution,resolution/media.resolution):0.45,
   language:(3*language(media.audio,audio)+15*subtitleScore)/weights.language,
   codec:media.codec?(media.codec==='h264'?1:0.9):0.5,
   size:media.bytes?1/(1+media.bytes/1073741824):0.5,

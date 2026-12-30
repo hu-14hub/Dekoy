@@ -19,3 +19,16 @@ Local copies of transparent title artwork. All marks belong to their respective 
 | solo-leveling.png | [Solo Leveling on Netflix](https://www.netflix.com/sg/title/81749761) |
 
 The catalog maps anime IDs to filenames. Use PNG or WebP with transparency. Without a local mapping, Dekoy uses AniZip identifiers to request MetaHub logo artwork or a TVDB Clearlogo. These third-party marks are not individually verified by the publisher. Missing artwork falls back to text.
+
+## Settings provider marks
+
+Bundled site icons used for provider identification. The ICO files were converted to PNG. Both Settings sections share the AnimeTosho icon.
+
+- [AnimeTosho](https://animetosho.net/static/favicon-96.png)
+- [TsukiHime](https://tsukihime.org/favicon.ico)
+- [Nyaa](https://raw.githubusercontent.com/nyaadevs/nyaa/master/nyaa/static/favicon.png)
+- [nekoBT](https://nekobt.to/cdn/pfp/null/64)
+- [OpenSubtitles](https://www.opensubtitles.org/favicon.ico)
+- [SubDL](https://subdl.com/favicon.ico)
+- [SubSource](https://subsource.net/icon.png)
+- [Wyzie Subs](https://sub.wyzie.io/wyzie-subs-logo.png)

@@ -4,11 +4,16 @@
 #include <atomic>
 
 namespace hdr {
-enum Mode { Auto, Expand, Original };
+enum Mode { Auto, Expand, Original, Cinematic };
 enum Source { Unknown, SDR, PQ, HLG };
-enum Output { Standard, Native, Enhanced, Switching };
+enum Output { Standard, Native, Enhanced, CinemaHDR, CinemaSDR, Switching };
+
+constexpr bool isHDR(Output output) {
+    return output==Native || output==Enhanced || output==CinemaHDR;
+}
 
 constexpr Output choose(Mode mode,Source source,bool ready) {
+    if (mode==Cinematic && source==SDR) return ready?CinemaHDR:CinemaSDR;
     if (!ready || mode==Original || source==Unknown) return Standard;
     if (source==PQ || source==HLG) return Native;
     return mode==Expand ? Enhanced : Standard;
@@ -17,6 +22,8 @@ static_assert(choose(Auto,PQ,true)==Native && choose(Auto,HLG,true)==Native);
 static_assert(choose(Auto,SDR,true)==Standard && choose(Expand,SDR,true)==Enhanced);
 static_assert(choose(Expand,PQ,true)==Native && choose(Original,PQ,true)==Standard);
 static_assert(choose(Auto,PQ,false)==Standard && choose(Expand,SDR,false)==Standard);
+static_assert(choose(Cinematic,SDR,false)==CinemaSDR && choose(Cinematic,SDR,true)==CinemaHDR);
+static_assert(choose(Cinematic,PQ,true)==Native && choose(Cinematic,HLG,false)==Standard);
 
 struct State {
     std::atomic<Mode> mode{Auto};
@@ -38,6 +45,8 @@ struct State {
     std::wstring output() const {
         if (presented==Native) return L"HDR · scRGB";
         if (presented==Enhanced) return L"SDR → HDR";
+        if (presented==CinemaHDR) return L"Cinematic HDR";
+        if (presented==CinemaSDR) return L"Cinematic SDR";
         return source==PQ || source==HLG ? L"SDR · Tone mapped" : L"SDR";
     }
 };
@@ -52,7 +61,7 @@ struct Client {
             gamma=="unavailable" || gamma.empty()?Unknown:SDR;
         if (src==Unknown) return;
         const int peak=s.peak.load();
-        const auto requested=choose(s.mode,src,peak>0 && !s.failed);
+        const auto requested=s.failed?Standard:choose(s.mode,src,peak>0);
         const bool usePQ=requested==Native;
         const bool changed=s.source.exchange(src)!=src;
         if (s.target==requested && usePQ==appliedPQ && !changed) return;
@@ -84,12 +93,12 @@ using Microsoft::WRL::ComPtr;
 // Negative RGB components carry wide-gamut colors outside Rec.709.
 class Pass {
     ComPtr<ID3D11VertexShader> vertex;
-    ComPtr<ID3D11PixelShader> pq,expand;
+    ComPtr<ID3D11PixelShader> pq,expand,cinema;
     ComPtr<ID3D11ShaderResourceView> view;
     ComPtr<ID3D11RenderTargetView> destination;
     ComPtr<ID3D11Texture2D> texture;
     ComPtr<ID3D11Buffer> limits;
-    int lastPeak=0;
+    int lastPeak=-1;
     static constexpr char code[]=R"(
 cbuffer Limits : register(b0) { float peak; };
 Texture2D<float4> video : register(t0);
@@ -116,6 +125,18 @@ float4 inverse(float4 pos:SV_Position):SV_Target {
     float t=saturate((y-.55)/.45);
     return float4(rgb*(2.0+1.75*t*t),1);
 }
+float4 cinematic(float4 pos:SV_Position):SV_Target {
+    float3 rgb=pow(saturate(video.Load(int3(pos.xy,0)).rgb),2.2);
+    float y=dot(rgb,float3(.2126,.7152,.0722));
+    float contrast=.67+.55*smoothstep(.015,.32,y);
+    float boost=smoothstep(.34,1.03,y);
+    // With Windows HDR off, compress the preview's 640-nit highlights into SDR.
+    float gain=2*contrast+((peak>0?min(peak*.64,8.0):8.0)-2.44)*boost*boost;
+    float3 col=max(0,lerp(y.xxx,rgb,1.08))*gain;
+    if (peak>0) return float4(min(col,peak),1);
+    float3 mapped=min(col,1.35)*.41+.4465*(1-exp(-max(col-1.35,0)*.71));
+    return float4(pow(saturate(mapped),1.0/2.2),1);
+}
 )";
     static ComPtr<ID3DBlob> compile(const char* entry,const char* model) {
         ComPtr<ID3DBlob> blob,errors;
@@ -138,10 +159,13 @@ public:
             auto a=compile("nativePQ","ps_4_0"), b=compile("inverse","ps_4_0");
             video::checkDX(device->CreatePixelShader(a->GetBufferPointer(),a->GetBufferSize(),nullptr,&pq),"PQ shader");
             video::checkDX(device->CreatePixelShader(b->GetBufferPointer(),b->GetBufferSize(),nullptr,&expand),"SDR shader");
+            auto c=compile("cinematic","ps_4_0");
+            video::checkDX(device->CreatePixelShader(c->GetBufferPointer(),c->GetBufferSize(),nullptr,&cinema),"Cinematic shader");
             video::checkDX(device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&vertex),"HDR vertex");
         }
         D3D11_TEXTURE2D_DESC desc{};
         buffer->GetDesc(&desc);
+        desc.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
         desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
         desc.MiscFlags=0;
         video::checkDX(device->CreateTexture2D(&desc,nullptr,&texture),"HDR video surface");
@@ -162,7 +186,7 @@ public:
         dc->OMSetRenderTargets(1,destination.GetAddressOf(),nullptr);
         dc->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         dc->VSSetShader(vertex.Get(),nullptr,0);
-        dc->PSSetShader(mode==Native?pq.Get():expand.Get(),nullptr,0);
+        dc->PSSetShader(mode==Native?pq.Get():mode==Enhanced?expand.Get():cinema.Get(),nullptr,0);
         dc->PSSetShaderResources(0,1,view.GetAddressOf());
         dc->Draw(3,0);
         dc->ClearState();

@@ -144,13 +144,29 @@ const LocalPlayer=(()=>{
    const n=ep.numbers[ep.index+direction]
    if(n===undefined)return 0
    if(ep.torrent)return direction<0?1:2
-   try{return (await sources(ep.aniId,n)).length?(direction<0?1:2):0}
+   try{
+    const choices=await sources(ep.aniId,n)
+    if(direction>0)ep.remote=(choices.find(c=>c.label===ep.sourceLabel)||choices[0])?.remote
+    return choices.length?(direction<0?1:2):0
+   }
    catch{return 0}
   }))
   if(ep!==nowPlaying||!active(current.state))return
   ep.mask=mask[0]+mask[1]
   if(ep.mask)send('navigation',ep.mask)
-  if(ep.mask&2)send('countdown',autoplay)
+  if(ep.mask&2){
+   if((ep.torrent||ep.remote)&&prefs.meter&&canContinue(ep)){
+    ep.metered=Boolean(navigator.connection?.saveData)
+    try{
+     const res=await request('network-cost',undefined,crypto.randomUUID())
+     ep.metered=(await res.json()).metered||navigator.connection?.saveData
+    }catch{ep.metered=navigator.connection?.saveData}
+   }
+   if(ep===nowPlaying&&active(current.state))send('countdown',canContinue(ep)&&!ep.metered)
+  }
+ }
+ function canContinue(ep){
+  return autoplay&&!ep.cancelNext&&(prefs.stop==='Never'||(ep.chain||1)<parseInt(prefs.stop))
  }
  function sync(){
   const ep=nowPlaying
@@ -168,9 +184,10 @@ const LocalPlayer=(()=>{
     const saved=WatchHistory.entry(ep.i,ep.episode)
     if(!ep.restart&&saved?.position&&saved.position<current.duration){
      ep.seeking=Date.now()
-     ep.start=saved.position
-     send('seek',saved.position)
+     ep.start=Math.max(0,saved.position-(parseInt(prefs.resume)||0))
+     send('seek',ep.start)
     }
+    if(!ep.settings&&prefs.full&&!current.fullscreen)send('fullscreen',true)
     if(ep.settings){
      for(const key of ['volume','mute','fullscreen']){
       const prop=key==='mute'?'muted':key
@@ -192,14 +209,14 @@ const LocalPlayer=(()=>{
    const ended=current.state==='ended'
    if((ended||current.state==='completed')&&ep.ready)WatchHistory.save(ep,0,current.duration||0,true)
    const direction=ep.stopRequested?follow:current.state==='previous'?-1:
-    current.state==='next'||(ended&&autoplay&&!ep.cancelNext)?1:0
+    current.state==='next'||(ended&&canContinue(ep)&&(!ep.metered||confirm('Metered connection. Load the next episode?')))?1:0
    follow=0
    if(direction&&ep.numbers[ep.index+direction]!==undefined)advance(ep,direction)
   }
  }
  async function advance(ep,direction){
   const index=ep.index+direction,episode=ep.numbers[index]
-  const next={heading:ep.heading,aniId:ep.aniId,i:ep.i,numbers:ep.numbers,arc:ep.arc,index,episode,
+  const next={chain:(ep.chain||1)+1,heading:ep.heading,aniId:ep.aniId,i:ep.i,numbers:ep.numbers,arc:ep.arc,index,episode,
    label:'Episode '+episode,title:catalog[ep.i].name+' · Episode '+episode,settings:lastSettings}
   transition=next
   selectPlaying?.(next)
@@ -235,6 +252,7 @@ const LocalPlayer=(()=>{
   renderEpisode?.()
   if(!panel?.isConnected)return
   const s=current.state
+  panel.hidden=s==='idle'&&!current.message
   const get=name=>panel.querySelector('[data-player="'+name+'"]')
   get('stop').hidden=!running(s)
   get('stop').disabled=s==='stopping'
@@ -266,6 +284,9 @@ const LocalPlayer=(()=>{
    if(running(current.state))return
    transition=null
    follow=0
+   if(action==='torrent'&&(prefs.audio!=='Original'||prefs.cap!=='Unlimited'||prefs.quality!=='1080p'||prefs.buffer!=='Automatic')){
+    value={...value,stream:{audio:{Original:'',English:'en',Japanese:'ja',Arabic:'ar'}[prefs.audio],height:parseInt(prefs.quality)||0,cap:parseInt(prefs.cap)||0,buffer:parseInt(prefs.buffer)||0,minutes:Math.min(600,Math.max(0,Math.round(catalog[episode.i].duration||0)))}}
+   }
    if(action==='torrent'&&enabled.length!==all.length)value={...value,providers:enabled}
    if(episode)episode.torrent=action==='torrent'
    if(action!=='open'&&(episode.settings||(!episode.restart&&WatchHistory.entry(episode.i,episode.episode)?.position))){
@@ -283,6 +304,7 @@ const LocalPlayer=(()=>{
    if(session!==token||!session)return
    clearTimeout(timer)
    try{
+    if(['open','play','prepare','torrent','torrent-prepare'].includes(action))await Preferences.ready()
     const response=await request(action,value,session)
     const data=await response.json()
     if(session!==token)return
@@ -313,6 +335,15 @@ const LocalPlayer=(()=>{
    else token=null
   })
   return queue
+ }
+ function providerLogo(id){
+  const tile=document.createElement('span')
+  tile.className='provider-logo '+id
+  const image=new Image()
+  image.alt=''
+  image.src='logos/provider-'+encodeURIComponent(id)+(id==='nekobt'?'.webp':'.png')
+  tile.append(image)
+  return tile
  }
  function mountSubtitleSettings(profile){
   const box=document.createElement('div')
@@ -346,11 +377,14 @@ const LocalPlayer=(()=>{
   function row({id,name,enabled,requiresKey,saved}){
    const item=document.createElement('div')
    item.dataset.provider=id
-   item.innerHTML=`<label><input type="checkbox"><span><strong></strong><small></small></span></label>`
+   item.innerHTML=`<label><span><strong></strong><small></small></span></label><input type="checkbox">`
    item.querySelector('strong').textContent=name
-   item.querySelector('label').dataset.initial=name[0]
-   item.querySelector('small').textContent=!requiresKey?'No key required':saved?'Key saved':'Key needed'
+   const label=item.querySelector('label')
+   label.prepend(providerLogo(id))
    const toggle=item.querySelector('input')
+   toggle.id='subtitle-toggle-'+id
+   label.htmlFor=toggle.id
+   item.querySelector('small').textContent=!requiresKey?'No key required':saved?'Key saved':'Key needed'
    toggle.checked=enabled
    toggle.onchange=()=>update('subtitle-enabled',{id,enabled:toggle.checked})
    if(!requiresKey)return item
@@ -400,8 +434,14 @@ const LocalPlayer=(()=>{
  }
  function mount(profile){
   const [playback,streams,subtitles]=profile.querySelectorAll('[data-find]')
-  streams.querySelector('.provider-options-grid').innerHTML=all.map(id=>
-   `<label><span aria-hidden="true">${providers[id][0]}</span>${providers[id]}<input type="checkbox" value="${id}"></label>`).join('')
+  streams.querySelector('.provider-options-grid').replaceChildren(...all.map(id=>{
+   const label=document.createElement('label')
+   const toggle=document.createElement('input')
+   toggle.type='checkbox'
+   toggle.value=id
+   label.append(providerLogo(id),providers[id],toggle)
+   return label
+  }))
   providerSettings(streams)
   if(supported&&location.port==='4180')mountSubtitleSettings(subtitles)
   else subtitles.insertAdjacentHTML('beforeend','<p>Open DEKOY Desktop to manage Arabic subtitle providers and API keys.</p>')

@@ -43,7 +43,7 @@ async function preferredSubtitles(){
  }catch{return 'ar'}
 }
 // Load the P2P dependencies only on an explicit torrent request.
-async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,selectionOptions,durationSeconds,excluded=new Set(),stage=()=>{}}={}){
+async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,selectionOptions,durationSeconds,bufferSeconds,excluded=new Set(),stage=()=>{}}={}){
  const [{createTorrentEngine},{selectRelease},{openStream}]=await Promise.all([
   import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
  ])
@@ -94,7 +94,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
     seeders:tracker?.seeders??null,leechers:tracker?.leechers??null,
     trackerSource:tracker?.source??null,partial:!!result.partial}
   }
-  const stream=await openStream(choice,{signal,durationSeconds,onBuffer(stats,target){
+  const stream=await openStream(choice,{signal,durationSeconds,bufferSeconds,onBuffer(stats,target){
    stage('Buffering',{...metrics(stats),buffered:stats.buffered,target})
   }})
   return {...stream,group,resolution,providerMask,metrics,subtitleRelease:{name:choice.file.name,group,resolution,animeToshoId:choice.release.providerIds?.animetosho}}
@@ -153,8 +153,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   if(job.stream)await job.stream.close()
   if(torrent===job)torrent=null
  }
- function startTorrent(token,value,prepare,enabled){
-  const job=torrent={controller:new AbortController(),excluded:new Set(),attempt:0,token,value,prepare,enabled}
+ function startTorrent(token,value,prepare,enabled,options){
+  const job=torrent={controller:new AbortController(),excluded:new Set(),attempt:0,token,value,prepare,enabled,options}
   owner=token
   heartbeat()
   attemptTorrent(job)
@@ -168,7 +168,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   job.attempt++
   stage('Finding best release')
   try{
-   const stream=job.stream=await prepareStream(releaseLookup,job.value,signal,{enabled:job.enabled,excluded:job.excluded,stage})
+   const stream=job.stream=await prepareStream(releaseLookup,job.value,signal,{...job.options,enabled:job.enabled,excluded:job.excluded,stage})
    signal.throwIfAborted()
    stream.session.done.then(()=>{
     if(torrent===job&&job.stream===stream&&!signal.aborted&&processHandle&&state.state!=='stopping'){
@@ -354,6 +354,16 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   const {action}=request
   let {value}=request
   if(action!=='subtitle-key'&&body.length>512)return reply(413,{message:'Request too large.'})
+  if(action==='network-cost'&&value===undefined){
+   if(process.platform!=='win32')return reply(200,{metered:false})
+   const script='$p=[Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]::GetInternetConnectionProfile(); if($p){$p.GetConnectionCost().NetworkCostType.ToString()}'
+   return require('node:child_process').execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:3500},(err,out)=>reply(200,{metered:/^(Fixed|Variable)$/i.test(out.trim())}))
+  }
+  if(action==='preferences'){
+   const task=syncQueue.then(()=>require('./player-preferences.cjs').preferences(value))
+   syncQueue=task.catch(()=>{})
+   try{return reply(200,await task)}catch{return reply(400,{message:'Player settings unavailable.'})}
+  }
   if(settings&&action==='sync-preference'){
    const task=syncQueue.then(()=>syncPreference(value))
    syncQueue=task.catch(()=>{})
@@ -387,9 +397,22 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    }
   }
   if(action==='torrent'||action==='torrent-prepare'){
+   const options={}
+   if(value&&Object.hasOwn(value,'stream')){
+    const opts=value.stream
+    if(!opts||![0,720,1080,2160].includes(opts.height)||![0,2,5,10].includes(opts.cap)||![0,10,20,30].includes(opts.buffer))
+     return reply(400,{message:'Invalid stream options.'})
+    options.engineOptions={downloadLimit:opts.cap?opts.cap*1000000:-1}
+    const preferences=opts.height?{resolution:opts.height}:{adaptiveQuality:true}
+    if(['ja','en','ar'].includes(opts.audio))preferences.audio=opts.audio
+    options.selectionOptions={preferences}
+    options.bufferSeconds=opts.buffer
+    if(Number.isInteger(opts.minutes)&&opts.minutes>0&&opts.minutes<=600)options.durationSeconds=opts.minutes*60
+    delete value.stream
+   }
    if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
    if(processHandle||torrent)return reply(409,{message:'Player is busy.'})
-   startTorrent(token,value,action==='torrent-prepare',enabled)
+   startTorrent(token,value,action==='torrent-prepare',enabled,options)
    return reply(200,state)
   }
   if(action==='sources'||action==='play'||action==='prepare'){
@@ -397,7 +420,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    let result
    try{result=await resolve(value)}catch{return reply(503,{message:'Source lookup failed.'})}
    if(action==='sources')return reply(200,{
-    sources:result.sources.map(({id,label})=>({id,label})),warning:result.warning
+    sources:result.sources.map(({id,label,location})=>({id,label,remote:/^https?:/i.test(location)})),warning:result.warning
    })
    if(processHandle||torrent)return reply(409,{message:'Stop the current video before playing another.'})
    const match=result.sources.find(s=>s.id===value.source)

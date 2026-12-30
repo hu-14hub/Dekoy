@@ -1,5 +1,9 @@
+function titleFormat(c){
+ return c.format==='TV'?'TV Series':c.format==='MOVIE'?'Movie':c.format||c.type
+}
+
 function seriesInfo(root,i){
- const c=catalog[i],format=c.format==='TV'?'TV Series':c.format==='MOVIE'?'Movie':c.format||c.type
+ const c=catalog[i],format=titleFormat(c)
  root.querySelector('.season').textContent=[human(c.season),c.year].filter(Boolean).join(' ')
  root.querySelector('.original').textContent=[c.title?.romaji,c.title?.native].find(t=>t&&t!==c.name)||''
  const badges=[c.type==='Movie'?runtimeText(c.duration):c.episodes&&c.episodes+' Episodes',format,human(c.status)]
@@ -43,15 +47,19 @@ async function showEpisodes(i,arc=false,resumeEpisode){
      <button role="tab" id="tab-about" aria-controls="about">About</button>
      <button role="tab" id="tab-similar" aria-controls="similar">More Like This</button>
     </div>
-    <div class="paging" hidden>${round('left','Scroll left','shiftRail(this,-1)')}${round('right','Scroll right','shiftRail(this,1)')}</div>
    </div>
-   <div role="tabpanel" id="similar" aria-labelledby="tab-similar" class="suggestions rail" onscroll="paging(this)" onwheel="scrollCards(event)" hidden></div>
+   <div role="tabpanel" id="similar" aria-labelledby="tab-similar" class="suggestions" hidden></div>
    <div role="tabpanel" id="episode-options" aria-labelledby="tab-episodes"></div>
    <div role="tabpanel" id="characters" aria-labelledby="tab-cast" class="cast" tabindex="0" hidden></div>
    <div role="tabpanel" id="about" aria-labelledby="tab-about" tabindex="0" hidden>
-    <div class="title-story"><h3>About ${esc(title)}</h3><p class="full-story">${esc(aboutSynopsis(description))}</p>
-     ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">Remove from Continue Watching</button>`:''}
-    </div><div id="facts"></div>
+    <div class="title-story">
+     <h3>${aboutIcon('story')}Synopsis</h3>
+     <div class="full-story"></div>
+     <div class="genres"></div>
+     ${recent.includes(i)?`<button class="remove" onclick="finish(${i})">${aboutIcon('remove')}Remove from Continue Watching</button>`:''}
+    </div>
+    <div class="credits"></div>
+    <div id="facts"></div>
    </div>
    <div class="detail-status" role="status"></div>
   </section>
@@ -61,6 +69,7 @@ async function showEpisodes(i,arc=false,resumeEpisode){
  setupDetailTabs(root)
  seriesInfo(root,i)
  syncTrailer(i)
+ renderAbout(root,item,description)
  const facts=loadFacts(i)
  const instant=arc||EpisodeSource.hasLocal(item.aniId)&&!episodeRanges[item.aniId]||item.type==='Movie'&&item.description
  if(!instant&&!item.streams)await facts
@@ -86,7 +95,7 @@ async function showEpisodes(i,arc=false,resumeEpisode){
   const name=ep.name&&ep.name!==number(n)?(movie?'':numbers[n]+'. ')+ep.name:number(n)
   return `<button class="episode" data-watch="${i}-${numbers[n]}" aria-pressed="false" tabindex="-1">
    <span class="thumb"><img loading="lazy" alt="">${ep.minutes?`<small>${Number(ep.minutes)}m</small>`:''}<b class="watch-state"></b></span>
-   <span class="ep-text"><strong>${esc(name)}</strong><span>${esc(ep.summary||'')}</span>
+   <span class="ep-text"><strong>${esc(name)}</strong><span class="episode-plot">${esc(ep.summary||'')}</span>
     <small>${esc([date,ep.rating&&'★ '+ep.rating].filter(Boolean).join('　·　'))}</small></span></button>`
  }).join('')+`<footer>${episodes.some(e=>e.maze)||arc?'TVmaze · CC BY-SA 4.0 · ':''}AniList${!instant?' · AniZip':''}</footer>`
  const buttons=[...rail.querySelectorAll('.episode')]
@@ -128,7 +137,7 @@ async function showEpisodes(i,arc=false,resumeEpisode){
    choose(n)
    if(row)playback.play()
    else pending.click()
-   controls.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+   controls.scrollIntoView({block:'nearest',behavior:prefs.motion||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
   }
   const img=btn.querySelector('img'),ep=episodes[n]
   const sources=[...new Set([ep.still?.replace('/original_untouched/','/medium_landscape/'),ep.still,ep.alternate,c.banner,ids.includes(i)&&'art/'+c.aniId+'.jpg',c.cover].filter(Boolean))]

@@ -9,6 +9,16 @@ function plain(value){
  return String(value||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]*>/g,'')
   .replaceAll('&amp;','&').replaceAll('&quot;','"').replaceAll('&#039;',"'").replaceAll('&nbsp;',' ').trim()
 }
+function mapCharacters(connection){
+ // Previously cached detail responses contain nodes without voice credits.
+ const edges=connection.edges??(connection.nodes||[]).map(node=>({node}))
+ return edges.filter(e=>e?.node).map(({node,voiceActors})=>({
+  name:node.name?.full||node.name?.native||'Unknown',
+  native:node.name?.native,
+  image:safeURL(node.image?.large)||safeURL(node.image?.medium),
+  voices:(voiceActors||[]).map(actor=>actor?.name?.full).filter(Boolean)
+ }))
+}
 function mapAnime(raw){
  const id=MediaModel.key(raw.id)
  const title=raw.title||{}
@@ -32,7 +42,7 @@ function mapAnime(raw){
  if(raw.characters)Object.assign(result,{
   streams:(raw.streamingEpisodes||[]).filter(Boolean).map(ep=>({name:plain(ep.title),still:safeURL(ep.thumbnail)})),
   nextEpisode:raw.nextAiringEpisode?.episode,
-  characters:raw.characters.nodes.filter(Boolean).map(c=>({name:c.name.full,image:safeURL(c.image?.medium)})),
+  characters:mapCharacters(raw.characters),
   directors:(raw.staff?.edges||[]).filter(e=>e?.role==='Director').map(e=>e.node?.name?.full).filter(Boolean),
   studios:raw.studios.nodes.filter(Boolean).map(s=>s.name),
   tags:raw.tags.filter(t=>!t.isAdult&&!t.isMediaSpoiler&&!t.isGeneralSpoiler).map(t=>t.name),
@@ -49,6 +59,7 @@ function mapAnime(raw){
 function registerAnime(raw){
  if(!MediaModel.valid(raw))throw new AniError('Invalid media')
  const model=mapAnime(raw)
+ if(typeof Preferences!=='undefined')model.name=Preferences.title(model)
  const old=catalog[model.id]
  catalog[model.id]={position:50,...old,...model,image:model.banner||old?.image||model.cover}
  return model.id

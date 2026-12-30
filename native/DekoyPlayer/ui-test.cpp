@@ -250,7 +250,7 @@ void drive(HWND hwnd) {
         break;
     case 53: {
         POINT point{};
-        if (!overlay.syncItem(0,point)) return;
+        if (!overlay.menuItem(ui::SyncMenu,0,point)) return;
         click(point.x,point.y);
         break;
     }
@@ -273,20 +273,37 @@ void drive(HWND hwnd) {
         break;
     case 57: {
         POINT pt{};
-        if (!overlay.syncItem(0,pt)) return;
+        if (!overlay.menuItem(ui::SyncMenu,0,pt)) return;
         key(VK_ESCAPE); key(VK_ESCAPE);
-        key('H'); key(VK_HOME); key(VK_DOWN); key(VK_RETURN);
+        key('H');
         break;
     }
-    case 58:
-        if (overlay.color.presented!=hdr::Enhanced || overlay.color.mode!=hdr::Expand) return;
-        key(VK_END); key(VK_RETURN);
+    case 58: {
+        POINT pt{};
+        if (!overlay.menuItem(ui::Hdr,0,pt) || overlay.menuItem(ui::Hdr,1,pt)) return;
+        click(pt.x,pt.y);
         break;
-    case 59:
-        if (overlay.color.presented!=hdr::Standard || overlay.color.mode!=hdr::Original) return;
-        key(VK_HOME); key(VK_RETURN); key(VK_ESCAPE);
+    }
+    case 59: {
+        if (overlay.color.presented!=hdr::CinemaHDR || overlay.color.mode!=hdr::Cinematic) return;
+        ui::Overlay restored;
+        restored.prefs.ini=overlay.prefs.ini;
+        restored.loadVideoOutput();
+        if (restored.color.mode!=hdr::Cinematic) return;
+        key(VK_SPACE);
         break;
-    case 60:
+    }
+    case 60: {
+        if (overlay.color.presented!=hdr::Standard || overlay.color.mode!=hdr::Auto) return;
+        ui::Overlay restored;
+        restored.prefs.ini=overlay.prefs.ini;
+        restored.color.mode=hdr::Cinematic;
+        restored.loadVideoOutput();
+        if (restored.color.mode!=hdr::Auto) return;
+        key(VK_ESCAPE);
+        break;
+    }
+    case 61:
         if (overlay.color.mode!=hdr::Auto) return;
         key(VK_TAB); key(VK_RETURN);
         break;
@@ -557,5 +574,5 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
-    return failed || step!=61;
+    return failed || step!=62;
 }

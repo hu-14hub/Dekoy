@@ -8,14 +8,15 @@
 }
 :root { --ui-font: "Manrope", "Segoe UI", sans-serif; }
 
-/* Home, library and profile pages use the bundled Nunito variable font. See Nunito-OFL.txt. */
+/* Bundled Nunito variable font. See Nunito-OFL.txt. */
 @font-face {
   font-family: Nunito;
   font-weight: 200 1000;
   font-display: swap;
   src: url("Nunito.ttf") format("truetype");
 }
-body:has(#hero,.library,#dashboard) > :is(header,main) {
+body:has(#hero,.library,#dashboard) > :is(header,main),
+dialog :is(.title-preview.episode-list,.studio) {
   --ui-font: Nunito, "Segoe UI", sans-serif;
   font-family: var(--ui-font);
 }

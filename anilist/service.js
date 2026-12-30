@@ -44,5 +44,6 @@ const Anime=(()=>{
    if(!data.Page.pageInfo.hasNextPage)return rows
   }
  }
- return {home,search,details,remember,restore,calendar}
+ function clearCache(){client.cache.memory.clear();client.cache.bytes=0}
+ return {home,search,details,remember,restore,calendar,clearCache}
 })()

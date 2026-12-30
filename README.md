@@ -37,6 +37,8 @@ If you see **No playable source found**, expand **Details** to check the failure
 
 The Cinema Player has centered playback controls, 10-second skips, a seek bar, and menus for audio, subtitles, speed, and Anime4K.
 
+Press **H** during playback to open **Video output**. Click **Cinematic HDR** or press **Enter** or **Space** to switch the effect on or off. For SDR video, On adds contrast and brighter highlights. With Windows HDR off, the output reads **Cinematic SDR**. Off restores normal playback. DEKOY remembers your choice.
+
 | Key | Action |
 | --- | --- |
 | Space or K | Play or pause |
@@ -50,6 +52,16 @@ The Cinema Player has centered playback controls, 10-second skips, a seek bar, a
 | D | Toggle playback statistics |
 
 Use **Settings → Subtitle providers** to configure Arabic subtitle searches and manage provider keys. For timing adjustments, see the [native player guide](native/DekoyPlayer/README.md#subtitle-settings).
+
+## Settings
+
+Use the gear in the sidebar to search all ten sections. Changes save on this device. **Reset section** restores that section’s defaults. Manage provider keys separately under **Subtitle providers**.
+
+- **Home & library** controls the start page, banner, first row, card details, saved list order and episode completion threshold.
+- **Playback**, **Video quality** and **Audio & subtitles** set defaults for the next video. Opening and ending controls require chapter or episode timing data. Cinematic HDR can enhance SDR without changing Windows HDR. Styled subtitles can retain their own formatting.
+- **Appearance** controls spoilers, title language, launch animation and motion. **Keyboard shortcuts** lists Cinema Player controls.
+- **Notifications** uses My List and AniList schedules for in-app reminders and upcoming sequels while DEKOY is open. Release times and sequel information depend on catalog availability.
+- **Smart Stream** and **Subtitle providers** manage source selection and providers. **Storage & network** manages artwork caching, cache clearing, Smart Stream download limits, startup buffering and metered autoplay. Video files are temporary during Smart Stream playback. The cache limit applies to reusable artwork.
 
 ## Build from source
 

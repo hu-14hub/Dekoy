@@ -114,8 +114,11 @@ class Renderer {
         color->display=nits;
         color->peak=nits;
     }
-    void resize(UINT w, UINT h,bool hdrOutput) {
-        if (backBuffer && width==w && height==h && floating==hdrOutput) return;
+    void resize(UINT w, UINT h,bool hdrOutput,bool filtered=false) {
+        if (backBuffer && width==w && height==h && floating==hdrOutput) {
+            if (filtered && !colorPass.input()) colorPass.attach(device.Get(),backBuffer.Get());
+            return;
+        }
         const auto format=hdrOutput?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_B8G8R8A8_UNORM;
         if (backBuffer || floating!=hdrOutput || width) {
             canvas.detach();
@@ -136,7 +139,6 @@ class Renderer {
             if (!(flags&DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT))
                 throw std::runtime_error("scRGB unavailable");
             checkDX(swap->SetColorSpace1(space),"scRGB output");
-            colorPass.attach(device.Get(),backBuffer.Get());
         } else {
             ComPtr<IDXGISwapChain3> swap;
             if (SUCCEEDED(chain.As(&swap))) swap->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
@@ -144,6 +146,7 @@ class Renderer {
         if (overlay) canvas.attach(backBuffer.Get());
         width=w;
         height=h;
+        if (filtered) colorPass.attach(device.Get(),backBuffer.Get());
     }
     // Read back only in automated tests, never during normal playback.
     unsigned long long sampleTexture() {
@@ -239,13 +242,14 @@ public:
         if (skip && !frame) return;
         if (!skip) detectDisplay();
         const auto output=color->target.load();
-        bool high=output==hdr::Native || output==hdr::Enhanced;
+        const bool high=hdr::isHDR(output);
+        const bool filtered=high || output==hdr::CinemaSDR;
         if (output==hdr::Switching || (high && (!color->display || color->failed))) skip=1;
         if (!skip) {
-            try { resize(area.right,area.bottom,high); }
+            try { resize(area.right,area.bottom,high,filtered); }
             catch (const DeviceLost&) { throw; }
             catch (const std::runtime_error& error) {
-                if (!high) throw;
+                if (!filtered) throw;
                 std::fprintf(stderr,"HDR unavailable: %s\n",error.what());
                 color->failed=true;
                 resize(area.right,area.bottom,false);
@@ -280,7 +284,7 @@ public:
             }
         }
         int block=measuring?0:1;
-        mpv_d3d11_fbo target{high && !skip?colorPass.input():backBuffer.Get()};
+        mpv_d3d11_fbo target{filtered && !skip?colorPass.input():backBuffer.Get()};
         mpv_render_param params[] = {
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
             {MPV_RENDER_PARAM_SKIP_RENDERING, &skip},
@@ -288,7 +292,7 @@ public:
         };
         // Keep the presentation wait outside GPU timestamps on sampled frames.
         int rc = mpv_render_context_render(ctx, params);
-        if (rc>=0 && !skip && high) colorPass.draw(immediate.Get(),width,height,output,color->display);
+        if (rc>=0 && !skip && filtered) colorPass.draw(immediate.Get(),width,height,output,high?color->display:0);
         if (measuring) {
             timer.end(immediate.Get());
             // Submit the end timestamp before sleeping, without waiting for completion.

@@ -21,6 +21,7 @@ const paths={
  left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7'}
 const icon=k=>`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="${k==='play'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[k]}"/></svg>`
 
+const prefs=Preferences.values
 const routes={0:'home',4:'browse',3:'my-list',5:'profile'}
 const navIcons={
  home:'<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.3 10.7Q2.3 9 3.7 7.9L10 2.9Q12 1.35 14 2.9L20.3 7.9Q21.7 9 21.7 10.7L21 18.3Q20.7 21.5 17.5 21.5H6.5Q3.3 21.5 3 18.3ZM10 10.2Q9.4 9.9 9.4 10.7V17Q9.4 17.8 10.1 17.4L15.5 14.3Q16.2 13.85 15.5 13.4Z"/>',
@@ -74,6 +75,7 @@ function save(i){
  Anime.remember(i)
  const added=!saved.includes(i)
  saved=added?[i,...saved]:saved.filter(n=>n!==i)
+ Reminders.refresh()
  persist('wanoList',saved,added?'Added to My List':'Removed from My List',added?'saved':'list')
  document.querySelectorAll('.save'+i).forEach(btn=>{
   btn.setAttribute('aria-pressed',String(added))
@@ -162,9 +164,9 @@ function toggleRotation(btn){
 function startRotation(){
  rotation?.cancel()
  rotation=null
- if(features.length<2)return
+ if(features.length<2||!prefs.hero||prefs.rotate==='Off'||prefs.motion)return
  const fill=$('#hero .dots [aria-pressed=true] span')
- rotation=fill.animate([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:8000,fill:'both'})
+ rotation=fill.animate([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:(parseInt(prefs.rotate.split(' ')[1])||10)*1000,fill:'both'})
  rotation.onfinish=()=>{
   if(rotation?.playState==='finished')feature(slide+1)
  }
@@ -232,6 +234,8 @@ function home(){
  ${round(paused?'play':'pause',paused?'Resume carousel':'Pause carousel','toggleRotation(this)','rotation')}
  </div></div>
  <div id="personal"></div><div id="discover"></div>`
+ $('#hero').hidden=!prefs.hero
+ $('#hero .rotation').hidden=prefs.motion||prefs.rotate==='Off'
  heroObserver.observe($('#hero'))
  $('#feature').onfocusin=syncRotation
  $('#feature').onfocusout=()=>queueMicrotask(syncRotation)
@@ -245,10 +249,10 @@ function home(){
   if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(start.clientY-end.clientY)*2)feature(slide+Math.sign(dx))
  }
 }
-function cardArt(i,wide){
+function cardArt(i,wide,posterFallback=false){
  const c=catalog[i]
  const local=ids.includes(i)
- const sources=wide?[c.banner,local&&'art/'+c.aniId+'.jpg']:
+ const sources=wide?[c.banner,local&&'art/'+c.aniId+'.jpg',posterFallback&&c.poster,posterFallback&&c.cover]:
   [c.poster,local&&localPoster(i),c.cover]
  const urls=[...new Set(sources.filter(Boolean))]
  return `<span class="image${urls.length?'':' failed'}" style="--position:${wide?c.position:50}%">
@@ -334,19 +338,7 @@ function scrollCards(event){
  const base=last&&event.timeStamp-last.time<250&&last.direction===direction?last.target:left
  const target=Math.max(0,Math.min(max,base+direction*step))
  wheelTargets.set(rail,{target,direction,time:event.timeStamp})
- rail.scrollTo({left:target,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
-}
-function paging(rail){
- const controls=rail.previousElementSibling.querySelector('.paging')
- const max=rail.scrollWidth-rail.clientWidth
- controls.hidden=max<2
- controls.firstElementChild.disabled=rail.scrollLeft<2
- controls.lastElementChild.disabled=rail.scrollLeft>=max-2
-}
-function updateRails(){document.querySelectorAll('.suggestions.rail').forEach(paging)}
-function shiftRail(btn,dir){
- const rail=btn.closest('section').querySelector('.rail')
- rail.scrollBy({left:dir*rail.clientWidth*.8})
+ rail.scrollTo({left:target,behavior:prefs.motion||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
 }
 function expandRow(btn){
  const rail=btn.closest('section').lastElementChild
@@ -368,7 +360,9 @@ function collections(){
  // Keep unchanged rails mounted so focus, expansion and horizontal scroll survive saves.
  const existing=new Map([...personal.children].map(el=>[el.dataset.row,el]))
  let previous=null
- for(const [label,list,continuing] of [['Continue Watching',recent,true],['Picked for You',picks]]){
+ const rails=[['Continue Watching',recent,true],['My List',Preferences.library(saved)],['Picked for You',picks]]
+ rails.sort(([a],[b])=>Number(b===prefs.top)-Number(a===prefs.top))
+ for(const [label,list,continuing] of rails){
   let section=existing.get(label)
   if(!list.length){section?.remove();continue}
   const markup=row(label,list,continuing)
@@ -388,10 +382,9 @@ function collections(){
   previous=section
  }
  ContinueRow.mount(personal)
- updateRails()
 }
 function grid(){
- if(page===3)displayList(saved)
+ if(page===3)displayList(Preferences.library(saved))
  else browse()
 }
 function go(n){
@@ -469,7 +462,6 @@ function setupDetailTabs(root){
    item.setAttribute('aria-selected',String(active))
    root.querySelector('#'+item.getAttribute('aria-controls')).hidden=!active
   }
-  paging(root.querySelector('.suggestions'))
  }
  tabs.forEach((tab,n)=>{
   tab.onclick=()=>select(tab)
@@ -523,77 +515,46 @@ function record(i){
 }
 function profileSettings(){
  if(modal.open&&modal.querySelector('.studio'))return modal.close()
- const links=[
-  ['settings-stream','Smart Stream','M4 9v6M8 5v14M12 2v20M16 6v12M20 9v6'],
-  ['settings-subtitles','Subtitle providers','M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M10 10a2.5 3 0 1 0 0 4M18 10a2.5 3 0 1 0 0 4'],
- ]
- show(`<article class="profile studio">
-  <div class="studio-side">
-   <h2 id="dialog-title">Settings</h2>
-   <label>${icon('search')}<input type="search" aria-label="Search settings" placeholder="Search settings"></label>
-   <div role="navigation" aria-label="Settings sections">
-    ${links.map(([id,name,path])=>`<button aria-controls="${id}"><svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${path}"/></svg>${name}</button>`).join('')}
-   </div>
-   <small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>${limited?'Storage is limited':'Saved on this device'}</small>
-  </div>
-  <div class="studio-body">
-   <p role="status" hidden>No matching settings. Try “source” or “subtitles”.</p>
-   <section aria-label="Playback" data-find="playback video autoplay sync arabic source"></section>
-   <section id="settings-stream" data-find="torrent p2p"><div class="studio-heading"><h3>Smart Stream</h3><button data-all>Enable all</button></div>
-    <p>Choose which providers DEKOY checks for each episode.</p>
+ show(`<article class="profile studio" aria-label="Settings">
+  <span id="dialog-title" hidden>Settings</span><div class="settings-host">
+   <section slot="stream" class="studio-body" aria-label="Playback" data-find="playback"></section>
+   <section slot="stream" class="studio-body" id="settings-stream" data-find="torrent p2p">
+    <div class="studio-heading"><h3>Providers</h3><button data-all>Enable all</button></div>
     <div class="provider-options-grid"></div>
-    <p class="studio-note">${icon('info')}<small>Smart Stream uses P2P. Other peers can see your IP address and receive pieces of the video.</small></p>
    </section>
-   <section id="settings-subtitles" data-find="arabic captions api keys opensubtitles animetosho subdl subsource wyzie"><h3>Subtitle providers</h3></section>
+   <section slot="subs" class="studio-body" id="settings-subtitles" data-find="subtitles"></section>
   </div>
  </article>`)
  const root=modal.querySelector('.studio')
- const body=root.querySelector('.studio-body')
- const sections=[...body.querySelectorAll('[data-find]')]
- const buttons=[...root.querySelectorAll('[role=navigation] button')]
- const search=root.querySelector('input')
- const targets=buttons.map(b=>root.querySelector('#'+b.getAttribute('aria-controls')))
  LocalPlayer.mount(root)
- let requested
+ Preferences.mount(root.querySelector('.settings-host'))
  modal.scrollTop=0
- function update(){
-  const shown=sections.filter(s=>!s.hidden)
-  const top=root.getBoundingClientRect().top
-  let current=shown.findLast(s=>s.getBoundingClientRect().top-top<root.clientHeight*.25)||shown[0]
-  if(root.scrollTop>0&&root.scrollTop+root.clientHeight>=root.scrollHeight-1)current=shown.at(-1)
-  // Both destinations can share the same scroll limit in a tall window.
-  if(requested){
-   const limit=Math.max(0,root.scrollHeight-root.clientHeight)
-   const y=requested.getBoundingClientRect().top-top+root.scrollTop
-   const offset=parseFloat(getComputedStyle(requested).scrollMarginTop)||0
-   if(Math.abs(root.scrollTop-Math.min(limit,Math.max(0,y-offset)))<2)current=requested
-  }
-  buttons.forEach((b,n)=>b.setAttribute('aria-current',String(targets[n]===current)))
- }
- function filter(){
-  requested=null
-  const q=search.value.trim().toLowerCase()
-  for(const s of sections)s.hidden=!(s.dataset.find+' '+s.textContent.toLowerCase()).includes(q)
-  body.firstElementChild.hidden=sections.some(s=>!s.hidden)
-  root.scrollTop=0
-  update()
- }
- search.oninput=filter
- buttons.forEach((button,n)=>button.onclick=()=>{
-  if(search.value){search.value='';filter()}
-  requested=targets[n]
-  requested.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
-  update()
- })
- root.onscroll=update
- update()
  root.tabIndex=-1
  root.focus({preventScroll:true})
 }
 modal.onclose=()=>{
  if(!modal.open){
+  const settings=modal.querySelector('.studio')
   restoreSidebar()
   modal.replaceChildren()
+  if(settings){
+   for(const c of Object.values(catalog))if(c?.title)c.name=Preferences.title(c)
+   if(!page){
+    heroObserver.disconnect()
+    rotation?.cancel()
+    rotation=null
+    if(features===offlineFeatures)features=[]
+    home()
+   }
+   else if(page===3)grid()
+   else if(page===4){
+    for(const card of main.querySelectorAll('.card[data-id]')){
+     const title=card.querySelector('.card-copy strong')
+     if(title)title.textContent=catalog[card.dataset.id].name
+    }
+    markBrowseCards()
+   }
+  }
  }
  if(page===5&&!modal.open)Dashboard.render()
  if(opener&&!opener.isConnected){
@@ -614,7 +575,7 @@ document.addEventListener('keydown',e=>{
    field.select()
   }
  }
- if((modal.open&&!e.target.closest('.suggestions .card'))||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select'))return
+ if(modal.open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input,select'))return
  if(!modal.open&&e.key==='/'){e.preventDefault();go(4)}
  if(features.length&&e.target.closest('#hero')&&['Home','End'].includes(e.key)){
   e.preventDefault()
@@ -644,17 +605,26 @@ $('nav').innerHTML=navigation.map(([i,glyph])=>
 ).join('')
 // Match the joined corners to the opening direction, including dynamically mounted selects.
 function positionPicker(event){
- const field=event.target
+ // Settings controls inside the shadow root are retargeted to the host.
+ const field=event.composedPath()[0]
  if(!(field instanceof HTMLSelectElement)||field.multiple||field.matches(':open'))return
  const rect=field.getBoundingClientRect()
+ if(field.classList.contains('settings-picker')){
+  const below=innerHeight-rect.bottom
+  const above=rect.top>below
+  field.classList.toggle('picker-above',above)
+  field.style.setProperty('--picker-room',Math.max(rect.top,below)-8+'px')
+  return
+ }
  field.classList.toggle('picker-above',innerHeight-rect.bottom<innerHeight*.45&&rect.top>innerHeight-rect.bottom)
 }
 if(CSS.supports('selector(select:open)')&&CSS.supports('appearance:base-select')){
  for(const name of ['pointerdown','focusin','keydown'])document.addEventListener(name,positionPicker,true)
 }
 
+if(!location.hash&&prefs.start!=='Home')history.replaceState(null,'','#'+({'My List':'my-list',Profile:'profile',Discover:'browse'}[prefs.start]))
 window.onhashchange=render
-window.onresize=()=>{alignNav();updateRails()}
+window.onresize=()=>alignNav()
 render()
 document.fonts.ready.then(alignNav)
 if(limited)notify('Some saved data could not be loaded.','warning')
@@ -663,7 +633,7 @@ if(limited)notify('Some saved data could not be loaded.','warning')
 function playOpening(){
  const layer=document.getElementById('dekoy-opening')
  const motion=matchMedia('(prefers-reduced-motion: reduce)')
- if(page||motion.matches)return layer.remove()
+ if(page||motion.matches||!prefs.opening||prefs.motion)return layer.remove()
  const logo=layer.querySelector('svg'),parts=logo.querySelectorAll('path')
  const target=document.querySelector('#brand svg')
  const listeners=new AbortController()

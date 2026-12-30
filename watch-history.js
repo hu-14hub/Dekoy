@@ -34,6 +34,7 @@ const WatchHistory=(()=>{
  }
  function save(ep,position,duration,done=false){
   const {i,episode,arc}=ep,h=history(i)
+  if(duration>0&&position/duration*100>=Preferences.values.watched.replace('%',''))done=true
   const before=h.latest
   h.updated=Date.now()
   h.episodes[episode]={position:done?0:position,duration,done}
@@ -122,7 +123,11 @@ const WatchHistory=(()=>{
    for(const tile of document.querySelectorAll('[data-watch^="'+id+'-"]'))paint(id,Number(tile.dataset.watch.split('-').pop()))
   }
  })
- return {entry,latest,bar,save,paint,checkReleases}
+ function completed(i){
+  const h=history(i)
+  return h.latest===undefined&&!h.waiting&&Object.values(h.episodes).some(e=>e?.done)
+ }
+ return {entry,latest,bar,save,paint,checkReleases,completed}
 })()
 
 // Episode stills and actions share the episode browser's numbering and playback history.

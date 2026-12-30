@@ -964,6 +964,8 @@ async function test(){
  if(provider||arabicStream)return publicStream(Number(process.argv[3]||154587))
  if(publicTest)return publicStream()
  if(process.argv.includes('--benchmark'))return benchmark()
+ const settingsTest=process.argv.includes('--player-settings')
+ if(settingsTest)environment.LOCALAPPDATA=profile
  fs.mkdirSync(path.join(library,'21'),{recursive:true})
  const sample=process.env.DEKOY_TEST_SAMPLE
  const video=sample?['-stream_loop','-1','-i',path.resolve(sample),'-map','0:v:0','-map','0:a:0','-c:a','aac']:
@@ -1028,11 +1030,25 @@ async function test(){
  await p.keyboard.press('Escape')
  await p.click('nav [aria-label=Profile]')
   await p.click('#db-settings')
+ await p.click('.studio-side button:has-text("Smart Stream")')
  const defaults=p.locator('.playback-settings select')
  assert.deepEqual(await defaults.locator('option').evaluateAll(items=>items.map(item=>item.value)),['auto','torrent'])
  await defaults.selectOption('torrent')
  assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.getItem('dekoy:playback-source'))),{source:'torrent'})
  await defaults.selectOption('auto')
+ if(settingsTest){
+  await p.click('.studio-side [data-page="0"]')
+  await p.selectOption('#idskip','5 seconds')
+  await p.selectOption('#idcount','15 seconds')
+  await p.click('.studio-side [data-page="1"]')
+  await p.click('#idhdr')
+  await p.selectOption('#idfit','Fill')
+  await p.click('.studio-side [data-page="2"]')
+  await p.selectOption('#idsub','Off')
+  await p.selectOption('#idaudio','Japanese')
+  await p.evaluate(()=>Preferences.ready())
+  assert.match(fs.readFileSync(path.join(profile,'Dekoy','video.ini'),'utf8'),/HDR=3/)
+ }
  assert.equal(await p.locator('.studio details,.studio-banner').count(),0)
  await p.evaluate(()=>LibraryTransfer.merge({version:1,list:[199],recent:[21],autoplay:false,cards:[],
   progress:[{id:21,arc:true,latest:892,episodes:{892:{position:4,duration:30,done:false}}}]}))
@@ -1080,6 +1096,15 @@ async function test(){
  }
  key(32,'[Bounds]::ShowWindow($window,9); [Bounds]::MoveWindow($window,20,20,790,540,$true)')
  await play.filter({hasText:/^Resume$/}).waitFor()
+ if(settingsTest){
+  const stamp=()=>p.locator('.episode-playback [role=status]').evaluate(el=>Number(el.textContent.match(/892 · 0:(\d+)/)[1]))
+  const t=await stamp()
+  key(39)
+  let after=t
+  for(let n=0;n<18&&after===t;n++){await delay(250);after=await stamp()}
+  assert.equal(after-t,5,'Configured seek interval')
+  console.log('Desktop settings reached native player. Right arrow moved exactly five seconds.')
+ }
  resize('[Bounds]::ShowWindow($window,6)')
  await delay(500)
  resize('[Bounds]::ShowWindow($window,9)')

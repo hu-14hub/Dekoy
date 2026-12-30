@@ -17,6 +17,7 @@ struct EpisodeCues {
     };
     Range intro, outro, onlineIntro, onlineOutro;
     std::vector<double> chapters;
+    int countdownSeconds=5, openingMode=0, endingMode=0;
     bool countdownEnabled=false;
     std::atomic<bool> canceled{false};
 
@@ -71,10 +72,10 @@ struct EpisodeCues {
             ed=outro;
         }
         auto active=[&](Range r){return r.valid(duration) && time>=r.start && time<r.end;};
-        if (active(op)) result={"intro",op.end,0};
-        else if (active(ed)) result={"outro",std::min(ed.end,duration),0};
+        if (openingMode!=2 && active(op)) result={"intro",op.end,0};
+        else if (endingMode!=2 && active(ed)) result={"outro",std::min(ed.end,duration),0};
         double remaining=(duration-time)/std::max(.01,speed);
-        if (next && countdownEnabled && !canceled && remaining<=5)
+        if (next && countdownEnabled && !canceled && remaining<=countdownSeconds)
             result.countdown=int(std::ceil(remaining));
         return result;
     }

@@ -443,9 +443,9 @@ dialog .cover+article .title-logo,dialog .ep-message .title-logo{
 
   /* Compact period and playback selectors. */
   #dashboard select option{background:transparent}
-  :is(#dashboard,.studio,.episode-list) select::picker(select){width:anchor-size(width);min-width:0}
-  :is(#dashboard,.studio,.episode-list) select option{font:700 14px/1.3 Nunito;gap:9px;padding-right:10px;min-height:39px}
-  :is(#dashboard,.studio,.episode-list) select option::before{width:36px;height:27px;background-size:16px}
+  :is(#dashboard,.episode-list) select::picker(select){width:anchor-size(width);min-width:0}
+  :is(#dashboard,.episode-list) select option{font:700 14px/1.3 Nunito;gap:9px;padding-right:10px;min-height:39px}
+  :is(#dashboard,.episode-list) select option::before{width:36px;height:27px;background-size:16px}
   #dashboard select{min-width:154px}
   body :is(.studio,.episode-list) select:not([hidden]){min-width:min(100%,232px)!important}
   @media(max-width:520px){

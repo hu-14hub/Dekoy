@@ -8,6 +8,6 @@ const Client=Function(['queries','cache','errors','client'].map(n=>fs.readFileSy
  const page=(await client.request('search',{search:'Frieren',page:1,sort:['SEARCH_MATCH'],formats:['TV'],genre:'Fantasy'})).data.Page
  assert(page.media.some(m=>m.id===154587))
  const one=(await client.request('detail',{id:21})).data.Media
- assert(one.characters.nodes.length&&one.relations.edges.length&&one.recommendations.nodes.length)
+ assert(one.characters.edges.some(e=>e.node?.name?.full&&e.voiceActors?.length)&&one.relations.edges.length&&one.recommendations.nodes.length)
  console.log('Search and details passed',one.title.english)
 })().catch(e=>{console.error(e);process.exitCode=1})

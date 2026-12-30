@@ -84,7 +84,7 @@ private:
         if (!path.empty()) loadSub(path);
         else if (CommDlgExtendedError()) feedback(L"Could not open file picker");
     }
-    std::vector<Choice> modes{{L"Auto · Native HDR","",true},{L"Auto + SDR to HDR",""},{L"Original · SDR only",""}};
+    std::vector<Choice> videoOutput{{L"Cinematic HDR",""}};
     Control menu = None, drag = None, focus = None;
     int cursor = 0, first = 0;
     float mx = -1, my = -1, scale = 1;
@@ -132,7 +132,7 @@ private:
         return {None,{}};
     }
     const std::vector<Choice>& choices() const {
-        if (menu==Hdr) return modes;
+        if (menu==Hdr) return videoOutput;
         if (menu==Enhancement) return presets;
         if (menu==Audio) return data.audio;
         if (menu==Captions) return captions;
@@ -182,12 +182,13 @@ private:
     void choose(int index,int direction=1) {
         if (index<0 || index>=int(choices().size())) return;
         if (menu==Hdr) {
-            setMode(index);
+            const bool enabled=color.mode!=hdr::Cinematic;
+            color.mode=enabled?hdr::Cinematic:hdr::Auto;
             if (!prefs.ini.empty()) {
                 auto file=prefs.ini.parent_path()/L"video.ini";
                 std::error_code ec;
                 std::filesystem::create_directories(file.parent_path(),ec);
-                if (ec || !WritePrivateProfileStringW(L"Video",L"HDR",std::to_wstring(index).c_str(),file.c_str()))
+                if (ec || !WritePrivateProfileStringW(L"Video",L"HDR",enabled?L"3":L"0",file.c_str()))
                     feedback(L"HDR preference could not be saved");
             }
             return;
@@ -255,8 +256,8 @@ private:
         case Back: PostMessageW(hwnd,WM_CLOSE,0,0); break;
         case Play: mailbox.enqueue("cycle","pause"); break;
         case Mute: mailbox.enqueue("cycle","mute"); break;
-        case Rewind: seek(data.time-10); break;
-        case Forward: seek(data.time+10); break;
+        case Rewind: seek(data.time-seekStep); break;
+        case Forward: seek(data.time+seekStep); break;
         case Full: PostMessageW(hwnd,WM_APP+4,!fullscreen,0); break;
         case Hdr: case Enhancement: case Audio: case Captions: case Speed: open(id); break;
         default: break;
@@ -268,11 +269,13 @@ private:
     }
 
 public:
+    int seekStep=10;
     hdr::State color;
-    void setMode(int index) {
-        if (index<0 || index>=int(modes.size())) index=0;
-        color.mode=hdr::Mode(index);
-        for (int n=0;n<int(modes.size());++n) modes[n].selected=n==index;
+    void loadVideoOutput() {
+        if (prefs.ini.empty()) return;
+        const auto file=prefs.ini.parent_path()/L"video.ini";
+        // Preserve the previous Cinematic preference. Other saved modes start off.
+        color.mode=GetPrivateProfileIntW(L"Video",L"HDR",0,file.c_str())==3?hdr::Cinematic:hdr::Auto;
     }
     Mailbox mailbox;
     anime4k::Controller enhancement;
@@ -318,8 +321,8 @@ public:
             rates.push_back({wide(s)+L"×",s,false});
     }
 #ifdef DEKOY_UI_TEST
-    bool syncItem(int index,POINT& pt) const {
-        if (menu!=SyncMenu) return false;
+    bool menuItem(Control expected,int index,POINT& pt) const {
+        if (menu!=expected) return false;
         for (auto& h:hits) if (h.id==Item && h.index==index) {
             pt={LONG((h.area.left+h.area.right)*scale/2),LONG((h.area.top+h.area.bottom)*scale/2)};
             return true;
@@ -634,10 +637,10 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     float previewHeight=menu==SubSettings?86.f:menu==SyncMenu?114.f:menu==Hdr?std::min(91.f,h-302.f):0.f;
     bool upper=menu==Hdr || menu==Enhancement;
     bool detailed=menu==SubSettings || menu==Languages || menu==SyncMenu;
-    float rowHeight=cinema?42.f:menu==Captions && h>=500?46.f:36.f;
+    float rowHeight=menu==Hdr?58.f:cinema?42.f:menu==Captions && h>=500?46.f:36.f;
     float inset=cinema?h*.16f:h<390?32.f:52.f;
     float limit=cinema?h*.70f:bar-inset-8;
-    float header=cinema?52.f:43.f, padding=cinema?17.f:11.f;
+    float header=cinema?52.f:43.f, padding=menu==Hdr?0.f:cinema?17.f:11.f;
     int rows=std::clamp(count,1,std::max(1,int((limit-header-padding-previewHeight)/rowHeight)));
     float right=w-margin,left=right-(cinema&&!detailed?300.f:menu==Speed?196.f:354.f);
     float panelHeight=header+padding+rows*rowHeight+previewHeight;
@@ -678,7 +681,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     c.symbol(Icon::Stats,closeX-299,hy,23);
     headerButton(Hdr,closeX-219,84,menu==Hdr);
     c.symbol(Icon::Sun,closeX-240,hy,23);
-    c.text(color.presented==hdr::Standard?L"SDR":L"HDR",center(closeX-202,hy,47,30),15);
+    c.text(hdr::isHDR(color.presented)?L"HDR":L"SDR",center(closeX-202,hy,47,30),15);
     headerButton(Enhancement,closeX-110,116,menu==Enhancement);
     c.symbol(Icon::Sparkle,closeX-148,hy,23);
     c.text(L"Anime4K",center(closeX-91,hy,80,30),15);
@@ -764,11 +767,11 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             float sx=x+side*(base+20+std::clamp(.03f*w,24.f,60.f));
             Control jump=side<0?Rewind:Forward;
             c.foreground=0xffffff;
-            bool hot=add(jump,center(sx,cy,48,48),side<0?L"Back 10 seconds":L"Skip 10 seconds");
+            bool hot=add(jump,center(sx,cy,48,48),((side<0?L"Back ":L"Skip ")+std::to_wstring(seekStep)+L" seconds").c_str());
             float factor=zoom(jump,hot);
             c.foreground=tint(jump,hot);
             c.symbol(Icon::Jump,sx,cy,34*factor,side>0);
-            c.text(L"10",center(sx,cy+1,22,18),int(13*factor));
+            c.text(std::to_wstring(seekStep),center(sx,cy+1,22,18),int(13*factor));
         }
     }
     c.foreground=0xffffff;
@@ -904,6 +907,15 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
             const float separator=cy-rowHeight/2;
             c.line(left+19,separator,right-19,separator,1,
                    menu==Captions && item.value=="sync"?.22f:.09f);
+            if (menu==Hdr) {
+                const bool on=color.mode==hdr::Cinematic;
+                c.text(item.label,RectF(left+19,r.top,right-106,r.bottom),16,true);
+                c.text(on?L"On":L"Off",center(right-84,cy,38,24),14,false,on?1.f:.75f,false,on?blue:0xffffff);
+                c.box(center(right-40,cy,42,23),11.5f,1,on?0x4ebaff:0x54545d);
+                c.box(center(right-40+(on?9.5f:-9.5f),cy,17,17),8.5f);
+                if (over) c.border(center(right-40,cy,42,23),11.5f,.45f);
+                continue;
+            }
             c.foreground=over || (focused && !current)?blue:0xffffff;
             if (menu==Enhancement)
                 c.text(L"Ctrl + "+std::to_wstring(index),center(right-76,cy,72,24),13,false,.7f);

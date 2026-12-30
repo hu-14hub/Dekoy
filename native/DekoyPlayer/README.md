@@ -64,9 +64,12 @@ Direct2D and DirectWrite are Windows components. canvas.h binds a Direct2D targe
 
 Press **H** or select the SDR/HDR button beside Anime4K. The button follows the output. The menu shows the source transfer, display state and current output. DEKOY saves the selection in %LOCALAPPDATA%\Dekoy\video.ini.
 
-- **Auto · Native HDR** is the default. PQ and HLG videos use HDR when the current display has Windows HDR enabled. SDR videos stay SDR.
-- **Auto + SDR to HDR** also expands bright SDR highlights. This optional effect cannot recover detail missing from the original.
-- **Original · SDR only** keeps SDR output even on an HDR desktop. HDR sources use mpv tone mapping.
+The only control is **Cinematic HDR**. Click the row or press Enter or Space to toggle it.
+
+- **Off** (default) leaves SDR video unchanged.
+- **On** applies a contrast and highlight curve to SDR video. With Windows HDR enabled it uses scRGB and adapts highlights to the display, up to 640 nits. Otherwise the GPU compresses highlights into the SDR range and the menu reports **Cinematic SDR**.
+
+Both states preserve native PQ and HLG playback on HDR desktops and use mpv tone mapping on SDR desktops. The previous Cinematic setting (HDR=3) loads as On. All other values load as Off (HDR=0 on save).
 
 Windows controls HDR independently. Moving between monitors or changing Windows HDR rechecks the output during playback. Unsupported displays use SDR. The HDR path converts PQ BT.2020 to linear scRGB for Windows composition, with highlight roll-off based on the display peak. It does not pass dynamic metadata through to a TV.
 

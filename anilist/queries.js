@@ -30,7 +30,9 @@ const AniQueries=(()=>{
    tags {name isMediaSpoiler isGeneralSpoiler isAdult}
    studios {nodes{name}}
    staff(page:1,perPage:25,sort:RELEVANCE){edges{role node{name{full}}}}
-   characters(page:1,perPage:8,sort:[ROLE,RELEVANCE]){nodes{name{full} image{medium}}}
+   characters(page:1,perPage:8,sort:[ROLE,RELEVANCE]){
+    edges{node{name{full native} image{large medium}} voiceActors(language:JAPANESE){name{full}}}
+   }
    relations {edges{relationType node{...Card}}}
    recommendations(page:1,perPage:8,sort:RATING_DESC){nodes{mediaRecommendation{...Card}}}
    externalLinks{site url type}

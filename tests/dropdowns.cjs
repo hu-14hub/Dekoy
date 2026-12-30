@@ -56,6 +56,37 @@ const {once}=require('node:events')
   await inspect('#weekly-period')
   await inspect('#heat select')
   await p.click('#db-settings')
+  let tested=0
+  for(const width of [1440,390]){
+   await p.setViewportSize({width,height:800})
+   for(const tab of [7,0,1,2,3,8,9]){
+    await p.click('.studio-side [data-page="'+tab+'"]')
+    if(tab===8)await p.check('#idalerts')
+    for(const field of await p.locator('#rows select:enabled').all()){
+     await field.click()
+     const id=await field.getAttribute('id')
+     assert(await field.evaluate(s=>{
+      const current=s.selectedOptions[0]
+      const r=current.getBoundingClientRect()
+      const tile=getComputedStyle(current,'::before')
+      const preview=s.id==='idfont'?tile.content.includes('Aa'):
+       tile.backgroundImage.includes(s.id==='idcolor'?'radial-gradient':'svg')
+      return s.matches(':open')&&getComputedStyle(s).appearance==='base-select'&&preview&&
+       getComputedStyle(current,'::after').content!=='none'&&r.x>=0&&r.right<=innerWidth&&r.y>=0&&r.bottom<=innerHeight
+     }),id+' at '+width)
+     if(id==='idsub'){
+      await key('End')
+      await key('Home')
+     }
+     await key('Escape')
+     assert(await field.evaluate(s=>s.getRootNode().activeElement===s&&!s.matches(':open')))
+     tested++
+    }
+   }
+  }
+  console.log(tested+' Settings dropdown checks passed')
+  await p.setViewportSize({width:1366,height:900})
+  await p.click('.studio-side [data-page="4"]')
   await inspect('.playback-settings select')
   await key('Escape')
   await p.click('nav [data-route=home]')
@@ -116,7 +147,7 @@ const {once}=require('node:events')
   assert.equal(await current.getAttribute('data-watch'),first)
   assert(await current.evaluate(el=>el===document.activeElement))
   assert.deepEqual(errors,[])
-  console.log('All 10 pickers, scrolling, focus, dismissal and episode navigation passed')
+  console.log('Browse, profile, source and episode pickers, scrolling, focus, dismissal and episode navigation passed')
  }finally{
   await browser.close()
   server.close()

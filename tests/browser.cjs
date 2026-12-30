@@ -78,9 +78,7 @@ const assert=require('node:assert/strict')
   assert(await p.isVisible('#characters'))
   await p.keyboard.press('ArrowRight')
   assert(await p.isVisible('#facts dl'))
-  if(await p.locator('#about>img').count()){
-   assert(await p.evaluate(()=>document.querySelector('#about>img').offsetWidth<innerWidth/4))
-  }
+  assert.equal(await p.locator('#about>img').count(),0)
   await p.keyboard.press('End')
   assert(await p.isVisible('#similar'))
   assert.doesNotMatch(await p.innerText('#facts'),/Related titles|External links/)

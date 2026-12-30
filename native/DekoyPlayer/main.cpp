@@ -296,6 +296,7 @@ struct Client {
             if (!test) { mailbox.watch(mpv); mono.start(); speech.start(mono); }
             const char* args[] = {"loadfile", input, "replace", nullptr};
             check(mpv_command_async(mpv, 1, args), "loadfile");
+            bool skippedOpening=false, skippedEnding=false;
             hdr::Client hdrClient;
             auto next = video::Clock::now();
             while (!stop.stop_requested()) {
@@ -336,6 +337,14 @@ struct Client {
                         if (!test) {
                             const auto& current=mailbox.publish(mpv,t,bridge.cues,bridge.navigation.load()&2,bridge,
                                 mono,speech,event->event_id==MPV_EVENT_SEEK);
+                            if (!current.paused && current.prompt.target>t) {
+                                bool opening=std::string_view(current.prompt.kind)=="intro";
+                                auto& skipped=opening?skippedOpening:skippedEnding;
+                                int mode=opening?bridge.cues.openingMode:bridge.cues.endingMode;
+                                double target=current.prompt.target;
+                                if (mode==1 && !skipped && mpv_set_property(mpv,"time-pos",MPV_FORMAT_DOUBLE,&target)>=0)
+                                    skipped=true;
+                            }
                             if (bridge.enabled) bridge.publish(mpv,position,current.prompt,mailbox.needsArabic(),mailbox.externalArabic(),mailbox.arabicCue(mpv),mailbox.provider(),mailbox.syncState(),current.timing,mono,speech.snapshot(mono.epoch()));
                             if (current.paused || current.buffering) PostMessageW(hwnd,repaint,0,0);
                         }
@@ -364,6 +373,26 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("ytdl", "no");
     option("input-default-bindings", "no");
     option("vo", "libmpv");
+    bool captionsOff=false;
+    if (!window.overlay.prefs.ini.empty()) {
+        const auto file=window.overlay.prefs.ini.parent_path()/L"video.ini";
+        auto read=[&](const wchar_t* name,int maximum,int fallback=0) {
+            UINT n=GetPrivateProfileIntW(L"Video",name,fallback,file.c_str());
+            return n<=UINT(maximum)?int(n):fallback;
+        };
+        constexpr int seconds[]={5,10,15,30};
+        window.overlay.seekStep=seconds[read(L"Seek",3,1)];
+        window.bridge.cues.countdownSeconds=seconds[read(L"Countdown",3)];
+        window.bridge.cues.openingMode=read(L"Opening",2);
+        window.bridge.cues.endingMode=read(L"Ending",2);
+        if (read(L"Fill",1)) option("panscan","1");
+        const char* languages[]={"","jpn,ja","eng,en","ara,ar"};
+        if (int audio=read(L"Audio",3)) option("alang",languages[audio]);
+        captionsOff=read(L"CaptionsOff",1)!=0;
+        if (captionsOff) option("sid","no");
+        if (!GetEnvironmentVariableW(L"DEKOY_ANIME4K",nullptr,0))
+            window.overlay.enhancement.requested=static_cast<anime4k::Preset>(read(L"Preset",anime4k::Count-1));
+    }
     window.overlay.initializePresets(mpv);
     auto& enhancement=window.overlay.enhancement;
     enhancement.diagnostics=test;
@@ -372,7 +401,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     option("sub-auto",window.bridge.stream.empty()?"exact":"no");
     window.overlay.prefs.configure(option);
     window.overlay.mailbox.initialSyncMode(window.overlay.prefs.value[ui::SubtitlePrefs::AutoSync]);
-    window.overlay.mailbox.prefer(window.overlay.prefs.value[ui::SubtitlePrefs::LanguageRow]);
+    window.overlay.mailbox.prefer(captionsOff?-1:window.overlay.prefs.value[ui::SubtitlePrefs::LanguageRow]);
     if (!window.bridge.stream.empty()) {
         option("tls-verify", "yes");
         option("network-timeout", "10");
@@ -399,9 +428,13 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     if (test && !window.exercise && !window.testPresets) {
         wchar_t mode[16]{};
         GetEnvironmentVariableW(L"DEKOY_TEST_HDR",mode,16);
-        renderer.testSDR=!wcscmp(mode,L"fallback");
+        renderer.testSDR=!wcscmp(mode,L"fallback") || !wcscmp(mode,L"cinema-sdr");
         renderer.testFloat=!wcscmp(mode,L"original") || !wcscmp(mode,L"native") || !wcscmp(mode,L"expand");
         if (!wcscmp(mode,L"expand")) color.mode=hdr::Expand;
+        if (!wcscmp(mode,L"cinema") || !wcscmp(mode,L"cinema-sdr")) {
+            color.mode=hdr::Cinematic;
+            renderer.testFloat=!renderer.testSDR;
+        }
         if (!wcscmp(mode,L"original")) color.mode=hdr::Original;
     }
     if (!test) {
@@ -555,10 +588,7 @@ int playEmbedded(HWND host,HANDLE input,HANDLE output,bool source,bool fullscree
         if (!hwnd) throw std::runtime_error("Window creation failed");
         if (!test && !unattended) {
             window.overlay.prefs.load(ui::SubtitlePrefs::location());
-            if (!window.overlay.prefs.ini.empty()) {
-                auto file=window.overlay.prefs.ini.parent_path()/L"video.ini";
-                window.overlay.setMode(GetPrivateProfileIntW(L"Video",L"HDR",0,file.c_str()));
-            }
+            window.overlay.loadVideoOutput();
             DragAcceptFiles(hwnd,TRUE);
         }
         window.overlay.window=hwnd;

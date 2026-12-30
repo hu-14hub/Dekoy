@@ -23,7 +23,7 @@ function Test-HdrClip($name,$mode,$source,$expected,$low=0,$high=31743){
         Write-Host "$name $mode $result"
         if ($proc.ExitCode -or $result -notmatch "source_trc=$source output_mode=$expected .*hdr_failed=0" -or
             $result -notmatch 'eof=1 video=1') { throw 'Wrong output or playback failure' }
-        if ($expected -and ($result -notmatch 'peak_fp16=(\d+)' -or [int]$Matches[1] -lt $low -or [int]$Matches[1] -gt $high)) {
+        if ($expected -in 1,2,3 -and ($result -notmatch 'peak_fp16=(\d+)' -or [int]$Matches[1] -lt $low -or [int]$Matches[1] -gt $high)) {
             throw 'Unexpected scRGB pixel range'
         }
         if ($name -ne 'level' -and $result -notmatch 'changing_pixels=1') { throw 'Frozen output' }
@@ -42,3 +42,7 @@ Test-HdrClip level native 2 1 18560 19080
 Test-HdrClip hlg native 3 1 15360
 Test-HdrClip sdr native 1 0
 Test-HdrClip sdr expand 1 2 16384 17280
+Test-HdrClip sdr cinema 1 3 17281 18944
+Test-HdrClip sdr cinema-sdr 1 4
+Test-HdrClip pq cinema 2 1 16384
+Test-HdrClip pq cinema-sdr 2 0
