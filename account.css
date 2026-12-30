@@ -51,3 +51,7 @@
 .profile-tools .signin-fallback label {font-size:.92em;color:var(--muted)}
 .profile-tools .signin-fallback input {width:100%;box-sizing:border-box;margin:8px 0 12px;padding:12px;background:#17171c;color:white;border:1px solid #ffffff32;border-radius:8px;font:inherit}
 .profile-tools .signin-fallback button {font-weight:750;color:#c5b6ff}
+
+.profile-tools .profile-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-bottom:16px}
+.studio .settings-host .profile-tools .profile-heading h3 {margin:0}
+.profile-tools .profile-heading .edit-identity {color:#c5b6ff;font-weight:850;min-height:32px}

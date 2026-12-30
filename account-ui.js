@@ -24,8 +24,9 @@ const AccountUI=(()=>{
   el.classList.add('profile-tools')
   el.innerHTML=`<div><div class="access"></div>
    ${note('info',(s.scope?'You can also save a personal copy of your library.':'Your guest library stays separate. Export it before signing in if you want to import it into your account.')+link('Library backup'))}</div>
-   <div><h3>Current profile</h3><div class="profile-cover"><span class="avatar"></span><div><b></b><small></small></div></div>${sync}</div>`
+   <div><div class="profile-heading"><h3>Current profile</h3><button type="button" class="edit-identity">Edit profile</button></div><div class="profile-cover"><span class="avatar"></span><div><b></b><small></small></div></div>${sync}</div>`
   Dashboard.profilePreview(el.querySelector('.profile-cover'))
+  el.querySelector('.edit-identity').onclick=Dashboard.editAccount
   el.querySelector('small').textContent=!s.scope?'Saved on this device':s.state==='synced'?'Synced across devices':'Signed in'
   el.querySelector('.link').onclick=()=>el.closest('.settings-host').shadowRoot.querySelector('[data-page="11"]').click()
   const access=el.querySelector('.access')

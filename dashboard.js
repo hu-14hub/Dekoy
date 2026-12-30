@@ -234,73 +234,160 @@ const Dashboard=(()=>{
   select([...root.children].findIndex(b=>b.getAttribute('aria-pressed')==='true'))
  }
  const avatars=[21,154587,113415,151807,199,101922]
+ const customImage=src=>typeof src==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)
  function picture(el,src){
-  el.style.backgroundImage='url("'+(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src)?src:'art/'+(avatars.includes(src)?src:21)+'.jpg')+'")'
+  el.style.backgroundImage='url("'+(customImage(src)?src:'art/'+(avatars.includes(src)?src:21)+'.jpg')+'")'
   el.dataset.avatar=avatars.includes(src)?src:''
   el.style.backgroundPosition=src===21||!src?'31% center':avatars.includes(src)?'':'center'
  }
  const banners=[154587,21519,113415,151807,199,16498]
  function bannerUrl(src){
-  return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src)?src:'art/'+(banners.includes(src)?src:banners[0])+'.jpg'
+  return customImage(src)?src:'art/'+(banners.includes(src)?src:banners[0])+'.jpg'
  }
  function setBanner(el,src,y){
   el.style.setProperty('--profile-image','url("'+bannerUrl(src)+'")')
   el.style.setProperty('--profile-y',y+'%')
  }
  function uploadControl(id,label){
-  return '<button type="button" class="db-action" id="'+id+'"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.9"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></svg>Upload '+label+'</button><input hidden type="file" accept="image/png,image/jpeg,image/webp">'
+  return '<div class="db-image-actions"><button type="button" class="db-action db-adjust" hidden>Adjust</button><button type="button" class="db-action" id="'+id+'"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.9"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5q0 2 2 2h12q2 0 2-2v-5"/></svg>Upload '+label+'</button><input hidden type="file" accept="image/png,image/jpeg,image/webp"></div>'
  }
+ // Keep the uncropped pixels only in the open editor. Save a bounded JPEG.
  async function readPhoto(file,banner){
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>10000000)throw Error()
   const img=await createImageBitmap(file)
   try{
    const canvas=document.createElement('canvas')
-   if(banner){
-    const scale=Math.min(1,2560/img.width,1440/img.height)
-    canvas.width=Math.max(1,Math.round(img.width*scale))
-    canvas.height=Math.max(1,Math.round(img.height*scale))
-    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
-   }else{
-    const size=Math.min(img.width,img.height)
-    canvas.width=canvas.height=256
-    canvas.getContext('2d').drawImage(img,(img.width-size)/2,(img.height-size)/2,size,size,0,0,256,256)
-   }
-   return canvas.toDataURL('image/jpeg',banner ? .82 : .9)
+   const scale=Math.min(1,(banner?1920:1200)/img.width,1200/img.height)
+   canvas.width=Math.max(1,Math.round(img.width*scale))
+   canvas.height=Math.max(1,Math.round(img.height*scale))
+   canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
+   return canvas
   }finally{img.close()}
  }
- function edit(prefs){
+ function frame(source,banner){
+  const canvas=document.createElement('canvas')
+  canvas.width=banner?1440:384
+  canvas.height=banner?540:384
+  const ctx=canvas.getContext('2d')
+  const scale=Math.max(canvas.width/source.width,canvas.height/source.height)
+  let x=0,y=0,zoom=1
+  function draw(dx=0,dy=0,factor=zoom){
+   const w=source.width*scale*factor,h=source.height*scale*factor
+   const clamp=(v,limit)=>Math.max(-limit,Math.min(limit,v))
+   x=clamp(x*factor/zoom+dx,(w-canvas.width)/2)
+   y=clamp(y*factor/zoom+dy,(h-canvas.height)/2)
+   zoom=factor
+   ctx.clearRect(0,0,canvas.width,canvas.height)
+   ctx.drawImage(source,(canvas.width-w)/2+x,(canvas.height-h)/2+y,w,h)
+  }
+  draw()
+  return {canvas,draw}
+ }
+ async function adjust(button,source,banner,apply){
+  if(typeof source==='string'){
+   if(!customImage(source))return
+   const image=new Image()
+   image.src=source
+   await image.decode()
+   source=image
+  }
+  if(!button.isConnected||!modal.open||button.hidden)return
+  if(modal.querySelector('.db-crop'))return
+  const {canvas,draw}=frame(source,banner)
+  const crop=document.createElement('dialog')
+  crop.className='db-crop'
+  crop.setAttribute('aria-labelledby','crop-title')
+  crop.innerHTML=`<h2 id="crop-title">Adjust ${banner?'banner':'avatar'}</h2>
+   <small>Drag the image or use the arrow keys to move it.</small>
+   <div class="db-frame"></div>
+   <label>Zoom<input type="range" min="100" max="400" step="5" value="100"><output>100%</output></label>
+   <div class="db-crop-actions"><button type="button">Cancel</button><button type="button" class="ts-button">Apply crop</button></div>`
+  const zoom=crop.querySelector('input')
+  canvas.tabIndex=0
+  canvas.setAttribute('aria-label','Move image with arrow keys')
+  crop.querySelector('.db-frame').append(canvas)
+  if(!banner)canvas.className='circle'
+  let point
+  canvas.onpointerdown=e=>{
+   canvas.setPointerCapture(e.pointerId)
+   point={x:e.clientX,y:e.clientY,id:e.pointerId}
+  }
+  canvas.onlostpointercapture=()=>{point=null}
+  canvas.onpointermove=e=>{
+   if(point?.id!==e.pointerId)return
+   const ratio=canvas.width/canvas.getBoundingClientRect().width
+   draw((e.clientX-point.x)*ratio,(e.clientY-point.y)*ratio)
+   point.x=e.clientX;point.y=e.clientY
+  }
+  canvas.onkeydown=e=>{
+   const delta={ArrowUp:[0,-1],ArrowRight:[1,0],ArrowDown:[0,1],ArrowLeft:[-1,0]}[e.key]
+   if(!Array.isArray(delta))return
+   e.preventDefault()
+   draw(delta[0]*canvas.width/60,delta[1]*canvas.width/60)
+  }
+  zoom.oninput=()=>{
+   draw(0,0,zoom.valueAsNumber/100)
+   crop.querySelector('output').value=zoom.value+'%'
+  }
+  const [cancel,ok]=crop.querySelectorAll('button')
+  cancel.onclick=()=>crop.close()
+  ok.onclick=()=>{apply(canvas.toDataURL('image/jpeg',.9));crop.close()}
+  crop.onclose=()=>{crop.remove();button.focus()}
+  modal.querySelector('.db-editor').append(crop)
+  crop.showModal()
+  canvas.focus()
+ }
+ function decorations(){
+  // Previews only. No selection state or saved effect.
+  return `<section class="db-effects" aria-labelledby="effects-title">
+   <div class="db-line"><b id="effects-title">Avatar effects</b><small>Preview only</small></div>
+   <div class="db-halos">${[['orbit','Orbit'],['flare','Solar Flare'],['veil','Aurora']].map(([id,title])=>`
+    <button type="button" disabled aria-label="${title}, locked" class="db-halo ${id}">
+     <span class="avatar" aria-hidden="true"><i></i></span>
+     <span>${title}</span><small>${ProfileSettings.icon('lock')} Locked</small>
+    </button>`).join('')}</div></section>`
+ }
+ function edit(prefs,fromAccount=false){
   show(`<article class="db-popup db-editor">${profileBanner('Edit profile')}<form>
    <div class="db-photo"><div class="avatar"></div>
-    <small>Your banner appears on all Profile pop-ups.</small>
+    <small>Choose an image below or upload your own.<br>JPEG, PNG or WebP up to 10 MB.</small>
    </div>
    <div class="db-line"><b id="avatar-label">Avatar</b>${uploadControl('upload-photo','avatar')}</div>
    <div class="db-avatars" role="group" aria-labelledby="avatar-label">${avatars.map(id=>`<button type="button" class="avatar" aria-label="${esc(catalog[MediaModel.key(id)].name)}">${icon('check')}</button>`).join('')}</div>
    <div class="db-line"><b id="banner-label">Banner</b>${uploadControl('upload-banner','banner')}</div>
    <div class="db-banners" role="group" aria-labelledby="banner-label">${banners.map(id=>`<button type="button" aria-label="${esc(catalog[MediaModel.key(id)].name)}" style="background-image:url(art/${id}.jpg)">${icon('check')}</button>`).join('')}</div>
    <div class="db-line db-position"><small>Position</small><input aria-label="Banner position" type="range" min="0" max="100"><button type="button" class="db-action">Reset</button></div>
+   ${decorations()}
    <label>Display name<span><input maxlength="24" required><small aria-hidden="true"></small></span></label>
-   <div class="db-save"><button type="button" onclick="modal.close()">Cancel</button>
+   <div class="db-save"><button type="button">Cancel</button>
    <button class="ts-button" type="submit">Save changes</button></div></form></article>`)
   const form=modal.querySelector('form'),input=form.querySelector('label input')
+  modal.scrollTop=0
+  function finish(){
+   if(!fromAccount)return modal.close()
+   profileSettings()
+   modal.querySelector('.settings-host').shadowRoot.querySelector('[data-page="10"]').click()
+   modal.querySelector('.edit-identity').focus({preventScroll:true})
+  }
+  form.querySelector('.db-save button').onclick=finish
   input.value=prefs.name||(ProfileCache.scope?'Dekoy member':'Wano Guest')
   input.oninput=()=>form.querySelector('label small').textContent=input.value.length+' / '+input.maxLength
   input.oninput()
   let selected=prefs.avatar
   function choose(src){
    selected=src
-   picture(form.querySelector('.avatar'),src)
+   for(const el of form.querySelectorAll('.db-photo .avatar,.db-halo .avatar'))picture(el,src)
+   form.querySelector('#upload-photo').previousElementSibling.hidden=!customImage(src)
    form.querySelectorAll('button.avatar').forEach((b,i)=>b.setAttribute('aria-pressed',avatars[i]===(src||21)))
   }
-  form.querySelectorAll('button.avatar').forEach((b,i)=>{
-   picture(b,avatars[i])
-
-  })
+  form.querySelectorAll('button.avatar').forEach((b,i)=>picture(b,avatars[i]))
   choose(selected)
   const preview=modal.querySelector('.db-banner'),position=form.querySelector('[type=range]')
   const choices=form.querySelectorAll('.db-banners button'),save=form.querySelector('[type=submit]')
   let banner=prefs.banner||banners[0]
   function chooseBanner(src,y=50){
    banner=src
+   form.querySelector("#upload-banner").previousElementSibling.hidden=!customImage(src)
    position.value=y
    setBanner(preview,src,position.value)
    choices.forEach((b,i)=>b.setAttribute('aria-pressed',banners[i]===src))
@@ -308,39 +395,44 @@ const Dashboard=(()=>{
   chooseBanner(banner,prefs.bannerY)
   position.oninput=()=>preview.style.setProperty('--profile-y',position.value+'%')
   form.querySelector('.db-position button').onclick=()=>chooseBanner(banner)
-  function bindUpload(id,buttons,options,select){
+  function bindUpload(id,buttons,options,select,initial){
    const action=$(id),file=action.nextElementSibling
-   let version=0
-   buttons.forEach((button,i)=>button.onclick=()=>{version++;select(options[i])})
+   const crop=action.previousElementSibling,isBanner=id==='#upload-banner'
+   crop.setAttribute('aria-label',isBanner?'Adjust banner':'Adjust avatar')
+   let version=0,source=initial
+   buttons.forEach((button,i)=>button.onclick=()=>{version++;source=null;select(options[i])})
+   crop.onclick=()=>adjust(crop,source,isBanner,src=>select(src,isBanner?position.valueAsNumber:undefined)).catch(()=>notify('Could not open this image. Try another file.'))
    action.onclick=()=>file.click()
    file.onchange=async()=>{
     const f=file.files[0]
     if(!f)return
     file.value=''
     const current=++version
-    action.disabled=save.disabled=true
+    action.disabled=crop.disabled=save.disabled=true
     try{
-     const data=await readPhoto(f,id==='#upload-banner')
-     if(version===current)select(data)
+     const data=await readPhoto(f,isBanner)
+     if(version!==current||!form.isConnected)return
+     source=data
+     select(isBanner?data.toDataURL('image/jpeg',.84):frame(data,false).canvas.toDataURL('image/jpeg',.9))
     }catch{if(form.isConnected&&modal.open)notify('Choose a JPEG, PNG or WebP under 10 MB.')}
     finally{
-     action.disabled=false
+     action.disabled=crop.disabled=false
      save.disabled=!!form.querySelector('.db-action:disabled')
     }
    }
   }
-  bindUpload('#upload-photo',form.querySelectorAll('button.avatar'),avatars,choose)
-  bindUpload('#upload-banner',choices,banners,chooseBanner)
+  bindUpload('#upload-photo',form.querySelectorAll('button.avatar'),avatars,choose,selected)
+  bindUpload('#upload-banner',choices,banners,chooseBanner,banner)
   form.onsubmit=e=>{
    e.preventDefault()
    if(!input.value.trim())return notify('Enter a display name.')
-   prefs.name=input.value.trim()
-   prefs.avatar=selected
-   prefs.banner=banner
-   prefs.bannerY=position.valueAsNumber
-   persist(prefsKey,prefs)
-   identity(prefs)
-   modal.close()
+   if(save.disabled)return
+   const next={...readObject(prefsKey),name:input.value.trim(),avatar:selected,banner,bannerY:position.valueAsNumber}
+   try{ProfileCache.store.setItem(prefsKey,JSON.stringify(next))}
+   catch{return notify('Not enough space to save. Try smaller images.')}
+   ProfileMirror.schedule()
+   if($('#dashboard'))identity(next)
+   finish()
   }
  }
  function identity(prefs){
@@ -396,5 +488,5 @@ const Dashboard=(()=>{
   picture(el.querySelector('.avatar'),prefs.avatar)
   el.querySelector('b').textContent=prefs.name||(ProfileCache.scope?'Dekoy member':'Wano Guest')
  }
- return {render,sample,profilePreview}
+ return {render,sample,profilePreview,editAccount:()=>edit(readObject(prefsKey),true)}
 })()

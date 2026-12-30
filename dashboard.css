@@ -243,3 +243,56 @@ dialog .db-popup{padding:0;font:700 16px/1.35 Nunito,sans-serif;--inset:clamp(17
 .avatar[data-avatar="113415"]{background-size:865%;background-position:45% 51%}
 .avatar[data-avatar="151807"]{background-size:560%;background-position:41% 36%}
 .avatar[data-avatar="101922"]{background-size:460%;background-position:87% 0}
+
+/* Profile decorations preview the current avatar without changing it. */
+.db-image-actions,.db-crop-actions{display:flex;align-items:center;gap:16px}
+.db-image-actions [hidden]{display:none!important}
+.db-editor form button.db-adjust{color:#eceaf9}
+.db-effects{margin:22px 0}
+.db-halos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.db-editor form .db-halos button.db-halo{
+ display:flex;flex-direction:column;align-items:center;gap:5px;position:relative;isolation:isolate;
+ min-width:0;padding:23px 0 12px;border:1px solid #ffffff15;border-radius:13px;
+ background:radial-gradient(ellipse at 50% 22%,var(--mist),transparent 72%),#1c1c22;
+ opacity:1;color:white;cursor:not-allowed;transform:none;filter:none
+}
+.db-halo .avatar{
+ display:block;width:clamp(46px,13vw,64px);height:auto;aspect-ratio:1;margin-bottom:12px;
+ box-shadow:0 0 0 2px #12121e,0 0 13px 3px var(--glow)
+}
+.db-halo small{display:flex;align-items:center;gap:4px;font:750 12px Nunito;color:#cdccd7}
+.db-halo small svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9}
+.db-halo .avatar:before,.db-halo .avatar:after,.db-halo i{content:"";position:absolute;inset:-5px;border-radius:50%;pointer-events:none}
+.db-halo .avatar:before{
+ background:var(--band);mask:radial-gradient(closest-side,transparent calc(100% - 4px),black calc(100% - 3px),black calc(100% - 1px),transparent);
+ animation:db-spin 8s linear infinite
+}
+.db-halo.orbit{--glow:#9d60ff;--mist:#553483ab;--band:conic-gradient(#fff,#a156ff 20%,#662dd1,#ff89eb,#7f41ff,#fff)}
+.db-halo.orbit .avatar:after{inset:24% -20%;border-bottom:2px solid #fbeaff;border-top:1px solid #dfaaff55;transform:rotate(-32deg);filter:drop-shadow(0 0 3px #ee8aff)}
+.db-halo.orbit i{background:radial-gradient(circle at 84% 16%,white 2px,#ffa7ff 3px,transparent 6px),radial-gradient(circle at 0 50%,white 2px,#bd88ff 3px,transparent 5px);animation:db-spin 9s linear infinite reverse}
+.db-halo.flare{--glow:#ff6635;--mist:#9438219c;--band:conic-gradient(#fffbd3,#ff861b,#ff4435,#ffad1b,#fff69d,#fe551c,#fffbd3)}
+.db-halo.flare .avatar:after{inset:-10px;background:repeating-conic-gradient(#ffbd54 0deg,transparent 5deg 12deg);mask:radial-gradient(closest-side,transparent 84%,#000 88%,transparent);animation:db-spin 20s linear infinite reverse}
+.db-halo.flare i{inset:-7px;border:1px dashed #ffcf7e;box-shadow:0 0 6px #ff852e;animation:db-spin 15s linear infinite}
+.db-halo.veil{--glow:#0cc7bf;--mist:#106772a8;--band:conic-gradient(#bffaff,#00b7ef,#71ffbf,#2d8cff,#48ecdd,#bffaff)}
+.db-halo.veil i,.db-halo.veil .avatar:after{inset:-8px -4px;border:2px solid #78fff1;border-width:2px 0;filter:drop-shadow(0 0 3px #53fee0);animation:db-spin 5s linear infinite}
+.db-halo.veil i{inset:-4px -9px;border-width:0 2px;border-color:#58caff;animation-direction:reverse;animation-duration:7s}
+@keyframes db-spin{to{transform:rotate(1turn)}}
+.less-motion .db-halo .avatar i{animation:none}
+.less-motion .db-halo .avatar:before,.less-motion .db-halo .avatar:after{animation:none}
+@media(max-width:430px){
+ .db-halos{gap:6px}
+ .db-editor form .db-halos button.db-halo{font-size:12px}
+ .db-image-actions{gap:8px}
+ .db-editor form .db-image-actions button{font-size:12px;gap:4px}
+}
+dialog.db-crop{width:min(450px,90vw);padding:22px;color:white;background:#16161c;border-radius:18px;border:1px solid #ffffff21;font:750 15px Nunito}
+dialog.db-crop::backdrop{background:#06070bd9;backdrop-filter:blur(6px)}
+.db-crop h2{font-size:22px;margin-bottom:6px}
+.db-frame{display:grid;place-items:center;margin:20px 0;background:#0b0b0f;border-radius:12px;min-width:0}
+.db-frame canvas{width:100%;max-width:100%;height:auto;cursor:grab;touch-action:none;border-radius:12px}
+.db-frame canvas:active{cursor:grabbing}
+.db-frame canvas.circle{width:min(100%,38vh);border-radius:50%;box-shadow:0 0 0 2px white}
+.db-editor .db-crop label{display:flex;align-items:center;gap:14px;font-size:14px}
+.db-editor .db-crop input{width:0;min-width:0;flex:1;accent-color:#82ceff}
+.db-crop output{width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+.db-crop-actions{justify-content:end;margin-top:22px}
