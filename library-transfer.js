@@ -71,14 +71,36 @@ const LibraryTransfer=(()=>{
   }
  }
  function mount(profile){
-  const box=document.createElement('div')
-  box.className='local-player'
-  box.innerHTML=`<h3>Library backup</h3>
-   <p>Back up your profile, goals, activity, library and playback preferences. Photos are included. API keys and media files stay on this device. Import merges missing items, keeps existing progress and reloads DEKOY.</p>
-   <div class="local-row"><button>Export library</button><button>Import library</button></div>
-   <small id="profile-storage"></small><input type="file" accept=".json" hidden><div role="status"></div>`
+  const {line,heading,note,btn}=ProfileSettings
+  const box=profile
+  box.classList.add('profile-tools')
+  const covers=[...new Set([...saved,...recent])].slice(0,5)
+  const active=recent.filter(i=>{
+   const item=WatchHistory.latest(i)
+   return item?.position>0&&!item.done
+  }).length
+  const summary=saved.length+' saved title'+(saved.length===1?'':'s')+' · '+active+' in progress'
+  box.innerHTML=`<div>
+   <h3>Transfer your library</h3>
+   ${line('','Export library','Save a copy of your library as a JSON file.',btn('Export library','download','primary'))}
+   ${line('','Import library','Merge a backup into this profile.',btn('Import library','upload'))}
+   <input type="file" accept=".json" hidden><div role="status"></div>
+   ${heading('How importing works')}
+   ${line('list','Add missing titles','Titles already in your library stay in place.')}
+   ${line('clock','Keep your progress','If both copies have progress, this device takes priority.')}
+   ${line('sync','Reload DEKOY','The app reloads after a successful import.')}
+  </div><div>
+   <h3>Backup preview</h3>
+   ${covers.length?'<div class="covers">'+covers.map(i=>'<div>'+cardArt(i,false)+'</div>').join('')+'</div>':'<p>Save a title or start watching to see artwork here.</p>'}
+   ${line('file','Dekoy-library.json',summary,'<small id="profile-storage" role="status"></small>')}
+   ${heading('Included in your backup')}
+   ${line('user','Profile, photos, goals and activity')}
+   ${line('list','Saved titles and watch progress')}
+   ${line('sliders','Playback preferences')}
+   ${note('lock','API keys and video files stay on this device. Keep your backup private.')}
+  </div>`
   const [out,load]=box.querySelectorAll('button'),input=box.querySelector('input'),status=box.querySelector('[role=status]')
-  out.onclick=()=>{try{download()}catch{status.textContent='Could not export this library.'}}
+  out.onclick=()=>{try{download();status.textContent='Export started.'}catch{status.textContent='Could not export this library.'}}
   load.onclick=()=>{input.value='';input.click()}
   input.onchange=async()=>{
    const file=input.files[0]
@@ -91,7 +113,6 @@ const LibraryTransfer=(()=>{
     location.reload()
    }catch{status.textContent='Cannot import this file. Check the DEKOY export and available storage.'}
   }
-  profile.append(box)
   ProfileMirror.display()
  }
  return {mount,snapshot,merge}

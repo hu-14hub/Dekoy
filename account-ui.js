@@ -1,22 +1,48 @@
+// Shared markup for the two profile settings pages. Only pass static copy to these helpers.
+const ProfileSettings=(()=>{
+ const paths={mail:'M3 5h18v14H3zM3 6l9 7 9-7',lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3',eye:'M2 12Q12-4 22 12 12 28 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',list:'M6 4h12v17l-6-4-6 4z',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 7 0 0 1 16 0',sliders:'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z',info:'M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 11v5m0-9v.2',right:'M5 12h14m-6-6 6 6-6 6',sync:'M3 10a9 9 0 0 1 16-4l2 3M21 3v6h-6M21 14a9 9 0 0 1-16 4l-2-3M3 21v-6h6',check:'M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M8 12l3 3 5-6',download:'M4 15v5h16v-5M12 3v12M7 10l5 5 5-5',upload:'M4 15v5h16v-5M12 15V3M7 8l5-5 5 5',file:'M5 2h9l5 5v15H5zM14 2v6h5M9 13h6M9 17h4',clock:'M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 6v6l4 2'}
+ const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>'
+ const line=(k,t,p='',end='')=>'<div class="line">'+(k?icon(k):'')+'<div><b>'+t+'</b>'+(p?'<p>'+p+'</p>':'')+'</div>'+end+'</div>'
+ const note=(k,t)=>'<div class="note">'+icon(k)+'<div>'+t+'</div></div>'
+ const heading=t=>'<h3 class="later">'+t+'</h3>'
+ const link=t=>'<button type="button" class="link">'+t+icon('right')+'</button>'
+ const btn=(t,k='',c='')=>'<button class="'+c+'">'+(k?icon(k):'')+t+'</button>'
+
+ return {icon,line,note,heading,link,btn}
+})()
+
 const AccountUI=(()=>{
+ const {icon,line,note,heading,link,btn}=ProfileSettings
+ const sync=heading('What syncs')+line('list','Library & watch progress','My List, Continue Watching and watched episodes')+line('user','Profile & activity','Photos, goals and watch time')+line('sliders','Playback preferences','Autoplay, default source and stream providers')
  const errors={weak:'Use a stronger password with at least eight characters.',denied:'Check your sign-in details or confirmation code and try again.',invalid:'Check the fields and try again.',rate:'Too many attempts. Wait before trying again.',sender:'Email delivery is limited to approved test users.',busy:'Stop playback before switching accounts.',save:'Save a backup and reload before switching accounts.',changed:'This session changed. Reload to continue.'}
- const states={pending:'Changes queued for sync',synced:'Synced',waiting:'New data will load after playback or editing.',offline:'Offline · changes stay on this device until reconnection.',changed:'Your data changed in another session. Export a backup before reloading.',conflict:'Both copies changed. Export a backup, then choose which copy to keep.'}
+ const states={pending:'Changes queued for sync',synced:'Your changes are up to date.',waiting:'New data will load after playback or editing.',offline:'Offline · changes stay on this device until reconnection.',changed:'Your data changed in another session. Export a backup before reloading.',conflict:'Both copies changed. Export a backup, then choose which copy to keep.'}
  function mount(el){
   const s=ProfileMirror.status
-  el.innerHTML='<h3>Account</h3><p role="status"></p>'
-  const message=el.querySelector('p')
+  el.classList.add('profile-tools')
+  el.innerHTML=`<div><div class="access"></div>
+   ${note('info',(s.scope?'You can also save a personal copy of your library.':'Your guest library stays separate. Export it before signing in if you want to import it into your account.')+link('Library backup'))}</div>
+   <div><h3>Current profile</h3><div class="profile-cover"><span class="avatar"></span><div><b></b><small></small></div></div>${sync}</div>`
+  Dashboard.profilePreview(el.querySelector('.profile-cover'))
+  el.querySelector('small').textContent=!s.scope?'Saved on this device':s.state==='synced'?'Synced across devices':'Signed in'
+  el.querySelector('.link').onclick=()=>el.closest('.settings-host').shadowRoot.querySelector('[data-page="11"]').click()
+  const access=el.querySelector('.access')
+  access.innerHTML='<h3>Sign in</h3><p role="status"></p>'
+  const message=access.querySelector('p')
   if(!ProfileMirror.desktop){message.textContent='Open DEKOY Desktop to sign in.';return}
   if(!s.enabled){
    message.textContent=s.state==='starting'?'Checking account…':s.state==='offline'?'Account unavailable. Reload and try again.':'This build is set up for local profiles only.'
    return
   }
   if(s.scope){
-   const name=document.createElement('strong');name.textContent=s.email;el.insertBefore(name,message)
+   access.innerHTML='<h3>Account details</h3>'+line('mail','Email')+line('sync','Library sync')+
+    heading('Session')+line('','Sign out','Return to your guest library on this device.')
+   const [email,actions,session]=access.querySelectorAll('.line')
+   const name=document.createElement('p');name.textContent=s.email;email.querySelector('div').append(name)
    message.textContent=states[s.state]||'Checking for changes…'
-   const actions=document.createElement('div');actions.className='account-actions';el.append(actions)
-   function button(label,fn){
-    const b=document.createElement('button')
-    b.type='button';b.textContent=label;actions.append(b)
+   actions.querySelector('div').append(message)
+   function button(label,fn,target=actions,style='primary'){
+    target.insertAdjacentHTML('beforeend',btn(label,label==='Sync now'?'sync':'',style))
+    const b=target.lastElementChild
     b.onclick=async()=>{
      b.disabled=true
      try{await fn()}catch(e){message.textContent=errors[e.kind]||'Could not complete this action. Try again.'}
@@ -27,22 +53,33 @@ const AccountUI=(()=>{
     for(const [id,label] of [['cloud','Keep cloud copy'],['device','Keep this device']])
      button(label,()=>{if(confirm(label+'? This replaces the other copy.'))return ProfileMirror.sync(id)})
    }else button('Sync now',()=>ProfileMirror.sync())
-   button('Sign out',()=>ProfileMirror.auth({action:'logout'}))
+   button('Sign out',()=>ProfileMirror.auth({action:'logout'}),session,'danger')
    return
   }
   function form(mode,email=''){
    const verifying=mode==='verify',creating=mode==='signup'
    const title=verifying?'Verify email':creating?'Create account':'Sign in'
-   message.textContent=verifying?'Keep DEKOY open. Open the confirmation link on this PC, then choose Back to sign in.':'Sync your profile, pictures, activity, saved titles, progress and playback preferences. Guest data stays separate. Export your guest backup before signing in to import it later.'
+   access.querySelector('h3').textContent=title
+   message.textContent=verifying?'Keep DEKOY open. Open the confirmation link on this PC, then choose Back to sign in.':'Keep your library and watch progress in sync across devices.'
    const old=el.querySelector('form');if(old)old.remove()
    const f=document.createElement('form')
-   f.innerHTML='<label>Email<input name="email" autocomplete="email" type="email" required maxlength="254"></label>'+
-    (verifying?'<label>Confirmation code<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" required></label>':
-     '<label>Password<input name="password" type="password" autocomplete="'+(creating?'new-password':'current-password')+'" minlength="'+(creating?8:1)+'" maxlength="1024" required></label>')+
-    '<div class="account-actions"><button type="submit">'+title+'</button><button type="button">'+(mode==='login'?'Create account':'Back to sign in')+'</button></div>'
+   const field=(label,k,input,extra='')=>'<div class="entry"><label for="account-'+k+'">'+label+'</label><div class="field">'+icon(k)+'<input id="account-'+k+'" required '+input+'>'+extra+'</div></div>'
+   f.innerHTML=field('Email','mail','name="email" autocomplete="email" type="email" maxlength="254" placeholder="you@example.com"')+
+    (verifying?field('Confirmation code','lock','name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}"'):
+     field('Password','lock','name="password" type="password" autocomplete="'+(creating?'new-password':'current-password')+'" minlength="'+(creating?8:1)+'" maxlength="1024" placeholder="'+(creating?'At least 8 characters':'Enter your password')+'"',
+      '<button type="button" aria-label="Show password" aria-pressed="false">'+icon('eye')+'</button>'))+
+    '<div class="buttons"><button type="submit" class="primary">'+title+'</button><button type="button">'+(mode==='login'?'Create account':'Back to sign in')+'</button></div>'
    f.elements.email.value=email
+   if(!verifying){
+    const eye=f.querySelector('.field button')
+    eye.onclick=()=>{
+     const show=f.elements.password.type==='password'
+     f.elements.password.type=show?'text':'password'
+     eye.setAttribute('aria-pressed',String(show))
+    }
+   }
    f.method='post'
-   f.querySelector('[type=button]').onclick=()=>form(mode==='login'?'signup':'login',f.elements.email.value)
+   f.querySelector('.buttons [type=button]').onclick=()=>form(mode==='login'?'signup':'login',f.elements.email.value)
    f.onsubmit=async e=>{
     e.preventDefault()
     if(verifying&&f.elements.code.disabled)return
@@ -63,12 +100,12 @@ const AccountUI=(()=>{
    if(verifying){
     const toggle=document.createElement('button')
     toggle.type='button';toggle.textContent='I received a code'
-    const field=f.querySelector('[name=code]').parentElement,submit=f.querySelector('[type=submit]')
+    const field=f.elements.code.closest('.entry'),submit=f.querySelector('[type=submit]')
     field.hidden=submit.hidden=true;f.elements.code.disabled=true
     toggle.onclick=()=>{field.hidden=submit.hidden=false;f.elements.code.disabled=false;toggle.remove();f.elements.code.focus()}
-    f.querySelector('.account-actions').append(toggle)
+    f.querySelector('.buttons').append(toggle)
    }
-   el.append(f)
+   access.append(f)
   }
   form('login')
  }

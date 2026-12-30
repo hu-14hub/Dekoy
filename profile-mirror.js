@@ -7,7 +7,10 @@ const ProfileMirror=(()=>{
  function display(text){
   if(text)label=text
   const el=document.getElementById('profile-storage')
-  if(el)el.textContent=label
+  if(el){
+   el.textContent=label
+   el.classList.toggle('ready',label==='Local backup ready'||label==='Backed up on this device')
+  }
  }
  function inform(values){
   status={...status,...values}

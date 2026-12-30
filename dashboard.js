@@ -390,5 +390,11 @@ const Dashboard=(()=>{
   $('#db-history').onclick=()=>historyList('Watch history',items)
   calendar(today)
  }
- return {render,sample}
+ function profilePreview(el){
+  const prefs=readObject(prefsKey)
+  setBanner(el,prefs.banner,prefs.bannerY??50)
+  picture(el.querySelector('.avatar'),prefs.avatar)
+  el.querySelector('b').textContent=prefs.name||(ProfileCache.scope?'Dekoy member':'Wano Guest')
+ }
+ return {render,sample,profilePreview}
 })()
