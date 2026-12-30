@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.21.11')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='0.21.16')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $build="$root/native/DekoyPlayer/build"

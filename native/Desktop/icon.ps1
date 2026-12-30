@@ -1,4 +1,4 @@
-# Generate the app icon from the DEKOY header's fox mark using Windows GDI+.
+# Match the torii and play symbol in index.html's #brand SVG.
 param([string]$File)
 Add-Type -AssemblyName System.Drawing
 $images=@()
@@ -17,20 +17,25 @@ foreach ($size in 16,24,32,48,64,128,256) {
         [Drawing.Color]::FromArgb(49,52,62),[Drawing.Color]::FromArgb(8,9,13),90.0)
     $g.FillPath($brush,$background)
     $g.TranslateTransform(5,5)
-    $mark=[Drawing.Drawing2D.GraphicsPath]::new()
-    $mark.AddLines([Drawing.Point[]]@(foreach($pair in @(@(1,1),@(15,10),@(25,10),@(39,1),@(34,26),@(20,36),@(6,26))) {
-        [Drawing.Point]::new($pair[0],$pair[1])
-    }))
+    $g.ScaleTransform(40.0/32,40.0/32)
+    $g.PixelOffsetMode='Half'
+    $mark=[Drawing.Drawing2D.GraphicsPath]::new([Drawing.Drawing2D.FillMode]::Winding)
+    # Convert the SVG roof's quadratic curves to cubic Beziers.
+    $mark.AddBezier(0.0,2.0,32.0/3,5.6,64.0/3,5.6,32.0,2.0)
+    $mark.AddLine(32.0,2.0,28.6,7.0)
+    $mark.AddBezier(28.6,7.0,20.2,137.0/15,11.8,137.0/15,3.4,7.0)
     $mark.CloseFigure()
-    $mark.AddBezier(7,17,13,18,16,20,17,25)
-    $mark.AddBezier(17,25,12,24,9,21,7,17)
-    $mark.CloseFigure()
-    $mark.AddBezier(33,17,27,18,24,20,23,25)
-    $mark.AddBezier(23,25,28,24,31,21,33,17)
-    $mark.CloseFigure()
-    $mark.AddLine(17,29,23,29)
-    $mark.AddLine(23,29,20,32)
-    $mark.CloseFigure()
+    foreach ($shape in @(
+        @(6.8,6, 10.8,6, 9.1,27, 3.5,30, 6,15, 3.8,15, 2,12, 6.25,12),
+        @(21.2,6, 25.2,6, 25.75,12, 30,12, 28.2,15, 26,15, 28.5,30, 22.9,27),
+        @(7,12, 25,12, 25,15, 7,15),
+        @(12.6,17.8, 20.5,22.3, 12.6,26.8)
+    )) {
+        $points=for ($i=0; $i -lt $shape.Count; $i+=2) {
+            [Drawing.PointF]::new($shape[$i],$shape[$i+1])
+        }
+        $mark.AddPolygon([Drawing.PointF[]]$points)
+    }
     $g.FillPath([Drawing.Brushes]::White,$mark)
     $stream=[IO.MemoryStream]::new()
     $bitmap.Save($stream,[Drawing.Imaging.ImageFormat]::Png)
