@@ -3,7 +3,7 @@ const ProfileMirror=(()=>{
  const {store,scope,stamp}=ProfileCache,binding='dekoy:device-binding'
  let key,revision=0,ready=false,dirty=false,timer,pending,blocked=false,switching=false,poll,checking=false
  let status={enabled:false,scope:'',state:'starting'},label=desktop?'Checking local backup…':'Browser storage only'
- const populated=()=>Object.keys(store).some(k=>/^(?:wanoList|wanoRecent|dekoy:(?:progress:\d+|profile|activity|autoplay|playback-source|smart-providers))$/.test(k))
+ const populated=()=>Object.keys(store).some(k=>/^(?:wanoList|wanoRecent|dekoy:(?:progress:\d+|profile|activity|settings:v1|autoplay|playback-source|smart-providers))$/.test(k))
  function display(text){
   if(text)label=text
   const el=document.getElementById('profile-storage')
@@ -60,6 +60,7 @@ const ProfileMirror=(()=>{
  function schedule(){
   if(!desktop||blocked||switching)return
   dirty=true
+  if(scope&&ready&&status.state==='synced')inform({state:'pending'})
   if(ready&&!pending){clearTimeout(timer);timer=setTimeout(flush,500)}
  }
  function switchTo(next,data,rev){
@@ -70,6 +71,7 @@ const ProfileMirror=(()=>{
   if(!scope||!ready||blocked||checking||switching||status.state==='conflict'&&!choice)return
   checking=true
   try{
+   if(pending)await pending
    await flush()
    if(dirty||pending||switching)return
    const base=revision
@@ -101,6 +103,7 @@ const ProfileMirror=(()=>{
   await flush()
   if(dirty||pending||blocked)throw Object.assign(Error(),{kind:'save'})
   const r=await request(input,true)
+  if(!scope&&r.scope)await Preferences.preserveGuest()
   if(r.state==='confirm')return r
   if(!r.scope){switchTo('',null,0);return r}
   const local=await request({action:'read',scope:r.scope},true)
@@ -109,6 +112,7 @@ const ProfileMirror=(()=>{
  }
  async function start(){
   try{
+   await Preferences.ready()
    key=localStorage.getItem(binding)
    if(!key){
     key=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('')
@@ -136,6 +140,7 @@ const ProfileMirror=(()=>{
   }catch{failed();inform({state:'offline'})}
  }
  if(desktop){
+  Preferences.initialize()
   window.addEventListener('load',start,{once:true})
   window.addEventListener('pagehide',flush)
   window.addEventListener('online',()=>sync())

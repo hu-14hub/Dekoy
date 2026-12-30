@@ -55,7 +55,7 @@ Use **Settings → Subtitle providers** to configure Arabic subtitle searches an
 
 ## Settings
 
-Use the gear in the sidebar to search all twelve sections. Changes save on this device. **Reset section** restores that section’s defaults. Manage provider keys separately under **Subtitle providers**.
+Use the gear in the sidebar to search all twelve sections. Changes save locally. Signed-in desktop users also sync settings across devices. Provider API keys stay on each device. **Reset section** restores that section’s defaults. Manage provider keys separately under **Subtitle providers**.
 
 - **Account** and **Library backup** manage desktop sign-in, library sync, and manual export and import.
 - **Home & library** controls the start page, banner, first row, card details, saved list order and episode completion threshold.

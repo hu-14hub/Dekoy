@@ -2,7 +2,7 @@
 const LibraryTransfer=(()=>{
  const options={'dekoy:profile':'profile','dekoy:activity':'activity','dekoy:playback-source':'playback','dekoy:smart-providers':'providers'}
  function snapshot(){
-  const progress=[],cards=[],extra={},all=new Set([...saved,...recent])
+  const progress=[],cards=[],extra={settings:SettingsSchema.read(ProfileCache.store)},all=new Set([...saved,...recent])
   for(const key of Object.keys(ProfileCache.store).sort()){
    if(/^dekoy:progress:\d+$/.test(key)){
     const id=Number(key.split(':')[2])
@@ -57,6 +57,10 @@ const LibraryTransfer=(()=>{
    else if(name==='activity'||name==='profile')writes.set(key,{...data[name],...old})
   }
   if(target.getItem('dekoy:autoplay')===null)writes.set('dekoy:autoplay',data.autoplay!==false)
+  if(data.settings){
+   const existing=SettingsSchema.read(target)
+   writes.set(SettingsSchema.key,replace?{...existing,...data.settings}:{...data.settings,...existing})
+  }
   const backup=new Map()
   try{
    for(const [key,value] of writes){
@@ -96,7 +100,7 @@ const LibraryTransfer=(()=>{
    ${heading('Included in your backup')}
    ${line('user','Profile, photos, goals and activity')}
    ${line('list','Saved titles and watch progress')}
-   ${line('sliders','Playback preferences')}
+   ${line('sliders','Settings, playback and provider choices')}
    ${note('lock','API keys and video files stay on this device. Keep your backup private.')}
   </div>`
   const [out,load]=box.querySelectorAll('button'),input=box.querySelector('input'),status=box.querySelector('[role=status]')

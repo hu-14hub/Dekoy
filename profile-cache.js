@@ -27,7 +27,12 @@ const ProfileCache=(()=>{
    if(!/^[0-9a-f]{32}$/.test(next))throw Error('Invalid scope')
    const target=scoped(next),previous=Object.keys(target).map(k=>[k,target.getItem(k)])
    try{
-    for(const [k] of previous)target.removeItem(k)
+    // A same-account refresh owns only the portable library. Keep device caches,
+    // reminder receipts and preferences absent from an older snapshot.
+    for(const [k] of previous){
+     if(next===scope&&!/^(?:wanoList|wanoRecent|dekoy:(?:profile|activity|progress:\d+|card:.+|autoplay|playback-source|smart-providers))$/.test(k))continue
+     target.removeItem(k)
+    }
     if(data)LibraryTransfer.merge(data,target,true)
     target.setItem(stamp,String(revision))
     localStorage.setItem(pointer,next)

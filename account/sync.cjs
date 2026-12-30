@@ -3,6 +3,31 @@
 const {clean,maxBytes}=require('../profile-format.js')
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function ensure(ok){if(!ok)throw Error('Account sync unavailable')}
+const {preferenceBase}=require('../profile-store.cjs')
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+function combine(base,local,remote,choice){
+ const left=preferenceBase(local),right=preferenceBase(remote)
+ function resolve(a,b,prior){
+  if(equal(a,b)||b===undefined)return a
+  if(a===undefined)return b
+  if(base&&equal(a,prior))return b
+  if(base&&equal(b,prior))return a
+  return choice==='device'?a:choice==='cloud'?b:undefined
+ }
+ const selected=resolve(left.library,right.library,base?.library)
+ if(!selected)return null
+ const data={...(selected===left.library?local:remote),settings:{}}
+ const keys=new Set([...Object.keys(left.preferences),...Object.keys(right.preferences)])
+ for(const k of keys){
+  const a=left.preferences[k],b=right.preferences[k]
+  if(a===undefined&&b===undefined)continue
+  const v=resolve(a,b,base?.preferences[k])
+  if(v===undefined)return null
+  if(['autoplay','providers','playback'].includes(k))data[k]=v
+  else data.settings[k]=v
+ }
+ return clean(data)
+}
 function account(store,remote){
  ensure(uuid.test(remote.user))
  const owner='account:'+remote.user
@@ -17,20 +42,19 @@ function account(store,remote){
   if(revision!==local.remote){
    if(!other||revision<local.remote)return conflict()
    if(deferPull)return {state:'waiting'}
-   const data=clean(other.data)
-   const identical=JSON.stringify(data)===JSON.stringify(local.data)
-   if(local.data&&!local.synced&&!identical){
-    if(expected!==revision)return {state:'conflict',remote:revision}
-    if(choice==='device'){
-     const next=await remote.write(revision,local.data)
-     if(next!==revision+1)return conflict()
-     store.acknowledge(owner,local.revision,next)
-     return {state:'uploaded'}
-    }
-    if(choice!=='cloud')return {state:'conflict',remote:revision}
+   const cloud=clean(other.data)
+   // Missing fields in older backups are not instructions to reset settings.
+   const data=local.data?combine(store.base(owner),local.data,cloud,expected===revision?choice:null):cloud
+   if(!data)return {state:'conflict',remote:revision}
+   let next=revision
+   if(!equal(data,cloud)){
+    next=await remote.write(revision,data)
+    if(next===null)return conflict()
+    ensure(next===revision+1)
    }
    const row=save(local.revision,data)
-   store.acknowledge(owner,row.revision,revision)
+   store.acknowledge(owner,row.revision,next)
+   if(next!==revision&&row.revision===local.revision)return {state:'uploaded'}
    return {state:'downloaded'}
   }
   if(!local.data||local.synced)return {state:'current'}

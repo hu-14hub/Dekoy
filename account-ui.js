@@ -15,7 +15,7 @@ const AccountUI=(()=>{
  const {icon,line,note,heading,link,btn}=ProfileSettings
  const sync=heading('What syncs')+line('list','Library & watch progress','My List, Continue Watching and watched episodes')+line('user','Profile & activity','Photos, goals and watch time')+line('sliders','Playback preferences','Autoplay, default source and stream providers')
  const errors={weak:'Use a stronger password with at least eight characters.',denied:'Check your sign-in details or confirmation code and try again.',invalid:'Check the fields and try again.',rate:'Too many attempts. Wait before trying again.',sender:'Email delivery is limited to approved test users.',busy:'Stop playback before switching accounts.',save:'Save a backup and reload before switching accounts.',changed:'This session changed. Reload to continue.'}
- const states={pending:'Changes queued for sync',synced:'Your changes are up to date.',waiting:'New data will load after playback or editing.',offline:'Offline · changes stay on this device until reconnection.',changed:'Your data changed in another session. Export a backup before reloading.',conflict:'Both copies changed. Export a backup, then choose which copy to keep.'}
+ const states={pending:'Changes queued for sync',synced:'Your changes are up to date.',waiting:'New data will load after playback or editing.',offline:'Offline · changes stay on this device until reconnection.',changed:'Your data changed in another session. Export a backup before reloading.',conflict:'Both copies changed. Export a backup, then choose which copy wins for conflicting settings or library changes.'}
  function mount(el){
   const s=ProfileMirror.status
   el.classList.add('profile-tools')
@@ -51,7 +51,7 @@ const AccountUI=(()=>{
    }
    if(s.state==='conflict'){
     for(const [id,label] of [['cloud','Keep cloud copy'],['device','Keep this device']])
-     button(label,()=>{if(confirm(label+'? This replaces the other copy.'))return ProfileMirror.sync(id)})
+     button(label,()=>{if(confirm(label+'? This choice applies to conflicts. Other settings will be kept.'))return ProfileMirror.sync(id)})
    }else button('Sync now',()=>ProfileMirror.sync())
    button('Sign out',()=>ProfileMirror.auth({action:'logout'}),session,'danger')
    return
@@ -60,7 +60,7 @@ const AccountUI=(()=>{
    const verifying=mode==='verify',creating=mode==='signup'
    const title=verifying?'Verify email':creating?'Create account':'Sign in'
    access.querySelector('h3').textContent=title
-   message.textContent=verifying?'Keep DEKOY open. Open the confirmation link on this PC, then choose Back to sign in.':'Keep your library and watch progress in sync across devices.'
+   message.textContent=verifying?'Keep DEKOY open. Open the confirmation link on this PC, then choose Back to sign in.':'Sync your library, watch progress and settings across devices.'
    const old=el.querySelector('form');if(old)old.remove()
    const f=document.createElement('form')
    const field=(label,k,input,extra='')=>'<div class="entry"><label for="account-'+k+'">'+label+'</label><div class="field">'+icon(k)+'<input id="account-'+k+'" required '+input+'>'+extra+'</div></div>'

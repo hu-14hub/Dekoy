@@ -68,7 +68,10 @@ const LocalPlayer=(()=>{
     if(![0,1,2].includes(mode))throw Error()
     sync.checked=mode!==2
     hint.textContent=mode===1?'Apply a single timing offset to Arabic subtitles.':'Adjust subtitle timing when dialogue drifts out of sync.'
-    if(value!==undefined)status.textContent='AutoSync saved for the next video.'
+    if(value!==undefined){
+     Preferences.remember({sync:sync.checked})
+     status.textContent='AutoSync saved for the next video.'
+    }
     sync.disabled=false
    }catch{
     if(value!==undefined)sync.checked=!value
@@ -76,7 +79,7 @@ const LocalPlayer=(()=>{
    }
   }
   sync.onchange=()=>preference(sync.checked)
-  if(location.port==='4180')preference()
+  if(location.port==='4180')Preferences.ready().then(()=>preference())
   else hint.textContent='Open DEKOY Desktop to manage AutoSync.'
   profile.append(box)
  }
@@ -323,6 +326,7 @@ const LocalPlayer=(()=>{
      }
      nowPlaying.attempt=data.attempt
     }
+    if(!running(data.state)&&running(current.state))Preferences.capturePlayer()
     current=data
     sync()
    }catch(error){
@@ -355,7 +359,12 @@ const LocalPlayer=(()=>{
   const rows=box.querySelector('fieldset'),status=box.querySelector('[role=status]')
   const clear=()=>rows.querySelectorAll('input[type=password]').forEach(input=>input.value='')
   profile.closest('dialog')?.addEventListener('close',clear,{once:true})
-  update()
+  Preferences.ready().then(()=>update())
+  box.resetProviders=async()=>{
+   for(const item of rows.querySelectorAll('[data-provider]')){
+    if(!item.querySelector('input').checked)await update('subtitle-enabled',{id:item.dataset.provider,enabled:true})
+   }
+  }
   async function update(action='subtitle-settings',value){
    rows.disabled=true
    status.textContent=value?'Saving…':'Loading…'
@@ -364,6 +373,7 @@ const LocalPlayer=(()=>{
     const response=await request(action,value,crypto.randomUUID())
     if(!response.ok)throw Error()
     const {providers}=await response.json()
+    if(action==='subtitle-enabled')Preferences.remember({['subtitle_'+value.id]:value.enabled})
     rows.replaceChildren(...providers.map(row))
     status.textContent=providers.some(p=>p.enabled&&(!p.requiresKey||p.saved))?
      (value?'Settings saved.':''):'No providers ready. Embedded tracks and local files still work.'

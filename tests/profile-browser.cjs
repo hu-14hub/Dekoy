@@ -28,7 +28,7 @@ const {chromium}=require('playwright-core')
   await a.addInitScript(()=>{
    if(sessionStorage.seed)return
    sessionStorage.seed='1'
-   const mock={wanoList:[0,8],wanoRecent:[0],'dekoy:profile':{name:'Guest',avatar:21,banner:154587,bannerY:40,goal:6},
+   const mock={'dekoy:settings:v1':{top:'Trending',sound:false,subtitle_wyzie:false,quality:'720p',privateKey:'must-not-travel'},wanoList:[0,8],wanoRecent:[0],'dekoy:profile':{name:'Guest',avatar:21,banner:154587,bannerY:40,goal:6},
     'dekoy:playback-source':{source:'torrent'},'dekoy:smart-providers':['nyaa'],'dekoy:autoplay':false,
     'dekoy:activity':{'2026-1-1':600},'dekoy:progress:21':{episodes:{892:{position:83.125,duration:1440,done:false}},latest:892,arc:true,updated:456,newEpisode:892},
     'dekoy:progress:199':{episodes:{1:{position:0,duration:1200,done:true}},waiting:2,checkAfter:2000000000000,updated:500}}
@@ -42,6 +42,8 @@ const {chromium}=require('playwright-core')
   const file=path.join(root,'portable.json')
   await dl.saveAs(file)
   const data=JSON.parse(fs.readFileSync(file))
+  assert.deepEqual(data.settings,{top:'Trending',sound:false,subtitle_wyzie:false,quality:'720p'})
+  assert(!JSON.stringify(data).includes('must-not-travel'))
   assert.equal(data.version,2);assert.equal(data.progress.find(x=>x.id===21).episodes[892].position,83.125)
   assert.equal(data.progress.find(x=>x.id===199).waiting,2)
   assert.deepEqual(data.list,[21,199]);assert.equal(data.profile.goal,6);assert.equal(data.activity['2026-1-1'],600)

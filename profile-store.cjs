@@ -2,6 +2,11 @@
 const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto')
 const {clean,maxBytes}=require('./profile-format.js')
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex')
+// The entire library stays a single conflict domain. Settings merge independently.
+function preferenceBase(data){
+ const {settings={},autoplay,playback,providers,...library}=data
+ return {library:digest(JSON.stringify(library)),preferences:{...settings,autoplay,playback,providers}}
+}
 function openProfiles(root){
  if(!root||!path.isAbsolute(root))throw Error('Missing user storage')
  const dir=path.join(root,'Dekoy','Profiles')
@@ -17,7 +22,20 @@ function openProfiles(root){
   db.exec('PRAGMA busy_timeout=2500; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;')
   db.exec('BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS profiles(owner TEXT PRIMARY KEY,revision INTEGER NOT NULL,current TEXT NOT NULL,previous TEXT,changed INTEGER NOT NULL,cloud_rev INTEGER NOT NULL DEFAULT 0,cloud_hash TEXT) STRICT; PRAGMA user_version=1; COMMIT;')
  }catch(e){db.close();throw e}
+ // Keep a compact three-way merge base. Older SQLite files remain readable.
+ db.exec('CREATE TABLE IF NOT EXISTS preference_base(owner TEXT PRIMARY KEY, remote INTEGER NOT NULL, base TEXT NOT NULL) STRICT')
  const row=db.prepare('SELECT * FROM profiles WHERE owner=?')
+ const baseRow=db.prepare('SELECT * FROM preference_base WHERE owner=?')
+ const setBase=db.prepare('INSERT OR REPLACE INTO preference_base(owner,remote,base) VALUES(?,?,?)')
+ function base(owner){
+  const r=row.get(owner)
+  if(!r?.cloud_rev)return null
+  if(r.cloud_hash===digest(r.current))return preferenceBase(clean(JSON.parse(r.current)))
+  const prior=baseRow.get(owner)
+  if(prior?.remote===r.cloud_rev)return JSON.parse(prior.base)
+  if(r.previous&&digest(r.previous)===r.cloud_hash)return preferenceBase(clean(JSON.parse(r.previous)))
+  return null
+ }
  function get(owner){
   const r=row.get(owner)
   return r?{revision:r.revision,data:clean(JSON.parse(r.current)),remote:r.cloud_rev,synced:r.cloud_hash===digest(r.current)}:
@@ -30,6 +48,9 @@ function openProfiles(root){
    const old=row.get(owner)
    if(old?.current!==payload){
     if((old?.revision??0)!==revision)throw Object.assign(Error('Version conflict'),{status:409})
+    if(old?.cloud_rev&&old.cloud_hash===digest(old.current)){
+     setBase.run(owner,old.cloud_rev,JSON.stringify(preferenceBase(clean(JSON.parse(old.current)))))
+    }
     if(!old)db.prepare('INSERT INTO profiles(owner,revision,current,changed) VALUES(?,1,?,?)').run(owner,payload,Date.now())
     else db.prepare('UPDATE profiles SET previous=current,current=?,revision=revision+1,changed=? WHERE owner=?').run(payload,Date.now(),owner)
    }
@@ -44,7 +65,7 @@ function openProfiles(root){
   if(!r||r.revision!==revision||!db.prepare('UPDATE profiles SET cloud_rev=?,cloud_hash=? WHERE owner=? AND revision=? AND cloud_rev<=?')
     .run(remote,digest(r.current),owner,revision,remote).changes)throw Error('Concurrent profile edit')
  }
- return {get,put,acknowledge,close:()=>db.close()}
+ return {get,put,base,acknowledge,close:()=>db.close()}
 }
 function endpoint(root,options){
  let store,accounts
@@ -77,4 +98,4 @@ function endpoint(root,options){
  }
  return {handle,close:()=>store?.close()}
 }
-module.exports={openProfiles,endpoint}
+module.exports={openProfiles,endpoint,preferenceBase}

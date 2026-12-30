@@ -105,10 +105,10 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
 }
 // Share the native player's [Subtitles] preference without changing its other rows.
 // Windows profile files are either single-byte or BOM-prefixed UTF-16LE.
-async function syncPreference(enabled){
+async function syncPreference(enabled,root){
  if(enabled!==undefined&&typeof enabled!=='boolean')throw Error('Invalid AutoSync preference')
  const fs=require('node:fs/promises')
- const dir=path.join(process.env.LOCALAPPDATA,'Dekoy')
+ const dir=path.join(root,'Dekoy')
  const file=path.join(dir,'subtitles.ini')
  let bytes
  try{bytes=await fs.readFile(file)}catch(error){
@@ -143,7 +143,8 @@ async function syncPreference(enabled){
  return next
 }
 function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent){
- const settings=process.argv.includes('--desktop')?require('./streaming/subtitle-settings.cjs').createSubtitleSettings():null
+ const root=process.env.LOCALAPPDATA
+ const settings=process.argv.includes('--desktop')?require('./streaming/subtitle-settings.cjs').createSubtitleSettings(root):null
  let syncQueue=Promise.resolve()
  const releaseLookup=discovery??createMultiProvider()
  let torrent=null
@@ -360,12 +361,12 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    return require('node:child_process').execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:3500},(err,out)=>reply(200,{metered:/^(Fixed|Variable)$/i.test(out.trim())}))
   }
   if(action==='preferences'){
-   const task=syncQueue.then(()=>require('./player-preferences.cjs').preferences(value))
+   const task=syncQueue.then(()=>require('./player-preferences.cjs').preferences(value,root))
    syncQueue=task.catch(()=>{})
    try{return reply(200,await task)}catch{return reply(400,{message:'Player settings unavailable.'})}
   }
   if(settings&&action==='sync-preference'){
-   const task=syncQueue.then(()=>syncPreference(value))
+   const task=syncQueue.then(()=>syncPreference(value,root))
    syncQueue=task.catch(()=>{})
    try{return reply(200,{mode:await task})}
    catch{return reply(400,{message:'AutoSync preference unavailable.'})}

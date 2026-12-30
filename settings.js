@@ -2,56 +2,96 @@
 const Preferences=(()=>{
 const icons=['M5 5q0-2 2-1l13 8-13 8q-2 1-2-1Z','M4 4h16q2 0 2 2v11q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM8 22h8','M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM10 10a3 3 0 1 0 0 4M19 10a3 3 0 1 0 0 4','M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0','M3 9v6M7 5v14M12 2v20M17 6v12M21 9v6','M3 3h18v14H8l-5 4ZM7 8h10M7 12h6','M2 5h20v14H2ZM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 14h10']
 const names=['Playback','Video quality','Audio & subtitles','Appearance','Smart Stream','Subtitle providers','Keyboard shortcuts']
-const groups=[
-[['Starting playback',['resume','Rewind on resume','Replay a few seconds to catch the last line.','Off|5 seconds|10 seconds|15 seconds|30 seconds'],['full','Start in fullscreen','',false],['skip','Seek interval','Choose how far each skip moves.','10 seconds|5 seconds|15 seconds|30 seconds']],
-['Episodes',['auto','Autoplay next episode','',true],['count','Next episode countdown','','5 seconds|10 seconds|15 seconds|30 seconds'],['intro','Opening credits','When timing is available.','Show skip button|Skip automatically|Always play'],['ending','Ending credits','','Show skip button|Skip automatically|Always play'],['stop','Stop after','Pause a long viewing session.','Never|1 episode|2 episodes|3 episodes|5 episodes']]],
-[['Picture',['hdr','Cinematic HDR','Enhance SDR highlights, even with Windows HDR off.',false],['anime','Anime4K','Choose the default upscaling preset.','Off|Automatic|Performance|Balanced|Quality|Ultra'],['fit','Video framing','Fill may crop the edges.','Fit|Fill']],
-['Streaming',['quality','Preferred resolution','Prefer this resolution when Smart Stream ranks releases.','1080p|Automatic|720p|2160p']]],
-[['Language preferences',['audio','Audio language','Use this track when available.','Original|Japanese|English|Arabic'],['sub','Subtitle language','Use this track when available.','Automatic|Arabic|English|Off|Japanese|Spanish|Portuguese|French|German|Italian|Chinese|Korean|Russian|Hindi|Turkish|Indonesian|Thai|Vietnamese|Dutch|Polish|Persian'],['sync','Arabic AutoSync','Correct subtitle timing when dialogue drifts.',true]],
-['Subtitle appearance',['font','Font','','Segoe UI|Arial|Georgia|Consolas'],['size','Text size','','Medium|Small|Large|Extra large'],['color','Text color','','White|Ivory|Yellow|Cyan'],['outline','Outline','','Medium|None|Thin|Heavy'],['bg','Dark background','Improve contrast on bright scenes.',false],['position','Position','','Bottom|Raised|Middle|High']]],
-[['Browsing',['spoiler','Hide spoilers','Blur artwork for unwatched episodes.',false],['plot','Hide episode summaries','Reveal each summary after watching.',false],['title','Title language','','English|Romaji|Original']],
-['Motion',['opening','Startup animation','Play the DEKOY logo when the app opens.',true],['motion','Reduce motion','Limit transitions and animated effects.',false]]],
-[['Source',['source','Default source','','Automatic|Smart Stream (P2P)']],['Providers',...['TsukiHime','AnimeTosho','Nyaa','nekoBT'].map(n=>[n,n,'',true])]],
-[['Arabic subtitles',...['OpenSubtitles','AnimeTosho','SubDL','SubSource','Wyzie'].map(n=>['key'+n,n,'',true])]],
-[['Cinema Player',...Object.entries({'Play or pause':'Space / K','Fullscreen':'F11','Video output':'H','Subtitles':'C','Open local subtitles':'L','Cycle Anime4K':'F5','Playback statistics':'D','Reset subtitle timing':'Backspace'}).map(([n,k])=>[n,n,'',null,k])]]]
-
 icons.push('M3 11 12 3l9 8v10h-6v-7H9v7H3Z','M4 17h16l-2-4V9a6 6 0 0 0-12 0v4ZM10 21h4M12 2v1','M3 6Q12 0 21 6v12q-9 6-18 0ZM3 6q9 6 18 0M3 12q9 6 18 0')
 names.push('Home & library','Notifications','Storage & network')
-groups.push(
-[['Home screen',['start','Open DEKOY on','','Home|My List|Discover|Profile'],['hero','Featured banner','Show a featured series at the top of Home.',true],['rotate','Rotate featured titles','','Every 10 sec|Every 20 sec|Off'],['top','First row','Choose what appears below the banner.','Continue Watching|My List|Trending'],['progress','Show progress bars','',true],['scores','Show ratings on cards','',true]],
-['My List',['sort','Default order','','Recently added|Title A–Z|Highest rated'],['hide','Hide completed series','Keep finished titles in your library.',false],['watched','Mark episodes watched at','','100%|80%|90%|95%']]],
-[['New episodes',['alerts','Episode reminders','In-app alerts for My List while DEKOY is open.',false],['when','Remind me','','At release|15 min before|1 hour before'],['season','New season announcements','Upcoming sequels linked to titles in My List.',false],['sound','Notification sound','',false]]],
-[['Temporary storage',['limit','Cache limit','Remove the oldest cached artwork first.','5 GB|2 GB|10 GB|20 GB'],['clean','Clear cache on exit','Keep watch history, saved titles and local videos.',false],['images','Cache artwork','Reuse posters and banners across sessions.',true]],
-['Network',['cap','Download speed limit','Applies to Smart Stream downloads.','Unlimited|2 MB/s|5 MB/s|10 MB/s'],['meter','Pause automatic loading on metered networks','Ask before streaming the next episode.',true],['buffer','Startup buffer','Approximate Smart Stream duration before playback.','Automatic|10 seconds|20 seconds|30 seconds']]],
-)
 names.push('Account','Library backup')
 icons.push('M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 7 0 0 1 16 0','M4 15v5h16v-5M12 3v13M6 10l6 6 6-6')
-groups.push([],[])
-const key='dekoy:settings:v1'
-const values={},defaults={},allowed={}
-for(const section of groups)for(const [, ...items] of section)for(const [id,,,options] of items){
- if(options===null)continue
- allowed[id]=typeof options==='string'?options.split('|'):[options,!options]
- defaults[id]=allowed[id][0]
-}
-Object.assign(values,defaults)
+const {groups,key,defaults,allowed}=SettingsSchema
+const values={...defaults,...SettingsSchema.read(ProfileCache.store)}
 try{
- const stored=JSON.parse(ProfileCache.store.getItem(key)||'{}')
- for(const id in allowed)if(allowed[id].includes(stored?.[id]))values[id]=stored[id]
  values.auto=ProfileCache.store.getItem('dekoy:autoplay')!=='false'
 }catch{}
 const nativeKeys=['hdr','anime','fit','skip','count','intro','ending','audio','sub','font','size','color','outline','bg','position']
 const local=location.hostname==='127.0.0.1'
 let pending=Promise.resolve()
-function native(change){
- const job=pending.then(async()=>{
-  const r=await fetch('/player',{method:'POST',headers:{'Content-Type':'application/json','X-Dekoy-Session':crypto.randomUUID()},body:JSON.stringify({v:1,action:'preferences',value:change}),signal:AbortSignal.timeout(5000)})
-  if(!r.ok)throw Error()
-  return r.json()
- })
+async function player(action,value){
+ const r=await fetch('/player',{method:'POST',headers:{'Content-Type':'application/json','X-Dekoy-Session':crypto.randomUUID()},body:JSON.stringify({v:1,action,value}),signal:AbortSignal.timeout(5000)})
+ if(!r.ok)throw Error('Player preferences unavailable')
+ return r.json()
+}
+function enqueue(fn){
+ const job=pending.then(fn)
  pending=job.catch(()=>{})
  return job
 }
+const native=change=>enqueue(()=>player('preferences',change))
+// Store only actual edits. Opening Settings must never publish this PC's defaults.
+function remember(change){
+ const store=ProfileCache.store
+ const before=SettingsSchema.read(store)
+ const next=SettingsSchema.clean({...before,...change})
+ if(JSON.stringify(before)===JSON.stringify(next))return
+ store.setItem(key,JSON.stringify(next))
+ ProfileMirror.schedule()
+}
+const desktop=location.origin==='http://127.0.0.1:4180'
+const guestPlayer='dekoy:guest-player',appliedKey='dekoy:applied-player'
+async function readPlayer(){
+ const state=await player('preferences')
+ state.sync=(await player('sync-preference')).mode!==2
+ const {providers}=await player('subtitle-settings')
+ for(const {id,enabled} of providers)state['subtitle_'+id]=enabled
+ return SettingsSchema.clean(state)
+}
+async function restore(){
+ const store=ProfileCache.store
+ const saved=SettingsSchema.read(store)
+ const guest=localStorage.getItem(guestPlayer)
+ if(!guest&&!Object.keys(saved).length)return
+ const current=await readPlayer()
+ if(ProfileCache.scope&&!guest)localStorage.setItem(guestPlayer,JSON.stringify(current))
+ const baseline=!ProfileCache.scope&&guest?SettingsSchema.clean(JSON.parse(guest)):{}
+ const previous=JSON.parse(store.getItem(appliedKey)||'{}')
+ const changes={},target={...baseline,...saved}
+ for(const id of nativeKeys){
+  // Keep adjustments made from the native player since the last successful apply.
+  if(previous[id]===saved[id]&&Object.hasOwn(saved,id)&&current[id]!==previous[id]&&!Object.hasOwn(baseline,id)){
+   target[id]=current[id]
+   values[id]=current[id]
+   remember({[id]:current[id]})
+  }
+  if(Object.hasOwn(target,id)&&current[id]!==target[id])changes[id]=target[id]
+ }
+ if(Object.keys(changes).length)await player('preferences',changes)
+ if(target.sync!==undefined&&target.sync!==current.sync)await player('sync-preference',target.sync)
+ for(const [id,enabled] of Object.entries(target)){
+  if(id.startsWith('subtitle_')&&current[id]!==enabled)await player('subtitle-enabled',{id:id.slice(9),enabled})
+ }
+ store.setItem(appliedKey,JSON.stringify({...current,...target}))
+ if(!ProfileCache.scope&&guest)localStorage.removeItem(guestPlayer)
+}
+function recordApplied(state){
+ const store=ProfileCache.store
+ const last=JSON.parse(store.getItem(appliedKey)||'{}')
+ store.setItem(appliedKey,JSON.stringify({...last,...SettingsSchema.clean(state)}))
+}
+function capturePlayer(){
+ if(!desktop)return
+ return native().then(state=>{
+  const changed={}
+  for(const id of nativeKeys)if(allowed[id].includes(state[id])&&state[id]!==values[id])changed[id]=values[id]=state[id]
+  remember(changed)
+  recordApplied(state)
+ }).catch(()=>{})
+}
+async function preserveGuest(){
+ if(!desktop||ProfileCache.scope)return
+ await pending
+ const state=await readPlayer().catch(()=>null)
+ if(state)localStorage.setItem(guestPlayer,JSON.stringify(state))
+}
+let unavailable=false
+function initialize(){if(desktop)enqueue(restore).catch(()=>{unavailable=true})}
 function apply(){
  const cl=document.documentElement.classList
  cl.toggle('less-motion',values.motion)
@@ -106,13 +146,16 @@ function save(keys){
   if(id==='sync'&&sync&&!sync.disabled){sync.checked=v;sync.onchange()}
   if(id==='source'&&source){source.value=v==='Automatic'?'auto':'torrent';source.onchange()}
  }
- try{ProfileCache.store.setItem(key,JSON.stringify(values));message('Saved on this device')}
+ try{
+  remember(Object.fromEntries(keys.filter(id=>id!=='sync'&&!id.startsWith('subtitle_')).map(id=>[id,values[id]])))
+  message(ProfileCache.scope?'Saved · sync queued':'Saved on this device')
+ }
  catch{message('Saved for this session only')}
  apply()
  if(keys.includes('sound'))Reminders.enableSound()
  if(keys.some(id=>['images','limit','clean'].includes(id)))Artwork.configure(values)
  if(keys.some(id=>['alerts','season','when'].includes(id)))Reminders.refresh()
- if(local&&Object.keys(changes).length)native(changes).catch(()=>message('Player preferences could not be saved. Please retry.'))
+ if(local&&Object.keys(changes).length)native(changes).then(recordApplied).catch(()=>message('Player preferences could not be saved. Please retry.'))
 }
 const el=s=>root.querySelector(s),icon=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>'
 const assets='art/'
@@ -142,7 +185,9 @@ function reset(p){for(const [, ...items] of groups[p])for(const [key,,,v] of ite
 el('#find').insertAdjacentHTML('afterbegin',icon('M17 17l5 5M19 10.8a8.2 8.2 0 1 1-16.4 0 8.2 8.2 0 1 1 16.4 0'))
 el('aside small').insertAdjacentHTML('afterbegin',icon('M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 7v6l4 2'))
 el('#reset').insertAdjacentHTML('afterbegin',icon('M3 11a9 9 0 1 1 2 7M3 4v7h7'))
-el('#reset').onclick=()=>{for(const [, ...items] of groups[page])for(const [id] of items)edited.add(id);reset(page);save(groups[page].flatMap(([, ...items])=>items.map(x=>x[0])));if(page===4)host.querySelector('[data-all]').click();render()}
+el('#reset').onclick=()=>{for(const [, ...items] of groups[page])for(const [id] of items)edited.add(id);reset(page);save(groups[page].flatMap(([, ...items])=>items.map(x=>x[0])));if(page===4)host.querySelector('[data-all]').click()
+ if(page===5)host.querySelector('.subtitle-providers')?.resetProviders?.()
+ render()}
 function preview(){
 const v=values,ar=['Arabic','Automatic'].includes(v.sub),enabled=v.sub!=='Off'
 for(let key of ['count','sync','font','size','color','outline','bg','position']){let c=el('#id'+key);if(c)c.disabled=key==='count'?!v.auto:key==='sync'?!ar||!sync||sync.disabled:!enabled}
@@ -155,7 +200,7 @@ if(el('#change'))el('#change').onclick=()=>{scene=(scene+1)%art.length;preview()
 }
 function render(){
 const q=query.value.trim().toLowerCase()
-el('h2').textContent=q?'Search results':names[page];el('#reset').hidden=!!q;el('#reset').style.display=q||page===6?'none':'flex'
+el('h2').textContent=q?'Search results':names[page];el('#reset').hidden=!!q;el('#reset').style.display=q||page===6||page>=10?'none':'flex'
 nav.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-current',!q&&+b.dataset.page===page))
 rows.innerHTML='';el('.layout').classList.toggle('wide',!!q||page===4||page===5||page===6||page>=10);if(page===5||page>=10)el('#reset').style.display='none'
 let first=-1
@@ -203,10 +248,12 @@ query.oninput=render
 render()
 if(local)native().then(state=>{
  for(const id of nativeKeys)if(allowed[id].includes(state[id])&&!edited.has(id))values[id]=state[id]
+ if(unavailable)message('Could not apply synced player settings. Reopen DEKOY to retry.')
  if((query.value||page<3)&&!edited.size)render()
 }).catch(()=>message('Player preferences unavailable'))
 const edited=new Set()
 root.addEventListener('change',e=>edited.add(e.target.id.slice(2)),true)
 }
-return {values,mount,title,library,ready:()=>pending,native}
+return {values,mount,title,library,initialize,ready:()=>pending,native,remember,preserveGuest,capturePlayer,
+ get unavailable(){return unavailable}}
 })()

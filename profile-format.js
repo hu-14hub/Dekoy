@@ -1,5 +1,6 @@
 // Portable fields only. Shared by the renderer, SQLite and the optional account adapter.
 const ProfileFormat=(()=>{
+ const schema=typeof module!=='undefined'?require('./settings-schema.js'):SettingsSchema
  const maxBytes=8*1024*1024
  function need(ok){if(!ok)throw new Error('Invalid library record')}
  const positive=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647
@@ -63,6 +64,11 @@ const ProfileFormat=(()=>{
    if(data.playback!=null){
     need(['auto','torrent'].includes(data.playback.source))
     out.playback={source:data.playback.source}
+   }
+   if(data.settings!=null){
+    need(object(data.settings))
+    const settings=schema.clean(data.settings)
+    if(Object.keys(settings).length)out.settings=settings
    }
    if(data.providers!=null){
     need(Array.isArray(data.providers)&&data.providers.length>0&&data.providers.every(p=>['tsukihime','animetosho','nyaa','nekobt'].includes(p)))
