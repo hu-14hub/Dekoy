@@ -7,9 +7,17 @@ const desktop=process.argv.includes('--desktop')
 const port=desktop?4180:4178
 const origin=`http://${host}:${port}`
 const types={ttf:'font/ttf',html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg',png:'image/png',svg:'image/svg+xml',webp:'image/webp'}
-function createDekoyServer(player=require('./player-process.cjs').createPlayer()){
+function createDekoyServer(player=require('./player-process.cjs').createPlayer(),options){
+ const profiles=desktop?require('./profile-store.cjs').endpoint(process.env.LOCALAPPDATA,options):null
  const server=http.createServer((req,res)=>{
   if(req.headers.host!==host+':'+req.socket.localPort)return res.writeHead(403).end()
+  if(profiles&&req.method==='GET'&&req.url.split('?')[0]==='/account-confirmed'){
+   // Never redeem, echo or persist a browser callback. Authentication stays in the app.
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+    'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"})
+   return res.end('<!doctype html><title>DEKOY</title><h1>Return to DEKOY</h1><p>Sign in with your email and password in Profile → Settings → Account. If your link expired, request another confirmation.</p>')
+  }
+  if(profiles&&req.url==='/profile')return profiles.handle(req,res)
   if(req.url==='/player')return player.handle(req,res)
   const name=req.url.split('?')[0].slice(1)||'index.html'
   const fail=()=>res.writeHead(404).end()
@@ -21,6 +29,7 @@ function createDekoyServer(player=require('./player-process.cjs').createPlayer()
   })
  })
  server.on('close',player.stop)
+ if(profiles)server.on('close',profiles.close)
  return server
 }
 module.exports={createDekoyServer}

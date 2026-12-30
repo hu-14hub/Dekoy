@@ -35,7 +35,7 @@ const isWano=i=>i===0&&features===offlineFeatures
 let page,slide=0,timer,opener,limited=false
 function read(key){
  try{
-  const value=JSON.parse(localStorage.getItem(key)||'[]')
+  const value=JSON.parse(ProfileCache.store.getItem(key)||'[]')
   if(!Array.isArray(value))throw Error()
   return [...new Set(value.filter(Anime.restore))]
  }catch{limited=true;return []}
@@ -59,7 +59,7 @@ function notify(message,symbol='info'){
  timer=setTimeout(()=>el.classList.remove('visible'),2800)
 }
 function persist(key,value,message,symbol){
- try{localStorage.setItem(key,JSON.stringify(value))}
+ try{ProfileCache.store.setItem(key,JSON.stringify(value));ProfileMirror.schedule()}
  catch{limited=true;symbol='warning';message='Storage unavailable. Changes last until you reload.'}
  if(message)notify(message,symbol)
 }
@@ -524,6 +524,8 @@ function record(i){
 function profileSettings(){
  if(modal.open&&modal.querySelector('.studio'))return modal.close()
  const links=[
+  ['settings-account','Account','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 7 0 0 1 16 0'],
+  ['settings-backup','Library backup','M4 15v5h16v-5M12 3v13M6 10l6 6 6-6'],
   ['settings-stream','Smart Stream','M4 9v6M8 5v14M12 2v20M16 6v12M20 9v6'],
   ['settings-subtitles','Subtitle providers','M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M10 10a2.5 3 0 1 0 0 4M18 10a2.5 3 0 1 0 0 4'],
  ]
@@ -539,6 +541,8 @@ function profileSettings(){
   <div class="studio-body">
    <p role="status" hidden>No matching settings. Try “source” or “subtitles”.</p>
    <section aria-label="Playback" data-find="playback video autoplay sync arabic source"></section>
+   <section id="settings-account" data-find="account login register cloud sign in"></section>
+   <section id="settings-backup" data-find="backup library export import profile restore"></section>
    <section id="settings-stream" data-find="torrent p2p"><div class="studio-heading"><h3>Smart Stream</h3><button data-all>Enable all</button></div>
     <p>Choose which providers DEKOY checks for each episode.</p>
     <div class="provider-options-grid"></div>
@@ -554,6 +558,8 @@ function profileSettings(){
  const search=root.querySelector('input')
  const targets=buttons.map(b=>root.querySelector('#'+b.getAttribute('aria-controls')))
  LocalPlayer.mount(root)
+ LibraryTransfer.mount(root.querySelector("#settings-backup"))
+ AccountUI.mount(root.querySelector("#settings-account"))
  let requested
  modal.scrollTop=0
  function update(){

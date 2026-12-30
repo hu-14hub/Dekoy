@@ -60,4 +60,6 @@ function createKeyStore(root=process.env.LOCALAPPDATA){
  }
  return {get,set,has,remove:async id=>fs.rm(file(id),{force:true})}
 }
-module.exports={createKeyStore}
+module.exports={createKeyStore,
+ protectSession:bytes=>transform('Protect','account-session-v1',bytes),
+ unprotectSession:bytes=>transform('Unprotect','account-session-v1',bytes)}

@@ -7,16 +7,16 @@ const LocalPlayer=(()=>{
  let panel,token,timer,queue=Promise.resolve(),current={state:'idle'}
  const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
  let autoplay=true,follow,transition,lastSettings,selectPlaying
- try{autoplay=localStorage.getItem('dekoy:autoplay')!=='false'}catch{}
+ try{autoplay=ProfileCache.store.getItem('dekoy:autoplay')!=='false'}catch{}
  const providers={tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT'}
  const playbackKey='dekoy:playback-source'
  let preferred='auto'
  try{
-  const raw=localStorage.getItem(playbackKey)
+  const raw=ProfileCache.store.getItem(playbackKey)
   if(raw){
    if(JSON.parse(raw)?.source==='torrent')preferred='torrent'
    const current=JSON.stringify({source:preferred})
-   if(raw!==current)localStorage.setItem(playbackKey,current)
+   if(raw!==current)ProfileCache.store.setItem(playbackKey,current)
   }
  }catch{}
  function mountPlaybackSettings(profile){
@@ -43,7 +43,7 @@ const LocalPlayer=(()=>{
   }
   function save(key,value){
    try{
-    localStorage.setItem(key,value)
+    ProfileCache.store.setItem(key,value);ProfileMirror.schedule()
     status.textContent='Playback settings saved.'
    }catch{status.textContent='Saved for this session only.'}
   }
@@ -84,7 +84,7 @@ const LocalPlayer=(()=>{
  const all=Object.keys(providers)
  let enabled=all
  try{
-  const saved=JSON.parse(localStorage.getItem(providerKey))
+  const saved=JSON.parse(ProfileCache.store.getItem(providerKey))
   const valid=all.filter(id=>Array.isArray(saved)&&saved.includes(id))
   if(valid.length)enabled=valid
  }catch{}
@@ -107,7 +107,7 @@ const LocalPlayer=(()=>{
   function save(ids){
    enabled=ids
    sync()
-   try{localStorage.setItem(providerKey,JSON.stringify(ids))}
+   try{ProfileCache.store.setItem(providerKey,JSON.stringify(ids));ProfileMirror.schedule()}
    catch{notify('Saved for this session only.')}
   }
   menu.onchange=()=>save(boxes.filter(box=>box.checked).map(box=>box.value))
@@ -399,7 +399,7 @@ const LocalPlayer=(()=>{
   }
  }
  function mount(profile){
-  const [playback,streams,subtitles]=profile.querySelectorAll('[data-find]')
+  const [playback,streams,subtitles]=profile.querySelectorAll('[data-find]:not(#settings-backup):not(#settings-account)')
   streams.querySelector('.provider-options-grid').innerHTML=all.map(id=>
    `<label><span aria-hidden="true">${providers[id][0]}</span>${providers[id]}<input type="checkbox" value="${id}"></label>`).join('')
   providerSettings(streams)

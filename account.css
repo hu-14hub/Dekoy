@@ -1,0 +1,11 @@
+#settings-account p,#settings-account strong {overflow-wrap:anywhere;line-height:1.5}
+#settings-account p {font-size:14px;color:#bebec7;margin:8px 0 14px}
+#settings-account form {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+#settings-account label {display:grid;gap:6px;font-size:13px;min-width:0}
+#settings-account input {box-sizing:border-box;width:100%;min-width:0;border:1px solid #ffffff24;background:#141419;color:#fff;border-radius:9px;font:inherit;padding:11px}
+#settings-account .account-actions {display:flex;flex-wrap:wrap;gap:10px;grid-column:1/-1}
+#settings-account button {font:inherit;font-size:14px;font-weight:700;border:0;border-radius:10px;padding:10px 16px;background:#28282e;color:white;cursor:pointer}
+#settings-account button:first-child {color:#15151a;background:white}
+#settings-account button:disabled {opacity:.6;cursor:wait}
+#settings-account :focus-visible {outline:2px solid #afd3ff;outline-offset:2px}
+#settings-account [hidden]{display:none!important}

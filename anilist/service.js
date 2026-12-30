@@ -23,7 +23,7 @@ const Anime=(()=>{
  function remember(i){
   if(ids.includes(i))return
   const c=catalog[i]
-  try{localStorage.setItem('dekoy:card:'+i,JSON.stringify({
+  try{ProfileCache.store.setItem('dekoy:card:'+i,JSON.stringify({
    id:c.aniId,title:c.title,type:'ANIME',genres:c.genres,format:c.format,
    episodes:c.episodes,bannerImage:c.banner,coverImage:{large:c.cover,extraLarge:c.poster},averageScore:c.score,status:c.status,seasonYear:c.year,season:c.season,popularity:c.popularity,trending:c.trending
   }))}catch{}
@@ -32,7 +32,7 @@ const Anime=(()=>{
   if(!Number.isSafeInteger(i)||i<0)return false
   if(catalog[i])return true
   try{
-   const raw=JSON.parse(localStorage.getItem('dekoy:card:'+i))
+   const raw=JSON.parse(ProfileCache.store.getItem('dekoy:card:'+i))
    return MediaModel.valid(raw)&&MediaModel.key(raw.id)===i&&registerAnime(raw)===i
   }catch{return false}
  }
