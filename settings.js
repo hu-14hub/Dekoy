@@ -109,9 +109,10 @@ function library(list){
 }
 function title(item){
  const lang={Original:'native',English:'english',Romaji:'romaji'}[values.title]
- return item.title?.[lang]||item.name
+ const t=item.title
+ return t?.[lang]||t?.english||t?.romaji||t?.native||item.name
 }
-function mount(host){
+function mount(host,initialPage=7){
  const panel=host.querySelector('[slot=stream] .local-player')
  if(panel){
   panel.slot='transport'
@@ -136,7 +137,7 @@ if(source){
 }
 if(auto)values.auto=auto.checked
 if(sync){
- const update=()=>{values.sync=sync.checked;const c=el('#idsync');if(c){c.checked=sync.checked;c.disabled=sync.disabled||!['Automatic','Arabic'].includes(values.sub)}}
+ const update=()=>{values.sync=sync.checked;const c=el('#idsync');if(c){c.checked=sync.checked;updateDependencies()}}
  new MutationObserver(update).observe(sync,{attributes:true,attributeFilter:['disabled']})
 }
 function save(keys){
@@ -166,8 +167,7 @@ const shows=[['154587','Frieren',91],['21519','Your Name',84],['16498','Attack o
 function newView(v){
  const tip=t=>'<div class="note">'+icon('M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M12 11v6M12 7v.3')+'<span>'+t+'</span></div>'
  const banner=(id,name,sub)=>'<div class="banner"><img src="'+assets+id+'.jpg"><b>'+name+'</b><small>'+sub+'</small></div>'
- const disable=(id,test)=>{let c=el('#id'+id);if(c)c.disabled=test}
- disable('rotate',!v.hero);disable('when',!v.alerts);
+
  if(page===7){
  let order=['Continue Watching','My List','Trending'];order=[v.top,...order.filter(t=>t!==v.top)]
  const shelf=name=>{
@@ -180,8 +180,28 @@ function newView(v){
  if(page===9)return '<h3>Cache usage</h3><div id="usage">Checking storage…</div>'+tip('Smart Stream reuses verified video pieces on this device. Clearing the cache removes active video data once playback stops.')
 }
 const nav=el('nav'),query=el('input[type=search]'),rows=el('#rows'),view=el('.preview')
-let page=7,scene=0
+let page=initialPage,scene=0
 const art=['21519','20954','199','154587'],lines=['سنلتقي مجددًا تحت هذه السماء.','لا تخف، أنا هنا معك.','لنَعْبُر الجسر معًا.','ما زالت رحلتنا في بدايتها.'],eng=['We’ll meet again under this sky.','Don’t worry, I’m here with you.','Let’s cross the bridge together.','Our journey has only just begun.']
+const samples={
+ Automatic:lines,Arabic:lines,English:eng,
+ Japanese:['この空の下でまた会おう。','心配しないで、そばにいるよ。','一緒に橋を渡ろう。','旅はまだ始まったばかりだ。'],
+ Spanish:['Volveremos a vernos bajo este cielo.','No te preocupes, estoy contigo.','Crucemos el puente juntos.','El viaje acaba de empezar.'],
+ Portuguese:['Vamos nos rever sob este céu.','Não se preocupe, estou aqui.','Vamos cruzar a ponte juntos.','Nossa jornada só começou.'],
+ French:['On se reverra sous ce ciel.','Ne t’inquiète pas, je suis là.','Traversons le pont ensemble.','Le voyage ne fait que commencer.'],
+ German:['Wir sehen uns hier wieder.','Keine Sorge, ich bin bei dir.','Gehen wir zusammen über die Brücke.','Unsere Reise beginnt gerade erst.'],
+ Italian:['Ci rivedremo sotto questo cielo.','Non temere, sono qui con te.','Attraversiamo il ponte insieme.','Il viaggio è appena iniziato.'],
+ Chinese:['我们会在这片天空下重逢。','别担心，我在你身边。','我们一起过桥吧。','我们的旅程才刚刚开始。'],
+ Korean:['이 하늘 아래서 다시 만나자.','걱정 마, 내가 곁에 있어.','같이 다리를 건너자.','우리 여행은 이제 시작이야.'],
+ Russian:['Мы снова встретимся под этим небом.','Не волнуйся, я рядом.','Давай перейдём мост вместе.','Наш путь только начался.'],
+ Hindi:['हम इस आसमान के नीचे फिर मिलेंगे।','डरो मत, मैं तुम्हारे साथ हूँ।','चलो साथ में पुल पार करें।','हमारा सफ़र अभी शुरू हुआ है।'],
+ Turkish:['Bu göğün altında yine buluşacağız.','Merak etme, yanındayım.','Köprüyü birlikte geçelim.','Yolculuğumuz daha yeni başladı.'],
+ Indonesian:['Kita akan bertemu lagi di sini.','Tenang, aku di sisimu.','Ayo seberangi jembatan bersama.','Perjalanan kita baru dimulai.'],
+ Thai:['เราจะพบกันอีกใต้ฟ้านี้','ไม่ต้องห่วง ฉันอยู่ข้างเธอ','ข้ามสะพานไปด้วยกันเถอะ','การเดินทางของเราเพิ่งเริ่มต้น'],
+ Vietnamese:['Ta sẽ gặp lại dưới bầu trời này.','Đừng lo, tôi ở bên bạn.','Cùng qua cầu nhé.','Hành trình chỉ vừa bắt đầu.'],
+ Dutch:['We zien elkaar hier weer.','Geen zorgen, ik ben bij je.','Laten we samen de brug overgaan.','Onze reis is net begonnen.'],
+ Polish:['Spotkamy się znów pod tym niebem.','Nie martw się, jestem przy tobie.','Przejdźmy razem przez most.','Nasza podróż dopiero się zaczęła.'],
+ Persian:['زیر این آسمان دوباره همدیگر را می‌بینیم.','نگران نباش، کنارت هستم.','بیا با هم از پل بگذریم.','سفر ما تازه شروع شده است.']
+}
 function reset(p){for(const [, ...items] of groups[p])for(const [key,,,v] of items)values[key]=typeof v==='string'?v.split('|')[0]:v}
 const sectionOrder=[7,0,1,2,3,8,4,5,9,6,10,11]
 sectionOrder.forEach(i=>{let n=names[i];if(i===4||i===6||i===10)nav.insertAdjacentHTML('beforeend','<hr>');const btn=document.createElement('button');btn.dataset.page=i;btn.setAttribute('aria-controls','rows');btn.innerHTML=icon(icons[i])+n;
@@ -200,13 +220,22 @@ el('#reset').insertAdjacentHTML('afterbegin',icon('M3 11a9 9 0 1 1 2 7M3 4v7h7')
 el('#reset').onclick=()=>{for(const [, ...items] of groups[page])for(const [id] of items)edited.add(id);reset(page);save(groups[page].flatMap(([, ...items])=>items.map(x=>x[0])));if(page===4)host.querySelector('[data-all]').click()
  if(page===5)host.querySelector('.subtitle-providers')?.resetProviders?.()
  render()}
+function updateDependencies(){
+ const disable=(id,disabled)=>{const field=el('#id'+id);if(field)field.disabled=disabled}
+ disable('rotate',!values.hero)
+ disable('when',!values.alerts)
+ disable('count',!values.auto)
+ disable('sync',!['Arabic','Automatic'].includes(values.sub)||!sync||sync.disabled)
+ for(const id of ['font','size','color','outline','bg','position'])disable(id,values.sub==='Off')
+}
 function preview(){
-const v=values,ar=['Arabic','Automatic'].includes(v.sub),enabled=v.sub!=='Off'
-for(let key of ['count','sync','font','size','color','outline','bg','position']){let c=el('#id'+key);if(c)c.disabled=key==='count'?!v.auto:key==='sync'?!ar||!sync||sync.disabled:!enabled}
+const v=values,enabled=v.sub!=='Off'
+updateDependencies()
+if(query.value.trim()){view.innerHTML='';return}
 if(page>=10){view.innerHTML='';return}
 if(page>=7){view.innerHTML=newView(v);if(page===9)Artwork.display(el('#usage'));return}
 let info=['Choose how episodes start and end. Automatic skips only run when the episode has timing data.','This image approximates the contrast change. The native player handles HDR and upscaling.','Defaults apply to the next video. Styled ASS subtitles may use their own formatting. Press C during playback to adjust subtitles for one episode.','Unwatched episodes stay blurred until watched.','Smart Stream uses P2P. Other peers can see your IP address and receive pieces of the video.','Provider keys stay on this device.','These are the current player shortcuts.'][page]
-let caption='<div class="caption" dir="auto" style="bottom:'+({Bottom:9,Raised:21,Middle:43,High:72}[v.position])+'%;font-size:'+({Small:4,Medium:5,Large:6,'Extra large':7}[v.size])+'cqw;font-family:'+v.font+';color:'+subtitleColors[v.color]+'"><span style="background:'+(v.bg?'#000b':'none')+';-webkit-text-stroke:'+({Medium:.55,Heavy:.85,Thin:.25,None:0}[v.outline])+'cqw black;paint-order:stroke fill">'+(ar?lines[scene]:eng[scene])+'</span></div>'
+let caption='<div class="caption" dir="auto" style="bottom:'+({Bottom:9,Raised:21,Middle:43,High:72}[v.position])+'%;font-size:'+({Small:4,Medium:5,Large:6,'Extra large':7}[v.size])+'cqw;font-family:'+v.font+';color:'+subtitleColors[v.color]+'"><span style="background:'+(v.bg?'#000b':'none')+';-webkit-text-stroke:'+({Medium:.55,Heavy:.85,Thin:.25,None:0}[v.outline])+'cqw black;paint-order:stroke fill">'+(samples[v.sub]?.[scene]??'')+'</span></div>'
 view.innerHTML=(page<4?'<h3>'+['Episode preview','Picture preview','Subtitle preview','Episode artwork'][page]+'</h3><div class="scene"><img class="'+(page===3&&v.spoiler?'blur':'')+'" src="art/'+art[scene]+'.jpg" style="--pos:'+([21,35,50,53][scene])+'%;filter:'+(page===1&&v.hdr?'contrast(1.2) saturate(1.12)':'')+'"><div class="shade"></div>'+(page===2&&enabled?caption:page===0?'<div class="track"></div><div class="next">'+(v.auto?'Next episode in '+v.count:'Autoplay off')+'</div>':'')+'</div><div class="under"><span>'+[v.stop==='Never'?'No episode limit':'Stop after '+v.stop,v.hdr?'Cinematic HDR on':'Cinematic HDR off',enabled?v.sub+' · '+v.font:'Subtitles off',v.spoiler?'Spoilers hidden':'Original artwork'][page]+'</span><button class="link" id="change">'+icon('M3 10a9 9 0 0 1 16-4l2 3M21 3v6h-6M21 14a9 9 0 0 1-16 4l-2-3M3 21v-6h6')+'Change scene</button></div>':'')+'<div class="note">'+icon('M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M12 11v6M12 7v.3')+'<span>'+info+'</span></div>'
 if(el('#change'))el('#change').onclick=()=>{scene=(scene+1)%art.length;preview()}
 }
@@ -236,12 +265,20 @@ if(i===5||i===4){
 for(const [name,...items] of section){
 let html=''
 for(let [k,label,hint,v,key] of items){
-if(q&&![names[i],name,label,hint,String(v)].join(' ').toLowerCase().includes(q))continue
+if(q&&![names[i],name,label,hint,key??String(v)].join(' ').toLowerCase().includes(q))continue
 if(first<0)first=i
 html+='<label class="row"><div><b>'+label+'</b>'+(hint?'<p>'+hint+'</p>':'')+'</div>'+(v===null?'<kbd>'+key+'</kbd>':typeof v==='boolean'?'<input id="id'+k+'" type="checkbox" '+(values[k]?'checked':'')+'>':'<span class="picker"><select class="settings-picker" data-section="'+i+'" id="id'+k+'">'+v.split('|').map(x=>'<option '+(values[k]===x?'selected':'')+'>'+x+'</option>').join('')+'</select>'+icon('M6 9l6 6 6-6')+'</span>')+'</label>'
 }
 if(html)rows.insertAdjacentHTML('beforeend','<section class="group"><h3>'+(q?names[i]+' · ':'')+name+'</h3>'+html+'</section>')
 }})
+// Surface exact keys (including either half of Space / K) above text matches.
+if(q)for(const key of rows.querySelectorAll('kbd')){
+ if(!key.textContent.toLowerCase().split(' / ').includes(q))continue
+ const group=key.closest('.group')
+ group.querySelector('h3').after(key.closest('.row'))
+ rows.prepend(group)
+ break
+}
 for(const field of rows.querySelectorAll('select')){
  const section=field.dataset.section
  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[section]+'"/></svg>'
@@ -252,10 +289,9 @@ for(const field of rows.querySelectorAll('select')){
  }
 }
 if(first<0){rows.innerHTML='<p class="empty">No matching settings.</p>';view.innerHTML='';return}
-if(q){view.innerHTML='';const c=el('#idsync');if(c)c.disabled=!sync||sync.disabled||!['Automatic','Arabic'].includes(values.sub);return}
 preview()
 }
-rows.onchange=e=>{const t=e.target;if(t.getRootNode()!==root)return;const id=t.id.slice(2);values[id]=t.type==='checkbox'?t.checked:t.value;save([id]);if(!query.value)preview()}
+rows.onchange=e=>{const t=e.target;if(t.getRootNode()!==root)return;const id=t.id.slice(2);values[id]=t.type==='checkbox'?t.checked:t.value;save([id]);preview()}
 query.oninput=render
 render()
 if(local)native().then(state=>{

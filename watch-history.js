@@ -123,11 +123,16 @@ const WatchHistory=(()=>{
    for(const tile of document.querySelectorAll('[data-watch^="'+id+'-"]'))paint(id,Number(tile.dataset.watch.split('-').pop()))
   }
  })
- function completed(i){
-  const h=history(i)
-  return h.latest===undefined&&!h.waiting&&Object.values(h.episodes).some(e=>e?.done)
+ function completion(i,h=history(i)){
+  const c=catalog[i],range=h.arc&&episodeRanges[c.aniId]
+  const first=range?range.first:1
+  const total=range?range.last-range.first+1:c.type==='Movie'?1:Number(c.episodes)||0
+  // A missing next episode can also mean the viewer skipped to the finale.
+  let complete=Number.isSafeInteger(total)&&total>0&&!h.waiting&&c.status!=='RELEASING'
+  for(let n=first;complete&&n<first+total;n++)complete=!!h.episodes?.[n]?.done
+  return {total,complete}
  }
- return {entry,latest,bar,save,paint,checkReleases,completed}
+ return {entry,latest,bar,save,paint,checkReleases,completion,completed:i=>completion(i).complete}
 })()
 
 // Episode stills and actions share the episode browser's numbering and playback history.

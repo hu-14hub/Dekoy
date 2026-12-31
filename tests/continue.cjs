@@ -28,7 +28,7 @@ const {createDekoyServer}=require('../serve.cjs')
     WatchHistory.save({i,aniId:catalog[i].aniId,episode:1,numbers:[1,2],index:0,arc:false},780,1440)
    }
   })
-  assert.deepEqual(await p.locator('#personal .collection').evaluateAll(rows=>rows.map(row=>row.dataset.row)),['Continue Watching','Picked for You'])
+  assert.deepEqual(await p.locator('#personal .collection').evaluateAll(rows=>rows.map(row=>row.dataset.row)),['Continue Watching','My List','Picked for You'])
   await p.waitForSelector('.rotation[aria-label="Resume carousel"]')
   for(const section of await p.locator('.collection').all()){
    const toggle=section.locator('.see-all')
@@ -137,7 +137,7 @@ const {createDekoyServer}=require('../serve.cjs')
   assert(await p.evaluate(()=>document.activeElement.matches('.heading button,#brand')))
   assert(await p.evaluate(()=>WatchHistory.entry(0,917).position===72))
   assert(actions.includes('sources'))
-  assert.deepEqual(actions.filter(a=>!['sources','state'].includes(a)),['torrent-prepare','torrent','torrent-prepare'])
+  assert.deepEqual(actions.filter(a=>!['sources','state','playback-cache'].includes(a)),['torrent-prepare','torrent','torrent-prepare'])
   assert.deepEqual(errors,[])
   console.log('Continue Watching layout, progress, keyboard, details, completion, resume, removal and release checks passed')
  }finally{

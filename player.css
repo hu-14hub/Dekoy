@@ -132,9 +132,9 @@ dialog .studio{
 .studio .settings-host .studio-body{margin:0;padding:0 0 1em}
 .settings-host .playback-settings .studio-row:not(:first-child),.settings-host #settings-subtitles>h3{display:none}
 .studio .settings-host h3{font-size:1.25em}
-html.no-progress :is(.watch-line,.progress-line){display:none}
+html.no-progress :is(.watch-line,.progress-line),html.no-progress #dashboard progress{display:none}
 html.no-progress .episode[style*="--played"] strong{background:none}
-html.no-ratings .card-score{display:none}
+html.no-ratings :is(.card-score,.episode-rating,.similar-meta b,.similar-meta b + i){display:none}
 html.hide-stills .episode:not(.done) .thumb img{filter:blur(18px);transform:scale(1.18)}
 html.hide-plots .episode:not(.done) .episode-plot{display:none}
 html.less-motion *,html.less-motion *::before,html.less-motion *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}

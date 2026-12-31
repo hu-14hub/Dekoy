@@ -631,7 +631,7 @@ function profileSettings(){
  if(modal.open&&modal.querySelector('.studio'))return closePage()
  return sectionChange('settings',openSettings)
 }
-function openSettings(){
+function openSettings(initialPage=7){
  show(`<article class="profile studio" aria-label="Settings">
   <span id="dialog-title" hidden>Settings</span><div class="settings-host">
    <section slot="stream" class="studio-body" aria-label="Playback" data-find="playback"></section>
@@ -648,10 +648,11 @@ function openSettings(){
  LocalPlayer.mount(root)
  LibraryTransfer.mount(root.querySelector("#settings-backup"))
  AccountUI.mount(root.querySelector("#settings-account"))
- Preferences.mount(root.querySelector('.settings-host'))
+ Preferences.mount(root.querySelector('.settings-host'),initialPage)
  modal.scrollTop=0
  root.tabIndex=-1
- root.focus({preventScroll:true})
+ const focus=initialPage===10?root.querySelector('.edit-identity'):root
+ ;(focus||root).focus({preventScroll:true})
 }
 modal.onclose=()=>{
  if(!modal.open){

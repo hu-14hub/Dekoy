@@ -101,7 +101,7 @@ async function openEpisodePage(i,arc,resumeEpisode){
   return `<button class="episode" data-watch="${i}-${numbers[n]}" aria-pressed="false" tabindex="-1">
    <span class="thumb"><img loading="lazy" alt="">${ep.minutes?`<small>${Number(ep.minutes)}m</small>`:''}<b class="watch-state"></b></span>
    <span class="ep-text"><strong>${esc(name)}</strong><span class="episode-plot">${esc(ep.summary||'')}</span>
-    <small>${esc([date,ep.rating&&'★ '+ep.rating].filter(Boolean).join('　·　'))}</small></span></button>`
+    <small>${esc(date||'')}${ep.rating?`<span class="episode-rating">${date?'　·　':''}★ ${esc(ep.rating)}</span>`:''}</small></span></button>`
  }).join('')+`<footer>${episodes.some(e=>e.maze)||arc?'TVmaze · CC BY-SA 4.0 · ':''}AniList${!instant?' · AniZip':''}</footer>`
  const buttons=[...rail.querySelectorAll('.episode')]
  const playback=LocalPlayer.episodes(root,c.aniId,{

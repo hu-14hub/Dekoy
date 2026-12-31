@@ -143,7 +143,9 @@ const path=require('node:path')
   const sent=page.waitForRequest(req=>req.url().endsWith('/player')&&req.postDataJSON().action==='torrent')
   await card.click()
   const request=await sent
-  assert.deepEqual(request.postDataJSON().value,{aniId:154587,episode:4})
+  assert.deepEqual(request.postDataJSON().value,{aniId:154587,episode:4,stream:{
+   audio:'',height:1080,cap:0,buffer:0,resumeFraction:0,movie:false,minutes:0
+  }})
   const ring=page.getByRole('progressbar',{name:'Startup buffer'})
   const icons=page.locator('.detail-icons')
   await ring.waitFor()

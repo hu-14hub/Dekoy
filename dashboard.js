@@ -121,9 +121,8 @@ const Dashboard=(()=>{
     const entries=Object.values(h.episodes||{})
     if(!entries.some(e=>e?.done||e?.position>0))continue
     const c=catalog[i],done=entries.filter(e=>e?.done).length
-    const range=h.arc&&episodeRanges[c.aniId]
-    const total=range?range.last-range.first+1:Number(c.episodes)||0
-    list.push({i,c,done,total,updated:Number(h.updated)||0})
+    const {total,complete}=WatchHistory.completion(i,h)
+    list.push({i,c,done,total,complete,updated:Number(h.updated)||0})
    }
   }catch{}
   return list.sort((a,b)=>b.updated-a.updated)
@@ -365,9 +364,8 @@ const Dashboard=(()=>{
   modal.scrollTop=0
   function finish(){
    if(!fromAccount)return modal.close()
-   profileSettings()
-   modal.querySelector('.settings-host').shadowRoot.querySelector('[data-page="10"]').click()
-   modal.querySelector('.edit-identity').focus({preventScroll:true})
+   // Mount Account inside the transition, after the editor is replaced.
+   return sectionChange('settings',()=>openSettings(10))
   }
   form.querySelector('.db-save button').onclick=finish
   input.value=prefs.name||(ProfileCache.scope?'Dekoy member':'Wano Guest')
@@ -463,7 +461,7 @@ const Dashboard=(()=>{
   identity(prefs)
   const streak=activity(today,prefs)
   const series=items.filter(x=>x.c.type!=='Movie')
-  const finished=series.filter(x=>x.total&&x.done>=x.total&&x.c.status!=='RELEASING')
+  const finished=series.filter(x=>x.complete)
   const films=items.filter(x=>x.c.type==='Movie'&&x.done)
   const stats=[
    ['series',sum(series.map(x=>x.done)),'Episodes watched',series.filter(x=>x.done)],
