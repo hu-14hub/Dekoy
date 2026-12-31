@@ -73,7 +73,10 @@ const {chromium}=require('playwright-core')
   const btn=name=>p.getByRole('button',{name,exact:true}).click()
   const fill=(name,value)=>p.fill('#settings-account [name='+name+']',value)
   await p.goto(origin+'#my-list');await open()
-  await btn('Forgot password?');await fill('email',user.email);await btn('Send reset link')
+  await fill('email',user.email)
+  await p.locator('.password-heading').getByRole('button',{name:'Forgot password?'}).click()
+  assert.equal(await p.locator('#settings-account [name=email]').inputValue(),user.email)
+  await btn('Send reset link')
   await p.getByText(/If an account exists/).waitFor();await callback()
   await fill('password','new-secret-1234');await fill('repeat','mismatch-1234');await btn('Save password')
   await p.getByText(/passwords do not match/).waitFor();assert(!reset)
@@ -86,9 +89,9 @@ const {chromium}=require('playwright-core')
    await p.waitForTimeout(350)
    const metrics=await button.evaluate(b=>{
     const rect=b.getBoundingClientRect(),r=b.parentElement.getBoundingClientRect(),img=b.querySelector('img')
-    return [Math.abs(rect.x+rect.width/2-r.x-r.width/2),img.naturalWidth,img.getBoundingClientRect().width]
+    return [Math.abs(rect.x-r.x),Math.abs(rect.width-r.width),img.naturalWidth,img.getBoundingClientRect().width]
    })
-   assert(metrics[0]<1&&metrics[1]===20&&metrics[2]===20,JSON.stringify({width,metrics}))
+   assert(metrics[0]<1&&metrics[1]<1&&metrics[2]===20&&metrics[3]===22,JSON.stringify({width,metrics}))
   }
   await btn('Continue with Google')
   await p.getByText(/Waiting for your browser/).waitFor()

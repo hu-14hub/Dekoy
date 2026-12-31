@@ -246,12 +246,19 @@ const AccountUI=(()=>{
    access.append(f)
    if(mode==='login'){
     const alternatives=document.createElement('div')
-    alternatives.className='buttons alternatives'
+    f.className='signin-form'
+    alternatives.className='alternatives'
+    alternatives.innerHTML='<div class="divider">or</div>'
     const google=control(alternatives,'Continue with Google',()=>start('google'),'google-signin')
     const mark=document.createElement('img')
-    mark.src='logos/google-signin.svg';mark.alt='';mark.width=20;mark.height=20
+    mark.src='logos/google-signin.svg';mark.alt='';mark.width=22;mark.height=22
     google.prepend(mark)
-    control(alternatives,'Forgot password?',()=>{
+    const heading=document.createElement('div')
+    heading.className='password-heading'
+    const label=f.elements.password.closest('.entry').querySelector('label')
+    label.before(heading)
+    heading.append(label)
+    control(heading,'Forgot password?',()=>{
      const current=f.elements.email.value
      const body=screen('Forgot password?','Request a reset link for your DEKOY password. Google passwords are managed by Google.')
      fields(body,[['email','Account email','email']],'Send reset link',({email})=>start('recover',email),()=>mount(el))

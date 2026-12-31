@@ -552,6 +552,7 @@ int wmain(int argc,wchar_t** argv) {
     window.overlay.window=hwnd;
     window.overlay.title=L"Dekoy Player";
     window.bridge.muted=true;
+    window.bridge.volumePreference.file=folder/L"test-volume.ini";
     window.bridge.control(nullptr,hwnd,"heading Test series\tS1 E3");
     window.bridge.control(nullptr,hwnd,"transfer 3 768 42 Test group");
     if (window.bridge.transfer.seeds!=-1) return 11;
@@ -574,5 +575,7 @@ int wmain(int argc,wchar_t** argv) {
     driver.request_stop();
     driver.join();
     DestroyWindow(hwnd);
+    const auto level=GetPrivateProfileIntW(L"Player",L"VolumeTenths",1000,window.bridge.volumePreference.file.c_str());
+    if (level<470 || level>530) return 14;
     return failed || step!=62;
 }

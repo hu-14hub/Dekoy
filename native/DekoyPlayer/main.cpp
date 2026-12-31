@@ -302,7 +302,8 @@ struct Client {
             while (!stop.stop_requested()) {
                 enhancement.update(mpv, hwnd);
                 if (bridge.enabled && !bridge.poll(mpv, hwnd)) break;
-                if (!test && mailbox.dispatch(mpv)) next=video::Clock::now();
+                if (!test && mailbox.dispatch(mpv,bridge.volumePreference)) next=video::Clock::now();
+                bridge.volumePreference.flush();
                 if (!bridge.subtitleToken.empty()) {
                     mailbox.attachArabic(mpv,bridge.subtitleToken,bridge.animeTosho,bridge.subdl,bridge.subsource,bridge.wyzie);
                     bridge.subtitleToken.clear();
@@ -411,8 +412,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     if (resume > 0) option("start", std::to_string(resume).c_str());
     if (window.bridge.enabled) {
         option("pause", window.bridge.paused ? "yes" : "no");
-        option("volume", std::to_string(window.bridge.volume).c_str());
     }
+    option("volume",std::to_string(window.bridge.volumePreference.level/10.).c_str());
     if (test || window.bridge.muted) option("mute", "yes");
     check(mpv_initialize(mpv), "initialize");
 
@@ -463,6 +464,8 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     events.request_stop();
     mpv_wakeup(mpv);
     events.join();
+    // Save even when Next or Close was pressed during the drag debounce.
+    window.bridge.volumePreference.flush(true);
     resume = client.position;
     if (status < 0) throw std::runtime_error("Message loop failed");
     if (window.failure) std::rethrow_exception(window.failure);
@@ -530,6 +533,8 @@ int playEmbedded(HWND host,HANDLE input,HANDLE output,bool source,bool fullscree
     window.bridge.muted = unattended;
     int result = 1;
     try {
+        if (!test && (!unattended || GetEnvironmentVariableW(L"DEKOY_TEST_VOLUME",nullptr,0)))
+            window.bridge.volumePreference.load();
         if (source) {
             auto input = window.bridge.readSource();
             if (input.starts_with("https://") || input.starts_with("http://127.0.0.1:") ||

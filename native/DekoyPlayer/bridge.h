@@ -8,6 +8,36 @@
 #include <charconv>
 #include <string_view>
 
+// Device-local output level, shared by the desktop and standalone players.
+// Store tenths of a percent to match the precision of bridge snapshots.
+struct PlayerVolume {
+    std::filesystem::path file;
+    int saved = 1000, level = 1000;
+    ULONGLONG due = 0;
+
+    void load() {
+        std::wstring root(32768, 0);
+        auto n = GetEnvironmentVariableW(L"LOCALAPPDATA",root.data(),static_cast<DWORD>(root.size()));
+        if (!n || n>=root.size()) return;
+        root.resize(n);
+        file = std::filesystem::path(root) / L"Dekoy" / L"player-volume.ini";
+        auto value = GetPrivateProfileIntW(L"Player",L"VolumeTenths",1000,file.c_str());
+        if (value<=1000) saved=level=static_cast<int>(value);
+    }
+    void changed(double value) {
+        level=static_cast<int>(std::lround(std::clamp(value,0.,100.)*10));
+        due=GetTickCount64()+200;
+    }
+    void flush(bool closing=false) {
+        if (level==saved || file.empty() || (!closing && GetTickCount64()<due)) return;
+        std::error_code ec;
+        std::filesystem::create_directories(file.parent_path(),ec);
+        if (!ec && WritePrivateProfileStringW(L"Player",L"VolumeTenths",std::to_wstring(level).c_str(),file.c_str()))
+            saved=level;
+        else due=GetTickCount64()+5000;
+    }
+};
+
 // The only input is the inherited pipe. No listener, shell, or mpv command passthrough.
 struct Bridge {
     struct Transfer {
@@ -23,6 +53,7 @@ struct Bridge {
     std::atomic<int> navigation{0};
     bool paused = false, muted = false;
     double volume = 100;
+    PlayerVolume volumePreference;
     std::atomic<bool> fullscreen{false};
     std::string pending, stream, series, episode;
 
@@ -184,6 +215,7 @@ struct Bridge {
             check(mpv_set_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &value), "seek");
         } else if (key == "volume" && value <= 100) {
             check(mpv_set_property(mpv, "volume", MPV_FORMAT_DOUBLE, &value), "volume");
+            volumePreference.changed(value);
         } else if (key=="countdown" && value<=1) {
             cues.countdownEnabled=value!=0;
         } else if (key=="cancel-next" && value==1) {

@@ -175,7 +175,9 @@ const LocalPlayer=(()=>{
   const ep=nowPlaying
   if(!ep)return
   if(active(current.state)){
-   lastSettings={volume:current.volume,muted:current.muted,fullscreen:current.fullscreen}
+   // The native player restores volume before loading media. A polled snapshot
+   // here can predate the user's last slider movement.
+   lastSettings={muted:current.muted,fullscreen:current.fullscreen}
    if(!ep.ready){
     if(ep.prepared&&current.state!=='paused')return
     ep.ready=true
@@ -192,7 +194,7 @@ const LocalPlayer=(()=>{
     }
     if(!ep.settings&&prefs.full&&!current.fullscreen)send('fullscreen',true)
     if(ep.settings){
-     for(const key of ['volume','mute','fullscreen']){
+     for(const key of ['mute','fullscreen']){
       const prop=key==='mute'?'muted':key
       if(ep.settings[prop]!==current[prop])send(key,ep.settings[prop])
      }

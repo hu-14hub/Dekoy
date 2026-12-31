@@ -18,7 +18,9 @@ Keep libmpv-2.dll beside the executable. You can also drop one file on the execu
 
 Click the video to toggle playback or double-click for fullscreen. On wide windows the video output, Anime4K and stats panels open at the upper right. Chapter breaks and the buffer appear on timeline hover. The Cinema overlay places play/pause and 10-second jumps in the center. Episode navigation, volume, speed, audio, captions and fullscreen sit below the blue timeline. Use the upper-right X to leave playback.
 
-Move the pointer to show the controls. They fade out after three seconds during playback and stay visible while paused, buffering, dragging, navigating with Tab or choosing a setting. Click or drag the timeline to seek on media with a known, seekable duration. Dragging previews the timestamp and releasing seeks. The volume slider changes the player's volume only.
+Move the pointer to show the controls. They fade out after three seconds during playback and stay visible while paused, buffering, dragging, navigating with Tab or choosing a setting. Click or drag the timeline to seek on media with a known, seekable duration. Dragging previews the timestamp and releasing seeks. DEKOY remembers the last player volume across all episodes and restarts on this device. Windows volume is unchanged.
+
+The desktop and standalone players read `%LOCALAPPDATA%\Dekoy\player-volume.ini` before mpv initializes. Only the volume level is saved, including zero. Mute remains a separate session control. Run `node tests/player-volume.cjs` from the repository root after building the playback fixtures to test fresh player sessions with an isolated preference file.
 
 | Key | Action |
 | --- | --- |

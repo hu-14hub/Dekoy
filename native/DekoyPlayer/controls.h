@@ -331,7 +331,7 @@ public:
     }
     void changed() { tracksDirty = true; }
 
-    bool dispatch(mpv_handle* mpv) {
+    bool dispatch(mpv_handle* mpv, PlayerVolume& volume) {
         std::deque<Action> work;
         {
             std::lock_guard guard(lock);
@@ -396,6 +396,10 @@ public:
                 const char* cmd[] = {"cycle", a.value.c_str(), nullptr};
                 result = mpv_command(mpv,cmd);
             } else result = mpv_set_property_string(mpv,a.key.c_str(),a.value.c_str());
+            if (result>=0 && a.key=="volume") {
+                double level;
+                if (mpv_get_property(mpv,"volume",MPV_FORMAT_DOUBLE,&level)>=0) volume.changed(level);
+            }
             if (a.key == "aid" || a.key == "sid") tracksDirty = true;
             if (result < 0) {
                 client.error = L"Unavailable for this video";
