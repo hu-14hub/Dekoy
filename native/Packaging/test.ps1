@@ -27,7 +27,7 @@ function Confirm-InstalledFiles {
         if ($manifest -notcontains ('Delete "$INSTDIR\vad\'+$name+'"')) { throw "AutoSync file missing from manifest: $name" }
     }
     $shaders=@(Get-ChildItem "$root/native/DekoyPlayer/Anime4K" -File -Filter '*.glsl')
-    if ($shaders.Count -ne 9) { throw 'Unexpected Anime4K source set' }
+    if ($shaders.Count -ne 10) { throw 'Unexpected Anime4K source set' }
     foreach ($shader in $shaders) {
         if ((Get-FileHash "$install/Anime4K/$($shader.Name)").Hash -ne (Get-FileHash $shader.FullName).Hash) {
             throw "Incorrect shader $($shader.Name)"
@@ -37,7 +37,7 @@ function Confirm-InstalledFiles {
         $file=$line.Substring('Delete "$INSTDIR\'.Length).TrimEnd('"')
         if ((Get-FileHash "$install\$file").Hash -ne (Get-FileHash "$stage/$file").Hash) { throw "Mismatch: $file" }
     }
-    Write-Host "AutoSync dependencies, nine Anime4K shaders, shortcut, registration and $($manifest.Count) file hashes passed"
+    Write-Host "AutoSync dependencies, ten shaders, shortcut, registration and $($manifest.Count) file hashes passed"
 }
 if ($VerifyOnly) { Confirm-InstalledFiles; return }
 if ((Test-Path $install) -or (Test-Path $key) -or (Test-Path $link) -or (Get-Process DEKOY -ErrorAction SilentlyContinue)) {

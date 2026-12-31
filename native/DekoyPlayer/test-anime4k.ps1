@@ -39,7 +39,7 @@ try {
     $env:DEKOY_ANIME4K='Automatic'
     $auto=& "$root/bin/DekoyPlayer.exe" --test $still | Out-String
     Write-Host $auto
-    if ($LASTEXITCODE -or $auto -notmatch 'auto_samples=[1-9]\d* switches=[1-9]' -or $auto -notmatch 'tier=1 ') {
+    if ($LASTEXITCODE -or $auto -notmatch 'auto_samples=[1-9]\d* switches=[1-9]' -or $auto -notmatch 'tier=2 ') {
         throw 'Missing automatic selection or GPU timing'
     }
     $env:DEKOY_ANIME4K='1'

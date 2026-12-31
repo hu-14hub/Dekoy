@@ -158,7 +158,12 @@ Missing or empty files disable the entire chain before initialization.
 The nine unmodified MIT-licensed files in Anime4K retain their copyright notices.
 Source: [Anime4K v4.0.1](https://github.com/bloc97/Anime4K/releases/tag/v4.0.1),
 Anime4K_v4.0.zip SHA-256 139CD282086457C5ADC79CAF7B75B8B825091D71C9B54958C18745FEA62D7ED7.
-Each enhancement tier applies Clamp Highlights, Restore CNN and Upscale CNN x2 in order.
+DEKOY’s Anime4K 2.0 adds Dekoy_Refine.glsl alongside the upstream shaders.
+Its MAIN hook reduces compression noise before Clamp Highlights and Restore CNN.
+Upscale CNN x2 runs only when both axes exceed 1.2×. The OUTPUT hook limits
+overshoot, sharpens moderate edges and smooths flat gradients. Warm-color and
+edge masks protect fine facial features. Cinematic HDR 2.1 reduces its own
+detail boost when the chain is active.
 Click the gear beside Audio or press G to open the frosted Anime4K menu.
 A checkmark indicates the applied preset. A dot under the gear indicates enhancement is on.
 Choose a row with the mouse or use Up/Down, Home/End and Enter or Space.
@@ -182,7 +187,7 @@ and the menu header shows the effective tier. Selecting a manual tier ends adapt
 
 The controller compares the video's display dimensions with the current DXGI
 surface, respecting letterboxing and waiting for stable dimensions after resizing.
-Native or downscaled playback uses Off. Upscaling starts at Performance. For
+Downscaling below 99% uses Off. Native playback and upscaling start at Balanced. For
 small increases (up to 1.2x) or sources above 1080p the ceiling is Balanced.
 Larger increases below 1.5x, sources above 720p, or playback above 50 fps
 are capped at Quality. Other upscaling can reach Ultra.
@@ -190,10 +195,10 @@ are capped at Quality. Other upscaling can reach Ultra.
 When enhancement can apply, Automatic samples new frames at most once per 70 ms,
 outside the presentation wait and overlay draw. It polls completed queries
 without blocking. The client compares render time to the source frame budget
-adjusted for speed. After settling, 24 low-cost observations below 32% of
+adjusted for speed. After settling, 12 low-cost observations below 32% of
 budget allow a one-tier increase. Three accumulated high-cost observations
 above 78% or polls with new frame drops lower the tier and inhibit upgrades
-for about 30 seconds. Seeking, pausing and buffering clear the trend.
+for about 12 seconds. Seeking, pausing and buffering clear the trend.
 Missing timings never promote a tier. An unavailable shader chain limits
 Automatic to lower tiers for the current selection.
 

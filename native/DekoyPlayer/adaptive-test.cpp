@@ -10,7 +10,8 @@ int main() {
     Video wide{1920,1080,3840,1080,24};
     Video hd{1920,1080,3840,2160,24};
     Video fast{1280,720,3840,2160,60};
-    assert(native.ceiling()==Off && wide.ceiling()==Off);
+    Video down{3840,2160,1920,1080,24};
+    assert(native.ceiling()==Balanced && wide.ceiling()==Balanced && down.ceiling()==Off);
     assert(small.ceiling()==Ultra && hd.ceiling()==Quality && fast.ceiling()==Quality);
     double time=0;
     int drops=0;
@@ -19,7 +20,7 @@ int main() {
     };
     a.reset(small);
     advance(50,0);
-    assert(a.target==Performance); // Missing timing cannot promote.
+    assert(a.target==Balanced); // Missing timing cannot promote.
     advance(120,2);
     assert(a.target==Ultra);
     advance(1,100);
@@ -38,6 +39,9 @@ int main() {
     advance(350,2);
     assert(a.target>=Performance);
     a.reset(native);
+    advance(100,1);
+    assert(a.target==Balanced);
+    a.reset(down);
     advance(100,1);
     assert(a.target==Off);
     a.reset(fast);

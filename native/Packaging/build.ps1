@@ -71,8 +71,8 @@ foreach ($name in $vadFiles) {
     if (!(Get-Item -LiteralPath "$app/vad/$name").Length) { throw "Missing AutoSync dependency $name" }
     $files+="vad/$name"
 }
-# The packaged player resolves the nine licensed shaders beside DEKOY.exe.
-$shaders=@('Anime4K_Clamp_Highlights.glsl')
+# Ship the DEKOY refinement hooks alongside the nine upstream shaders.
+$shaders=@('Dekoy_Refine.glsl','Anime4K_Clamp_Highlights.glsl')
 foreach ($size in 'S','M','L','VL') {
     $shaders+="Anime4K_Restore_CNN_$size.glsl","Anime4K_Upscale_CNN_x2_$size.glsl"
 }

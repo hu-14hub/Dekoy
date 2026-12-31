@@ -15,7 +15,7 @@ struct Video {
         if (width<=0 || height<=0 || outputWidth<=0 || outputHeight<=0) return Off;
         // Preserve aspect ratio. Bars outside the fitted picture don't need upscaling.
         double scale=std::min(double(outputWidth)/width,double(outputHeight)/height);
-        if (scale<=1.0) return Off;
+        if (scale<.99) return Off; // Allow small viewport rounding at native size.
         if (scale<=1.2 || double(width)*height>1920*1080) return Balanced;
         if (scale<1.5 || fps>50 || double(width)*height>1280*720) return Quality;
         return Ultra;
@@ -33,7 +33,7 @@ struct Adaptive {
     void reset(Video input) {
         *this={};
         video=input;
-        target=input.ceiling()==Off ? Off : Performance;
+        target=std::min(Balanced,input.ceiling());
         settle=6;
     }
     void observe(double time,int64_t drops,double gpuMs,bool hold) {
@@ -60,8 +60,8 @@ struct Adaptive {
         }
         if (slow>=3 && target>Off) {
             target=static_cast<Preset>(target-1);
-            cooldown=300;
-        } else if (fast>=24 && target<video.ceiling()) {
+            cooldown=120;
+        } else if (fast>=12 && target<video.ceiling()) {
             target=static_cast<Preset>(target+1);
         } else return;
         slow=fast=0;

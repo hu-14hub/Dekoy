@@ -203,10 +203,12 @@ float4 cinematic(float4 pos:SV_Position):SV_Target {
     avg/=total;
     // Deband smooth gradients only. Spatial dithering stays fixed during pause.
     float flat=(1-smoothstep(.001,.013,abs(y-lum(avg))))*(1-smoothstep(.002,.012,edge));
-    v=lerp(v,avg,.28*flat);
+    float protect=anime*smoothstep(.01,.09,v.r-v.b)*(1-smoothstep(.04,.13,abs(v.g-lerp(v.b,v.r,.48))));
+    v=lerp(v,avg,lerp(.28,.48,anime)*flat*(1-.6*protect));
     y=lum(v);
     float strength=1-smoothstep(.012,lerp(.095,.072,anime),edge);
-    float detail=(y-lum(avg))*.26*strength;
+    // Anime4K already sharpens at output size. Avoid doubling its edge contrast.
+    float detail=(y-lum(avg))*lerp(.26,.16,anime)*strength*(1-.45*protect);
     // Keep shadow lift independent of negative exposure and roll off highlights.
     float adj=clamp((.44-scene)*.16,-.032,.045);
     float low=1-smoothstep(.10,.45,y);

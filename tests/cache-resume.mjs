@@ -43,8 +43,10 @@ test('native partial resume across a new player service and page',async t=>{
   await new Promise(done=>seeder.destroy(done))
   await rm(dir,{recursive:true,force:true,maxRetries:5})
  })
+ const clip=process.env.DEKOY_TEST_LOCAL_CLIP
+ const input=clip?['-stream_loop','-1','-i',resolve(clip),'-an']:['-f','lavfi','-i','testsrc2=size=640x360:rate=24']
  execFileSync(join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe'),
-  ['-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=24','-t','110','-c:v','libx264',
+  ['-v','error',...input,'-t','110','-c:v','libx264',
    '-g','24','-preset','ultrafast','-movflags','+faststart',main],{windowsHide:true})
  const seed=seeder.seed(main,{private:true,announce:[],pieceLength:65536})
  await once(seed,'seed')
@@ -108,6 +110,7 @@ test('native partial resume across a new player service and page',async t=>{
    const hdr=page.locator('#idhdr')
    if(resuming){
     assert(await hdr.isChecked(),'Cinematic HDR was lost on restart')
+    assert.equal(await page.locator('#idanime').inputValue(),'Balanced')
    }else{
     await hdr.setChecked(true)
     await page.selectOption('#idanime','Balanced')
@@ -126,6 +129,12 @@ test('native partial resume across a new player service and page',async t=>{
   assert.deepEqual(await readdir(join(dir,'temp')),[])
  }
  await play()
+ if(clip){
+  await wait(4500)
+  const first=await post('state')
+  assert(first.position>3,'Motion clip did not advance')
+  t.diagnostic('Motion playback reached '+first.position+' seconds')
+ }
  await post('seek',51.25)
  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('dekoy:progress:21'))?.episodes[892]?.position>51)
  await stop()

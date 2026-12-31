@@ -38,7 +38,7 @@ inline bool apply(mpv_handle* mpv, Preset mode, bool startup) {
         if (dir.native().find(L';') != std::wstring::npos) return false;
         constexpr const char* sizes[] = {"", "S", "M", "L", "VL"};
         const std::string suffix = std::string(sizes[mode]) + ".glsl";
-        const std::string files[] = {"Anime4K_Clamp_Highlights.glsl",
+        const std::string files[] = {"Dekoy_Refine.glsl", "Anime4K_Clamp_Highlights.glsl",
             "Anime4K_Restore_CNN_" + suffix, "Anime4K_Upscale_CNN_x2_" + suffix};
         for (const auto& name : files) {
             auto file = dir / name;
