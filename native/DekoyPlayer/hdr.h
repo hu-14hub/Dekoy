@@ -101,10 +101,10 @@ class Pass {
     struct Surface {
         ComPtr<ID3D11ShaderResourceView> read;
         ComPtr<ID3D11RenderTargetView> write;
-        void create(ID3D11Device* device,UINT width,UINT height) {
+        void create(ID3D11Device* device,UINT width,UINT height,DXGI_FORMAT format) {
             D3D11_TEXTURE2D_DESC d{};
             d.Width=width; d.Height=height; d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
-            d.Format=DXGI_FORMAT_R32_FLOAT;
+            d.Format=format;
             d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
             ComPtr<ID3D11Texture2D> t;
             video::checkDX(device->CreateTexture2D(&d,nullptr,&t),"Cinematic meter");
@@ -119,7 +119,7 @@ class Pass {
     static constexpr char code[]=R"(
 cbuffer Limits : register(b0) { float peak, blend, anime; float unused; };
 Texture2D<float4> video : register(t0);
-Texture2D<float> exposure : register(t1);
+Texture2D<float4> exposure : register(t1);
 Texture2D<float> tiles : register(t2);
 float4 vertexMain(uint id:SV_VertexID):SV_Position {
     return float4(id==2?3:-1,id==1?3:-1,0,1);
@@ -166,12 +166,20 @@ float measure(float4 pos:SV_Position):SV_Target {
     }
     return sum/16;
 }
-float smoothExposure(float4 pos:SV_Position):SV_Target {
+float4 smoothExposure(float4 pos:SV_Position):SV_Target {
     float sum=0;
     [loop] for(int i=0;i<144;i++) sum+=tiles.Load(int3(i%16,i/16,0));
     float scene=sum/144;
-    float last=exposure.Load(int3(0,0,0));
-    return abs(scene-last)>.25 ? scene : lerp(last,scene,blend);
+    // Store filtered and raw levels, plus the pre-cut pair for one frame.
+    // Apply cuts immediately. A flash is only identifiable on the return frame.
+    if (blend>=1) return float4(scene,scene,0,-1);
+    float4 prev=exposure.Load(int3(0,0,0));
+    if (prev.w>=0 && abs(scene-prev.w)<.025)
+        return float4(prev.z,scene,0,-1);
+    if (abs(scene-prev.y)>.22)
+        return float4(scene,scene,prev.x,prev.y);
+    float rate=blend*.67*smoothstep(.003,.024,abs(scene-prev.x));
+    return float4(lerp(prev.x,scene,rate),scene,0,-1);
 }
 float3 tex(int2 p,int2 limit) {
     return saturate(video.Load(int3(clamp(p,int2(0,0),limit),0)).rgb);
@@ -180,7 +188,7 @@ float4 cinematic(float4 pos:SV_Position):SV_Target {
     uint w,h; video.GetDimensions(w,h);
     int2 p=pos.xy, limit=int2(w,h)-1;
     float3 v=tex(p,limit);
-    float y=lum(v), scene=exposure.Load(int3(0,0,0));
+    float y=lum(v), scene=exposure.Load(int3(0,0,0)).x;
     // Limit extra contrast at contours already sharpened by Anime4K.
     float3 neighbors=(tex(p+int2(1,0),limit)+tex(p-int2(1,0),limit)
                      +tex(p+int2(0,1),limit)+tex(p-int2(0,1),limit))*.25;
@@ -199,13 +207,16 @@ float4 cinematic(float4 pos:SV_Position):SV_Target {
     y=lum(v);
     float strength=1-smoothstep(.012,lerp(.095,.072,anime),edge);
     float detail=(y-lum(avg))*.26*strength;
-    // Keep both endpoints anchored while lifting shadows and easing highlights.
-    float t=y+detail+clamp((.44-scene)*.26,-.052,.068)*4*y*(1-y);
-    t+=.031*sin(6.283185*t)*smoothstep(.01,.18,y);
-    t=saturate(t-.014*smoothstep(.75,1,y));
+    // Keep shadow lift independent of negative exposure and roll off highlights.
+    float adj=clamp((.44-scene)*.16,-.032,.045);
+    float low=1-smoothstep(.10,.45,y);
+    float t=y+detail+lerp(adj,max(.022,adj),low)*4*y*(1-y);
+    t+=.024*sin(6.283185*t)*smoothstep(.01,.18,y);
+    t=lerp(t,.72+(y-.72)*.82,smoothstep(.68,1,y));
     float sat=max(v.r,max(v.g,v.b))-min(v.r,min(v.g,v.b));
-    float skin=smoothstep(0,.08,v.r-v.b)*(1-smoothstep(.045,.14,abs(v.g-(.42*v.r+.58*v.b))));
-    float3 chroma=(v-y)*(1.13-.11*skin-.11*smoothstep(.35,.8,sat));
+    float skin=smoothstep(.01,.10,v.r-v.b)*(1-smoothstep(.04,.15,abs(v.g-(.42*v.r+.58*v.b))))*smoothstep(.1,.4,y);
+    t=lerp(t,y,skin*.44);
+    float3 chroma=(v-y)*lerp(1.14-.18*smoothstep(.2,.78,sat)-.04*smoothstep(.65,.95,y),1.0,skin);
     float k=min(1,min((1-t)/max(.001,max(chroma.r,max(chroma.g,chroma.b))),
                       t/max(.001,-min(chroma.r,min(chroma.g,chroma.b)))));
     float3 graded=saturate(t+chroma*k);
@@ -258,8 +269,8 @@ public:
             auto blob=compile(name,"ps_4_0");
             video::checkDX(device->CreatePixelShader(blob->GetBufferPointer(),blob->GetBufferSize(),nullptr,&shader),name);
         };
-        tiles.create(device,16,9);
-        for (auto& surface:history) surface.create(device,1,1);
+        tiles.create(device,16,9,DXGI_FORMAT_R32_FLOAT);
+        for (auto& surface:history) surface.create(device,1,1,DXGI_FORMAT_R32G32B32A32_FLOAT);
         create("measure",meter);
         create("smoothExposure",adapt);
         create("cinematic",cinema);

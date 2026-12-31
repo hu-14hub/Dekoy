@@ -322,7 +322,64 @@ void drive(HWND hwnd) {
 }
 }
 
+// Sample a fixed mid-gray patch on the very first frame of each transition.
+static bool exposureTest() {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> dc;
+    video::checkDX(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,
+        D3D11_SDK_VERSION,&device,nullptr,&dc),"Exposure device");
+    constexpr UINT w=128,h=72;
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width=w; desc.Height=h; desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+    desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.BindFlags=D3D11_BIND_RENDER_TARGET;
+    ComPtr<ID3D11Texture2D> output,readback;
+    video::checkDX(device->CreateTexture2D(&desc,nullptr,&output),"Exposure output");
+    desc.Usage=D3D11_USAGE_STAGING;
+    desc.BindFlags=0;
+    desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+    video::checkDX(device->CreateTexture2D(&desc,nullptr,&readback),"Exposure readback");
+    hdr::Pass pass;
+    pass.attach(device.Get(),output.Get());
+    pass.prepareCinema(device.Get());
+    int64_t time=0;
+    auto sample=[&](uint16_t level) {
+        // Half-float RGB input, 0x3800 is 0.5.
+        std::vector<uint16_t> pixels(w*h*4,level);
+        for (UINT y=28;y<44;++y)
+            std::fill_n(pixels.data()+4*(w*y+56),16*4,0x3800);
+        dc->UpdateSubresource(pass.input(),0,nullptr,pixels.data(),w*8,0);
+        time+=41666667;
+        pass.draw(dc.Get(),w,h,hdr::CinemaSDR,0,time,false);
+        dc->CopyResource(readback.Get(),output.Get());
+        D3D11_MAPPED_SUBRESOURCE data{};
+        video::checkDX(dc->Map(readback.Get(),0,D3D11_MAP_READ,0,&data),"Exposure sample");
+        int green=static_cast<const BYTE*>(data.pData)[h/2*data.RowPitch+w/2*4+1];
+        dc->Unmap(readback.Get(),0);
+        return green;
+    };
+    int dark=sample(0);
+    int cut=sample(0x3c00);
+    int held=sample(0x3c00);
+    int back=sample(0);
+    // Start adapting from 0.5 to 0.375 so restoring the raw level instead
+    // of the pre-flash exposure would give a measurably different result.
+    pass.resetExposure();
+    sample(0x3800);
+    int adapting=sample(0x3600);
+    int flash=sample(0x3c00);
+    int restored=sample(0x3600);
+    pass.resetExposure();
+    int settled=sample(0x3600);
+    std::printf("Exposure dark=%d cut=%d held=%d back=%d adapting=%d flash=%d restored=%d\n",
+                dark,cut,held,back,adapting,flash,restored);
+    return dark>cut && cut==held && back==dark && flash==cut &&
+           restored==adapting && restored!=settled;
+}
+
 int wmain(int argc,wchar_t** argv) {
+    if (!exposureTest()) return 42;
     audio::Dialogue detector;
     int index=0;
     auto feed=[&](int count,float probability){

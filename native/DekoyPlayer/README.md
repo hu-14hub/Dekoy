@@ -69,9 +69,9 @@ Press **H** or select the SDR/HDR button beside Anime4K. The button shows blue *
 The only control is **Cinematic HDR**. Click the row or press Enter or Space to toggle it.
 
 - **Off** (default) leaves SDR video unchanged.
-- **On** runs Cinematic HDR 2.0 on SDR video. With Windows HDR off the shader targets the SDR range directly and the menu reports **Cinematic SDR**. On HDR desktops the shader maps the graded image to scRGB and limits highlights according to the display peak, up to 640 nits.
+- **On** runs Cinematic HDR 2.1 on SDR video. With Windows HDR off the shader targets the SDR range directly and the menu reports **Cinematic SDR**. On HDR desktops the shader maps the graded image to scRGB and limits highlights according to the display peak, up to 640 nits.
 
-The GPU samples a 64 × 36 grid, reduces it to 16 × 9 tiles and smooths exposure in two alternating single-pixel textures. Large scene changes reset the blend. Only fresh video frames advance the filter. Local contrast tapers at edges, with extra protection when Anime4K is active. The final pass adjusts shadows and highlights, limits saturation for warm and vivid colors, and smooths flat gradients with fixed spatial dithering on SDR. These operations precede the player overlay. No normal playback frame is read back to the CPU.
+The GPU samples a 64 × 36 grid, reduces it to 16 × 9 tiles and smooths exposure in two alternating single-pixel textures. Large brightness cuts take effect on their first frame. If the previous scene returns after a single flash frame, the shader restores its filtered exposure. Only fresh video frames advance the filter. Local contrast tapers at edges, with extra protection when Anime4K is active. The final pass adjusts shadows and highlights, limits saturation for warm and vivid colors, and smooths flat gradients with fixed spatial dithering on SDR. These operations precede the player overlay. No normal playback frame is read back to the CPU.
 
 Both states preserve native PQ and HLG playback on HDR desktops and use mpv tone mapping on SDR desktops. The previous Cinematic setting (HDR=3) loads as On. All other values load as Off (HDR=0 on save).
 

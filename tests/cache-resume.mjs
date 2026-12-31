@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {spawn,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {createRequire} from 'node:module'
-import {mkdtemp,rm,readdir} from 'node:fs/promises'
+import {mkdtemp,rm,readdir,readFile} from 'node:fs/promises'
 import {existsSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
@@ -98,9 +98,24 @@ test('native partial resume across a new player service and page',async t=>{
   assert.equal(response.status,200)
   return response.json()
  }
- async function play(){
+ async function play(resuming=false){
   token=null
   await page.goto(origin)
+  if(process.env.DEKOY_EMBEDDED_TEST==='1' && process.env.DEKOY_TEST_CINEMA==='1'){
+   await page.click('#db-settings')
+   await page.click('.studio-side [data-page="1"]')
+   await page.evaluate(()=>Preferences.ready())
+   const hdr=page.locator('#idhdr')
+   if(resuming){
+    assert(await hdr.isChecked(),'Cinematic HDR was lost on restart')
+   }else{
+    await hdr.setChecked(true)
+    await page.selectOption('#idanime','Balanced')
+    await page.evaluate(()=>Preferences.ready())
+   }
+   assert.match(await readFile(join(dir,'Dekoy','video.ini'),'utf8'),/^HDR\s*=\s*3\s*$/im)
+   await page.reload()
+  }
   await page.evaluate(()=>showEpisodes(0,true))
   await page.locator('[data-watch="0-892"]').click()
   await page.locator('.episode-playback [role=status]').filter({hasText:'Playing ·'}).waitFor({timeout:20000})
@@ -121,7 +136,7 @@ test('native partial resume across a new player service and page',async t=>{
  assert(cached.size>0&&cached.size<seed.pieces.length)
  requests.length=0
  await start()
- await play()
+ await play(true)
  for(let i=0;i<100&&(!seeks.length||(await post('state')).position<saved-.1);i++)await wait(100)
  const state=await post('state')
  assert.equal(seeks[0],saved)
