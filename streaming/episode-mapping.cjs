@@ -59,13 +59,13 @@ function createEpisodeMapping(options){
   if(!['local','absolute','zero-based'].includes(numbering)||
      !(episodeKey(value)||numbering==='local'&&special(episode))||
      numbering==='absolute'&&episode===0)throw RangeError('Invalid episode mapping request')
-  const {aid,entries,absolute,prologue}=await lookup(aniId,signal)
+  const {aid,entries,absolute,prologue,movie}=await lookup(aniId,signal)
   const shifted=numbering==='local'&&prologue&&typeof episode==='number'
   const key=String(numbering==='zero-based'||shifted?episode+1:episode)
   const entry=numbering==='absolute'?absolute.get(episode):entries.get(key)
   if(entry===null||entry?.conflict)throw new ProviderError('Ambiguous AniZip episode mapping.',409)
   if(!entry?.eid)throw missing('episode')
-  return {aniId,episode,aid,...(shifted?{fileEpisode:episode}:{}),eid:entry.eid,key:entry.key,
+  return {aniId,episode,aid,...(movie&&episode===1?{movie:true}:{}),...(shifted?{fileEpisode:episode}:{}),eid:entry.eid,key:entry.key,
    absoluteEpisode:entry.absoluteEpisode&&absolute.get(entry.absoluteEpisode)===entry?entry.absoluteEpisode:null,
    ...(entry.season&&entry.seasonEpisode?{season:entry.season,seasonEpisode:entry.seasonEpisode}:{})}
  }

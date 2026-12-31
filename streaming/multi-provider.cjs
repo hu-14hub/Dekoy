@@ -73,7 +73,7 @@ function createMultiProvider(sources=defaultSources()){
   }
   return []
  }
- async function discover(value,{signal,expand=false,enabled}={}){
+ async function discover(value,{signal,expand=false,enabled,movie=false}={}){
   if(!validProviders(enabled))throw RangeError('Invalid provider selection')
   const selected=entries.filter(id=>!enabled||enabled.includes(id))
   if(!selected.length)throw RangeError('No enabled providers')
@@ -100,6 +100,8 @@ function createMultiProvider(sources=defaultSources()){
   signal?.throwIfAborted()
   const numbering=mappings.animetosho??mappings.nyaa??mappings.nekobt
   const providers={},unique=new Map(),anime={aniId:value.aniId}
+  // A missing movie flag from the first indexer must not override a known film.
+  if(value.episode===1&&(movie||numbering?.movie))anime.movie=true
   let scanned=0,truncated=false,duplicates=0,eid
   const errors=[]
   const extra=/(?:^|[\s._\[\]()-])(?:ova|oad|specials?|recap|bonus|ncop|nced|s0{1,2}[ ._-]*e)\d*(?=$|[\s._\[\]()-])/i

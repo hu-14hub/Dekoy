@@ -51,6 +51,7 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  // Only the HTTP provider response is substituted. A real TCP peer serves all three files.
  const tsukihime=createDiscovery(createClient({request:async url=>{
   urls.push(url)
+  await wait(220) // Keep the discovery phase visible with a local fixture.
   if(url.endsWith('/anilist/21'))return Response.json(anime)
   if(url.includes('/episodes/893?'))return Response.json({anime,error:false,start:0,total:0,
    episode:{anime_id:111,episode_num:893},results:[]})
@@ -98,20 +99,18 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  }
  await page.goto(origin)
  await page.evaluate(()=>showEpisodes(0,true))
- await page.click('.episode-playback [data-play]:enabled',{button:'right'})
+ await page.locator('.episode-playback [data-play]:enabled').press('Shift+F10')
  await page.click('.provider-toggle')
  for(const id of ['nyaa','nekobt'])await page.locator('.provider-options input[value='+id+']').uncheck()
  await page.getByText('Done',{exact:true}).click()
  await page.keyboard.press('Escape')
  const tile=page.locator('[data-watch="0-892"]')
  const status=page.locator('.episode-playback [role=status]')
- const play=page.locator('.episode-playback [data-play]:enabled')
  const stop=page.locator('.source-stop')
  await tile.press('ArrowRight')
  await page.locator('[data-watch="0-893"]').press('ArrowLeft')
  assert.equal(urls.length,0)
  await tile.click()
- await play.click()
  await status.filter({hasText:'Finding best release'}).waitFor()
  const progress=page.getByRole('progressbar',{name:'Startup buffer'})
  await progress.waitFor()
@@ -183,14 +182,12 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  }
  await tile.press('ArrowRight')
  await page.locator('[data-watch="0-893"]').press('Enter')
- await play.click()
  await status.filter({hasText:'No playable source found'}).waitFor()
  await page.locator('.source-details').click()
  await page.locator('#source-reasons:popover-open').waitFor()
  await page.keyboard.press('Escape')
  await tile.click()
  await tile.press('Enter')
- await play.click()
  await stop.click()
  await stop.waitFor({state:'hidden'})
  assert.deepEqual(await readdir(root),[])

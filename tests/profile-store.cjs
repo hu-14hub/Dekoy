@@ -110,7 +110,7 @@ test('credentials and provider errors never appear in account responses',async t
 
 test('all Settings fields survive v2, unknown fields, keys, paths and invalid values never travel',()=>{
  const schema=require('../settings-schema.js')
- assert.equal(schema.portable.length,49)
+ assert.equal(schema.portable.length,50)
  for(const id of schema.portable)for(const value of schema.allowed[id]){
   assert.deepEqual(clean({...fixture,settings:{[id]:value}}).settings,{[id]:value})
  }

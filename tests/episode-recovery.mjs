@@ -13,6 +13,24 @@ const row={id:42,title:'Example Show S01',anidb_aid:88,anidb_eid:null,num_files:
 const empty={discover:async()=>({anime:{aniId:123},scanned:0,releases:[]})}
 const select=(names,opts)=>matchEpisode(names.map((name,index)=>({name,index,length:42})),{episode:1,...opts})?.index
 
+test('movie identity survives missing indexer flags and prevents season fallback',async()=>{
+ const mapping=createEpisodeMapping({request:async()=>Response.json({
+  mappings:{anilist_id:123,anidb_id:88,type:'MOVIE'},episodes:{1:{anidbEid:12}}
+ })})
+ const client={episode:async()=>[{...row,title:'A Silent Voice',anidb_eid:12}]}
+ const tsukihime={discover:async()=>({anime:{aniId:123,movie:false},releases:[]})}
+ const discovery=createMultiProvider({tsukihime,animetosho:createAnimeToshoDiscovery({mapping,client})})
+ const result=await discovery.discover(value)
+ assert.equal(result.anime.movie,true)
+ assert.equal(result.expanded,false)
+ assert.equal((await discovery.discover(value,{enabled:['tsukihime'],movie:true})).anime.movie,true)
+ const film='Koe no Katachi 1080p FLAC 2.0.mkv'
+ assert.equal(select([film,'Trailer.mp4'],result.anime),0)
+ assert.equal(select([film,'Other.mkv'],result.anime),undefined)
+ assert.equal(select(['Film E02 DD5.1.mp4'],result.anime),undefined)
+ assert.equal(select([film],{movie:false}),undefined)
+})
+
 test('batch recovery verifies anime ID and title, excludes other seasons and duplicate hashes',async()=>{
  const mapping=fixture({1:{anidbEid:12,seasonNumber:1,episodeNumber:1}})
  const client={episode:async()=>[],anime:async()=>[

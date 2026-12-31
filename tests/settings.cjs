@@ -55,6 +55,8 @@ server.listen(0,'127.0.0.1',async()=>{
  await p.selectOption('.playback-settings select','torrent')
  await p.selectOption('.playback-settings select','auto')
  await tab(9)
+ assert(!await p.isChecked('#idpreload'))
+ await p.check('#idpreload')
  // Exercise eviction with synthetic sizes in this temporary browser profile.
  await p.evaluate(async()=>{
   await Artwork.configure(Preferences.values)
@@ -82,6 +84,10 @@ server.listen(0,'127.0.0.1',async()=>{
  await p.reload()
  await p.click('#db-settings')
  assert.equal(await p.inputValue('#idtop'),'Trending')
+ await tab(9)
+ assert(await p.isChecked('#idpreload'))
+ await p.click('#reset')
+ assert(!await p.isChecked('#idpreload'))
  await tab(0)
  assert.equal(await p.inputValue('#idskip'),'30 seconds')
  await p.click('#reset')

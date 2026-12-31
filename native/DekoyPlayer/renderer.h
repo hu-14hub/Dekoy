@@ -232,6 +232,7 @@ public:
         immediate->Flush();
     }
 
+    std::atomic<ULONGLONG>* firstPresent=nullptr;
     void draw(bool redraw) {
         auto* ctx = context.get();
         const bool frame = (mpv_render_context_update(ctx) & MPV_RENDER_UPDATE_FRAME) != 0;
@@ -263,18 +264,19 @@ public:
         if (automatic) enhancement->surface=skip ? 0 : (uint64_t(width)<<32)|height;
         const bool adaptive=automatic && enhancement->needsTiming;
         bool fresh=false;
-        if (stats || adaptive) {
+        const bool waiting=firstPresent && !firstPresent->load();
+        if (stats || adaptive || waiting) {
             auto now=Clock::now();
             if (auto us=timer.poll(immediate.Get())) {
                 if (adaptive && pendingAuto) enhancement->gpuUs=us;
                 if (stats) overlay->timing.sample(us);
             }
-            if (!skip && frame && (stats || now>=nextQuery) &&
+            if (!skip && frame && (waiting || stats || now>=nextQuery) &&
                 mpv_render_context_get_info(ctx,{MPV_RENDER_PARAM_NEXT_FRAME_INFO,&info})>=0 &&
                 (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) &&
                 !(info.flags & (MPV_RENDER_FRAME_INFO_REDRAW|MPV_RENDER_FRAME_INFO_REPEAT))) {
                 fresh=true;
-                if (now>=nextQuery && info.target_time<=mpv_get_time_ns(clockSource)+100000000 &&
+                if ((stats || adaptive) && now>=nextQuery && info.target_time<=mpv_get_time_ns(clockSource)+100000000 &&
                     timer.begin(device.Get(),immediate.Get())) {
                     measuring=true;
                     pendingAuto=adaptive;
@@ -316,6 +318,7 @@ public:
             if (overlay) overlay->draw(canvas,width,height);
             HRESULT status = chain->Present(1, 0);
             checkDX(status, "Present");
+            if (waiting && fresh && status==S_OK) firstPresent->store(GetTickCount64());
             if (stats && fresh && status==S_OK) overlay->timing.present();
             if (metrics) metrics->presented(status, frame);
         }

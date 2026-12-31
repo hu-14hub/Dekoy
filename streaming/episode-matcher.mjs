@@ -2,8 +2,10 @@ import identity from './media-identity.cjs'
 // Match numbers in the file itself. Never pick the largest file in a batch.
 const video=/\.(mkv|mp4|m4v|webm)$/i
 const extra=/(?:^|[\s._/\\\[-])(?:samples?|trailers?|extras?|creditless|ncop|nced|op|ed|pv|recap|s0{1,2}[ ._-]*e|specials?|ova|oad|bonus|menu)(?:\d+)?(?=$|[\s._/\\\]-])/i
-function identify(file){
- const name=file.name.replace(video,'').replace(/_/g,' ')
+function identify(file,movie){
+ let name=file.name.replace(video,'').replace(/_/g,' ')
+ // Channel layouts in film releases aren't fractional episode numbers.
+ if(movie)name=name.replace(/\b(?:DTS|FLAC|TrueHD|AAC|E?AC3|DDP?)?(?:[12]\.0|[57]\.1)(?:ch)?\b/gi,' ')
  const stem=name.replace(/\[((?:s\d{1,2})?e\d{1,5}(?:v\d+)?)\]/gi,' $1 ').replace(/\[[^\]]*\]|\([^)]*(?:\d{3,4}p|\d{3,4}\s*x\s*\d{3,4}|x26[45]|bit|audio|\b(?:hevc|aac|multi[- ._]?(?:s?ubs?|dub))\b)[^)]*\)/gi,' ').trim()
  const dir=file.path?.slice(0,-file.name.length)||''
  const folder=dir.match(/(?:^|[\\/])(?:season[ ._-]*|s)(\d{1,2})(?=[\\/])/i)
@@ -39,7 +41,7 @@ export function matchEpisode(files,{episode,season,movie=false,absoluteEpisode,s
  const matches=[]
  const offset=absoluteEpisode!=null&&absoluteEpisode!==episode
  for(const file of eligible){
-  const parsed=identify(file)
+  const parsed=identify(file,movie)
   if(!parsed)continue
   const path=file.path||file.name
   const split=/(?:^|[ (._\/\\-])(?:part|cour|p)[ ._-]*\d{1,2}\b/i.test(path)

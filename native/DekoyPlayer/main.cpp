@@ -421,6 +421,7 @@ int play(HWND hwnd, Window& window, const std::filesystem::path& path, bool test
     Client client;
     video::Renderer renderer(hwnd, mpv, test ? &metrics : nullptr);
     renderer.enhancement=&enhancement;
+    if (window.bridge.enabled) renderer.firstPresent=&window.bridge.firstPresent;
     auto& color=window.overlay.color;
     color.target=hdr::Standard;
     color.failed=false;

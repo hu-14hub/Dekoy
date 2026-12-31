@@ -4,7 +4,7 @@ const {writeFileSync}=require('node:fs')
 const player=require('../player-process.cjs')
 const {createPlayer,prepareTorrent}=player
 const {createMultiProvider}=require('../streaming/multi-provider.cjs')
-const {name,infoHash,port,root,marker,backup}=JSON.parse(process.env.DEKOY_SWARM_FIXTURE)
+const {name,infoHash,port,root,marker,backup,cacheDir}=JSON.parse(process.env.DEKOY_SWARM_FIXTURE)
 player.createPlayer=(launch,resolve)=>{
  const available={discover:async value=>({episode:value.episode,anime:{aniId:value.aniId},
   scanned:1,truncated:false,releases:[{id:1,name,infoHash}]})}
@@ -20,9 +20,10 @@ player.createPlayer=(launch,resolve)=>{
   {tsukihime:available,animetosho:available,nyaa:available,nekobt:recovering}:
   {tsukihime:available,animetosho:recovering,nyaa:available,nekobt:available})
  const prepare=(provider,value,signal,options)=>prepareTorrent(provider,value,signal,{...options,
-  engineOptions:{discovery:false,root,downloadLimit:1024*1024},
+  engineOptions:{...options.engineOptions,discovery:false,root,downloadLimit:1024*1024},
   selectionOptions:{peersFor:()=>['127.0.0.1:'+port],sampleMs:350}
  })
  writeFileSync(marker,String(process.pid))
- return createPlayer(launch,resolve,discovery,prepare)
+ const playbackCache=cacheDir?require('../streaming/playback-cache.mjs').createPlaybackCache(cacheDir):undefined
+ return createPlayer(launch,resolve,discovery,prepare,{playbackCache})
 }

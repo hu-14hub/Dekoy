@@ -43,33 +43,49 @@ async function preferredSubtitles(){
  }catch{return 'ar'}
 }
 // Load the P2P dependencies only on an explicit torrent request.
-async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,selectionOptions,durationSeconds,bufferSeconds,excluded=new Set(),stage=()=>{}}={}){
+async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,selectionOptions,durationSeconds,bufferSeconds,movie=false,resumeFraction,preloading=false,excluded=new Set(),stage=()=>{}}={}){
+ const started=performance.now()
  const [{createTorrentEngine},{selectRelease},{openStream}]=await Promise.all([
   import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
  ])
  const {trackerEvidence}=await import('./streaming/release-score.mjs')
- const result=await discovery.discover(value,{signal,enabled})
+ const result=await discovery.discover(value,{signal,enabled,movie})
  signal.throwIfAborted()
- const releases=result.releases.filter(r=>!excluded.has(r.infoHash))
+ let releases=result.releases.filter(r=>!excluded.has(r.infoHash))
  if(!result.total&&result.providers){
   const failure=[result.providers.animetosho?.batchError,...Object.values(result.providers)]
    .find(p=>p?.status===429||p?.status>=500)
   if(failure)throw Object.assign(Error('Source lookup incomplete'),failure)
  }
  if(!releases.length)throw Object.assign(Error('No remaining releases'),{code:excluded.size?'EXHAUSTED':'NO_RELEASES'})
+ const connecting=performance.now()
  stage('Connecting to peers')
- const engine=createTorrentEngine(engineOptions)
+ const engine=createTorrentEngine({...engineOptions,preloading})
  try{
   const subtitles=await preferredSubtitles()
-  const select=pool=>selectRelease(engine,{...result,releases:pool},{...selectionOptions,signal,
-   preferences:{durationSeconds,subtitles,...selectionOptions?.preferences},
+  if(preloading)resumeFraction=undefined
+  const select=(pool,cached=false)=>selectRelease(engine,{...result,releases:pool},{...selectionOptions,signal,
+   preferences:{durationSeconds,subtitles,resumeFraction,cached,rateLimit:engineOptions?.downloadLimit>0?engineOptions.downloadLimit:undefined,
+    preloadSeconds:preloading?bufferSeconds||10:0,...selectionOptions?.preferences},
    onBatch(first,last,total){stage('Connecting to peers ('+first+'-'+last+' of '+total+')')}
   })
   let choice
-  try{choice=await select(releases)}
+  const prior=await engineOptions?.cache?.newest(releases).catch(()=>null)
+  try{
+   if(prior){
+    const previous=releases.find(r=>r.infoHash===prior)
+    try{choice=await select([previous],true)}
+    catch(error){
+     signal.throwIfAborted()
+     if(releases.length===1)throw error
+     releases=releases.filter(r=>r!==previous)
+    }
+   }
+   choice??=await select(releases)
+  }
   catch(error){
    signal.throwIfAborted()
-   if(!error.attempts||result.expanded||!result.numbering?.aid||result.numbering.specialTitles)throw error
+   if(!error.attempts||result.anime?.movie||result.expanded||!result.numbering?.aid||result.numbering.specialTitles)throw error
    stage('Finding best release')
    const extra=await discovery.discover(value,{signal,enabled,expand:true})
    const tried=new Set(releases.map(r=>r.infoHash))
@@ -80,6 +96,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
    choice=await select(batches)
   }
   excluded.add(choice.release.infoHash)
+  const selected=performance.now()
   stage('Buffering')
   const group=choice.release.group?.replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim().slice(0,48)
   const resolution=choice.media.resolution
@@ -94,10 +111,21 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
     seeders:tracker?.seeders??null,leechers:tracker?.leechers??null,
     trackerSource:tracker?.source??null,partial:!!result.partial}
   }
-  const stream=await openStream(choice,{signal,durationSeconds,bufferSeconds,onBuffer(stats,target){
+  const stream=await openStream(choice,{signal,durationSeconds,bufferSeconds,resumeFraction,onBuffer(stats,target){
    stage('Buffering',{...metrics(stats),buffered:stats.buffered,target})
   }})
-  return {...stream,group,resolution,providerMask,metrics,subtitleRelease:{name:choice.file.name,group,resolution,animeToshoId:choice.release.providerIds?.animetosho}}
+  if(preloading)stream.session.hold(true)
+  const times={connecting,selected,...choice.session.timings,playable:performance.now()}
+  const timing=Object.fromEntries(Object.entries(times).map(([k,v])=>[k+'Ms',Math.round(v-started)]))
+  timing.rebufferMs=0
+  let starving
+  function sampleFrame(update){
+   const now=performance.now()
+   if(update.frameAgeMs>=0)timing.firstFrameMs??=Math.max(0,Math.round(now-started-update.frameAgeMs))
+   if(starving!=null)timing.rebufferMs+=Math.round(now-starving)
+   starving=timing.firstFrameMs!=null&&update.state==='playing'&&update.starved?now:null
+  }
+  return {...stream,timing,sampleFrame,headroom:choice.headroom,group,resolution,providerMask,metrics,subtitleRelease:{name:choice.file.name,group,resolution,animeToshoId:choice.release.providerIds?.animetosho}}
  }catch(error){
   await engine.close()
   throw error
@@ -142,20 +170,123 @@ async function syncPreference(enabled,root){
  }finally{await fs.rm(tmp,{force:true})}
  return next
 }
-function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent,{preferencesOnly=false}={}){
+// Use decoder time, not total bytes downloaded: a seek can leave holes in the file.
+function streamHealth(update,stats){
+ const remaining=update.duration-update.position
+ const complete=stats.state==='complete'
+ const playing=update.state==='playing'&&update.position>0
+ const ahead=update.cacheSeconds||0
+ const slow=playing&&!complete&&remaining>8&&(update.starved||
+  (ahead<3&&stats.speed<stats.rate*.75&&stats.buffered<stats.rate*2))
+ const spare=playing&&remaining>0&&remaining<=90&&!update.starved&&
+  (complete||ahead>=Math.min(25,remaining)&&stats.speed>=stats.rate*1.5)
+ return {slow,spare,complete}
+}
+
+function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent,{preferencesOnly=false,playbackCache}={}){
  const root=process.env.LOCALAPPDATA
+ let cacheJob
+ let network
+ function cache(){
+  return cacheJob??=playbackCache?Promise.resolve(playbackCache):
+   import('./streaming/playback-cache.mjs').then(({createPlaybackCache})=>
+    createPlaybackCache(path.join(root||require('node:os').homedir(),'Dekoy','PlaybackCache')))
+ }
  const settings=process.argv.includes('--desktop')?require('./streaming/subtitle-settings.cjs').createSubtitleSettings(root):null
  let syncQueue=Promise.resolve()
  const releaseLookup=discovery??createMultiProvider()
- let torrent=null
+ let torrent=null,warm
+ const retiring=new Set()
+ function discardNext(){
+  if(!warm)return
+  const entry=warm
+  warm=null
+  clearTimeout(entry.expiry)
+  entry.controller.abort()
+  const cleanup=entry.stream?entry.stream.close():entry.pending
+  retiring.add(cleanup)
+  cleanup.finally(()=>retiring.delete(cleanup)).catch(()=>{})
+ }
+ function preload(job,episode,durationSeconds){
+  const value={aniId:job.value.aniId,episode}
+  const controller=new AbortController(),excluded=new Set()
+  const entry=warm={controller,excluded,value,owner:job.token,settings:job.settings}
+  // Limit speculative traffic to a single candidate at a time and a short
+  // prefix. Never queue another episode recursively or launch a second player.
+  entry.expiry=setTimeout(discardNext,120000).unref()
+  entry.pending=prepareStream(releaseLookup,value,controller.signal,{...job.options,enabled:job.enabled,excluded,
+   preloading:true,durationSeconds,engineOptions:{...job.options.engineOptions,maxSessions:1},
+   selectionOptions:{...job.options.selectionOptions,maxCandidates:3}
+  }).then(stream=>{
+   if(entry!==warm)return stream.close()
+   entry.stream=stream
+   stream.session.done.then(()=>{if(entry===warm)discardNext()})
+  }).catch(()=>{if(entry===warm)discardNext()})
+ }
+ function monitor(job,update){
+  if(update.nextCanceled){job.next=null;discardNext()}
+  const now=performance.now()
+  if(now<job.sampleAt)return
+  job.sampleAt=now+500
+  const stats=job.stream.stats()
+  const {slow,spare,complete}=streamHealth(update,stats)
+  if(warm&&(update.starved||update.duration-update.position>100||
+     !complete&&update.cacheSeconds<8&&update.duration-update.position>10))discardNext()
+  if(job.next!=null&&spare&&!warm&&(complete||!(job.options.engineOptions?.downloadLimit>0))){
+   preload(job,job.next,update.duration)
+   job.next=null
+  }
+  if(!slow){
+   job.slowSince=null
+   job.probe?.abort()
+   return
+  }
+  job.slowSince??=now
+  if(job.attempt>=3||job.probe||now<job.retryAt||now-job.slowSince<(update.starved?5000:10000))return
+  // Keep the original stream alive until a distinct, sustainable alternative
+  // is ready. Cancel speculative work if the active playback recovers.
+  const probe=job.probe=new AbortController()
+  const excluded=new Set(job.excluded)
+  const deadline=setTimeout(()=>probe.abort(),20000).unref()
+  const signal=AbortSignal.any([probe.signal,job.controller.signal])
+  job.probing=prepareStream(releaseLookup,job.value,signal,{...job.options,enabled:job.enabled,excluded,
+   durationSeconds:update.duration,resumeFraction:update.position/update.duration,engineOptions:{...job.options.engineOptions,maxSessions:1},
+   selectionOptions:{...job.options.selectionOptions,maxCandidates:3}
+  }).then(stream=>{
+   if(signal.aborted||job!==torrent||!processHandle||job.failed||state.state!=='playing'||
+      !(stream.headroom>=1.1))return stream.close()
+   job.replacement=stream
+   job.excluded=excluded
+   job.failed=true
+   processHandle.kill()
+  }).catch(()=>{}).finally(()=>{
+   clearTimeout(deadline)
+   job.retryAt=performance.now()+20000
+   job.probe=null
+  })
+ }
  async function releaseTorrent(job){
   if(!job)return
   job.controller.abort()
+  if(job.replacement)await job.replacement.close()
   if(job.stream)await job.stream.close()
+  await Promise.allSettled([...retiring,job.probing])
   if(torrent===job)torrent=null
  }
- function startTorrent(token,value,prepare,enabled,options){
-  const job=torrent={controller:new AbortController(),excluded:new Set(),attempt:0,token,value,prepare,enabled,options}
+ function startTorrent(token,value,prepare,enabled,options,previous){
+  // Episode length can differ from the previous estimate without changing
+  // the selected providers, language, resolution, cap or buffer preference.
+  const settings=JSON.stringify([enabled,options.selectionOptions,options.engineOptions,options.bufferSeconds])
+  let cached
+  if(warm?.stream&&warm.owner===previous&&warm.settings===settings&&
+     episodeKey(warm.value)===episodeKey(value)&&warm.stream.session.state==='downloading'){
+   cached=warm
+   clearTimeout(warm.expiry)
+   warm=null
+   cached.stream.session.hold(false)
+  }else discardNext()
+  const job=torrent={controller:cached?.controller??new AbortController(),excluded:cached?.excluded??new Set(),
+   replacement:cached?.stream,settings,attempt:0,token,value,prepare,enabled,options}
   owner=token
   heartbeat()
   attemptTorrent(job)
@@ -169,7 +300,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   job.attempt++
   stage('Finding best release')
   try{
-   const stream=job.stream=await prepareStream(releaseLookup,job.value,signal,{...job.options,enabled:job.enabled,excluded:job.excluded,stage})
+   const stream=job.stream=job.replacement??await prepareStream(releaseLookup,job.value,signal,{...job.options,enabled:job.enabled,excluded:job.excluded,stage})
+   job.replacement=null
    signal.throwIfAborted()
    stream.session.done.then(()=>{
     if(torrent===job&&job.stream===stream&&!signal.aborted&&processHandle&&state.state!=='stopping'){
@@ -177,7 +309,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
      processHandle.kill()
     }
    })
-   start(job.token,stream.url,job.prepare)
+   start(job.token,stream.url,job.prepare||!!job.resume)
    if(processHandle)return
    job.message=state.message
   }catch(error){
@@ -205,7 +337,9 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   }else state={state:'error',message}
   processHandle?.kill()
  }
- function stop(){
+ function stop(advancing=false){
+  if(advancing!==true)discardNext()
+  torrent?.probe?.abort()
   if(state.state==='stopping')return
   if(!processHandle){
    if(torrent){
@@ -225,6 +359,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   expiry.unref()
  }
  function start(token,source,prepare=false,episode=torrent?.value){
+  if(!torrent)discardNext()
   owner=token
   state=torrent?{state:'loading',phase:'Buffering',attempt:torrent.attempt}:{state:source?'loading':'opening'}
   let child
@@ -243,6 +378,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   processHandle=child
   heartbeat()
   let errorText='',terminal=null,nextStats=0
+  let restored=false
   child.on('error',err=>failure(err.code==='ENOENT'?'Build Dekoy Player before opening a local video.':'Unable to start the native player.'))
   child.stdin.on('error',()=>{}) // close reports the final exit status, including broken pipes
   if(source){
@@ -261,8 +397,13 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    let update
    try{update=JSON.parse(line)}catch{}
    if(!validState(update))return failure('Unexpected player response. Rebuild Dekoy Player.')
-   if(update.state!=='loading'&&!active.has(update.state)){terminal=update.state;return}
-   job?.stream.heartbeat(update.duration)
+   if(update.state!=='loading'&&!active.has(update.state)){
+    terminal=update.state
+    if(!job?.replacement)job?.probe?.abort()
+    return
+   }
+   job?.stream.heartbeat(update.duration,update.position)
+   job?.stream.sampleFrame?.(update)
    if(job){
     if(job.failed)return
     // Older native builds reject unknown commands. Only send to opt-in players.
@@ -283,7 +424,21 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
      child.stdin.write((extended?'transfer2 ':'transfer ')+fields.join(' ')+' '+group+'\n')
     }
     if(update.state==='loading'&&!job.started)return // keep the startup deadline
-    if(active.has(update.state))job.started=true
+    if(active.has(update.state)){
+     if(!job.started&&job.resume){
+      if(update.state!=='paused')return
+      const {position,muted,fullscreen,paused}=job.resume
+      const seek=Math.max(0,Math.min(position,update.duration-.5))
+      child.stdin.write('seek '+seek+'\nmute '+Number(muted)+'\nfullscreen '+Number(fullscreen)+'\npause '+Number(paused)+'\n')
+      restored=true
+      job.started=true
+      return
+     }
+     job.started=true
+     if(restored)update.restored=true
+     job.resume={position:update.position,muted:update.muted,fullscreen:update.fullscreen,paused:update.state==='paused'}
+     monitor(job,update)
+    }
     update.attempt=job.attempt
     if(update.state==='loading')update.phase='Buffering'
    }
@@ -311,6 +466,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    clearTimeout(expiry)
    if(subtitles)await subtitles.close()
    if(job){
+    if(!job.replacement)job.probe?.abort()
     processHandle=null
     const stream=job.stream
     job.stream=null
@@ -318,6 +474,12 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
     const interrupted=stream.session.state!=='downloading'&&terminal==='ended'
     await stream.close()
     const failed=job.failed||interrupted||code!==0||!terminal
+    // A UI "Next" stops the child before it can report a terminal snapshot.
+    if(!job.advancing&&(failed||!(terminal==='next'||terminal==='ended')))discardNext()
+    else if(warm){
+     clearTimeout(warm.expiry)
+     warm.expiry=setTimeout(discardNext,8000).unref()
+    }
     if(failed&&state.state!=='stopping'&&job.attempt<3&&job.excluded.size){
      job.started=job.failed=false
      heartbeat()
@@ -357,10 +519,23 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    return reply(403,{message:'Account preview only. Playback and credentials are disabled.'})
   let {value}=request
   if(action!=='subtitle-key'&&body.length>512)return reply(413,{message:'Request too large.'})
+  if(action==='playback-cache'){
+   if(![2,5,10,20].includes(value?.limit)||!Number.isSafeInteger(value.other)||value.other<0||
+      typeof value.clear!=='boolean')return reply(400,{message:'Invalid cache policy.'})
+   try{
+    const storage=await cache()
+    if(value.clear)await storage.clear()
+    const bytes=await storage.configure(Math.max(0,value.limit*1e9-value.other))
+    return reply(200,{bytes})
+   }catch{return reply(503,{message:'Playback cache unavailable.'})}
+  }
   if(action==='network-cost'&&value===undefined){
-   if(process.platform!=='win32')return reply(200,{metered:false})
+   if(process.platform!=='win32')return reply(200,{metered:false,unmetered:true})
    const script='$p=[Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]::GetInternetConnectionProfile(); if($p){$p.GetConnectionCost().NetworkCostType.ToString()}'
-   return require('node:child_process').execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:3500},(err,out)=>reply(200,{metered:/^(Fixed|Variable)$/i.test(out.trim())}))
+   return require('node:child_process').execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:3500},(err,out)=>{
+    const cost=err?'':out.trim()
+    reply(200,{metered:/^(Fixed|Variable)$/i.test(cost),unmetered:/^Unrestricted$/i.test(cost)})
+   })
   }
   if(action==='preferences'){
    const task=syncQueue.then(()=>require('./player-preferences.cjs').preferences(value,root))
@@ -401,6 +576,11 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   }
   if(action==='torrent'||action==='torrent-prepare'){
    const options={}
+   const previous=value?.previous
+   if(previous!==undefined){
+    if(typeof previous!=='string'||previous!==owner)return reply(403,{message:'Invalid episode handoff.'})
+    delete value.previous
+   }
    if(value&&Object.hasOwn(value,'stream')){
     const opts=value.stream
     if(!opts||![0,720,1080,2160].includes(opts.height)||![0,2,5,10].includes(opts.cap)||![0,10,20,30].includes(opts.buffer))
@@ -410,12 +590,21 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
     if(['ja','en','ar'].includes(opts.audio))preferences.audio=opts.audio
     options.selectionOptions={preferences}
     options.bufferSeconds=opts.buffer
+    if(Number.isFinite(opts.resumeFraction)&&opts.resumeFraction>0&&opts.resumeFraction<1)
+     options.resumeFraction=opts.resumeFraction
+    if(opts.movie===true&&value.episode===1)options.movie=true
     if(Number.isInteger(opts.minutes)&&opts.minutes>0&&opts.minutes<=600)options.durationSeconds=opts.minutes*60
     delete value.stream
    }
    if(!episodeKey(value))return reply(400,{message:'Invalid episode request.'})
+   if(prepareStream===prepareTorrent||playbackCache){
+    options.engineOptions??={}
+    options.engineOptions.cache=await cache()
+    network??=require('./streaming/peer-network.mjs').createNetwork()
+    options.engineOptions.network=network
+   }
    if(processHandle||torrent)return reply(409,{message:'Player is busy.'})
-   startTorrent(token,value,action==='torrent-prepare',enabled,options)
+   startTorrent(token,value,action==='torrent-prepare',enabled,options,previous)
    return reply(200,state)
   }
   if(action==='sources'||action==='play'||action==='prepare'){
@@ -436,12 +625,23 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   }else{
    if(owner!==token)return reply(403,{message:'This playback session has ended.'})
    if((processHandle||torrent)&&state.state!=='stopping')heartbeat()
-   if(action==='stop')stop()
+   if(action==='preload'){
+    if(!torrent||!active.has(state.state)||!processHandle||!episodeKey(value)||
+       value.aniId!==torrent.value.aniId||value.episode<=torrent.value.episode)
+     return reply(409,{message:'Cannot preload this episode.'})
+    if(!warm)torrent.next=value.episode
+    return reply(200,{ok:true})
+   }
+   if(action==='stop-next'&&torrent&&processHandle&&active.has(state.state)){
+    torrent.advancing=true
+    stop(true)
+   }else if(action==='stop')stop()
    else if(action!=='state'){
     const command=control(action,value,state)
     if(!command)return reply(400,{message:'Invalid playback control.'})
     if(!processHandle||!active.has(state.state))return reply(409,{message:'Player is not ready.'})
     if(processHandle.stdin.writableLength>4096)return reply(429,{message:'Player is busy.'})
+    if(torrent&&action==='cancel-next'){torrent.next=null;discardNext()}
     processHandle.stdin.write(command+'\n')
    }
   }
@@ -455,10 +655,11 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    // HTTP range probes can reset the read cursor while MPV opens the file.
    const {buffered,target}=torrent.started?stats:
     {buffered:torrent.stream.initialTarget,target:torrent.stream.initialTarget}
-   return reply(200,{...state,transfer:{...metrics,requests,buffered,target}})
+   return reply(200,{...state,transfer:{...metrics,requests,buffered,target,timing:torrent.stream.timing,
+    preload:warm?.stream?'ready':warm?'loading':undefined,recovering:!!torrent.probe}})
   }
   reply(200,state)
  }
- return {handle,stop}
+ return {handle,stop,shutdown(){network?.close();stop()}}
 }
 module.exports={createPlayer,prepareTorrent}

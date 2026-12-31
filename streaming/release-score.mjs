@@ -76,7 +76,8 @@ export function scoreRelease(media,live={},preferences={}){
  const target=durationSeconds>0&&media.bytes>0?media.bytes/durationSeconds:1024*1024
  // Limit the influence of a fast first piece when delivery falls off.
  const average=live.verifiedBps||0
- const speed=0.25*average+0.75*Math.min(average,live.postHeaderBps??average)
+ const sustained=Math.min(average,live.postHeaderBps??average,preferences.rateLimit||Infinity)
+ const speed=Math.min(0.25*average+0.75*sustained,preferences.rateLimit||Infinity)
  const stats=trackerEvidence(live.tracker,live.providerTracker)
  const complete=live.state==='complete'
  const peers=live.peers||0
@@ -100,5 +101,8 @@ export function scoreRelease(media,live={},preferences={}){
   tracker:stats?stats.confidence*stats.seeders/(stats.seeders+stats.leechers+1):0
  }
  const points=Object.fromEntries(Object.entries(weights).map(([k,w])=>[k,w*factors[k]]))
- return {score:Object.values(points).reduce((a,b)=>a+b,0),points,trackerSource:stats?.source??null}
+ // A fast header alone cannot qualify a high-bitrate encode. Allow headroom
+ // for variable bitrate scenes and honor the configured download limit.
+ const headroom=complete?Infinity:sustained/target
+ return {score:Object.values(points).reduce((a,b)=>a+b,0),points,headroom,trackerSource:stats?.source??null}
 }

@@ -71,6 +71,7 @@ self.addEventListener('fetch',event=>{
     await trim(latest)
     await (await caches.open(CACHE)).put(url.href,new Response(blob,{headers:{'Content-Type':blob.type}}))
     await write(latest)
+    for(const client of await self.clients.matchAll())client.postMessage({action:'artwork-usage'})
    }).catch(()=>{}).finally(done)
    return response
   }finally{finish?.()}

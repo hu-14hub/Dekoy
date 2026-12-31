@@ -23,18 +23,36 @@ export function byteRange(header,size){
 // slower swarm and a much shorter one for seeks and container index probes.
 export function bufferTarget({size,duration,speed,remaining,seek}){
  const rate=duration>0?size/duration:512*KiB
- const seconds=speed>=rate*1.5?1:speed>=rate?2:4
- const cap=seek?256*KiB:4*1024*KiB
+ const seconds=speed>=rate*2?2:speed>=rate*1.35?4:speed>=rate?6:10
+ const cap=seek?256*KiB:16*1024*KiB
  return Math.min(remaining,Math.ceil(size/8),cap,Math.max(64*KiB,Math.ceil(rate*seconds*(seek?0.25:1))))
 }
 
-export async function openStream(choice,{signal,durationSeconds,bufferSeconds=0,startupMs=bufferSeconds?90000:20000,onBuffer}={}){
+export function lookAheadBytes(rate,speed){
+ const seconds=speed>=2*rate?90:speed>=rate?60:30
+ return Math.max(256*KiB,Math.min(64*1024*KiB,Math.ceil(rate*seconds)))
+}
+
+export async function openStream(choice,{signal,durationSeconds,resumeFraction,bufferSeconds=0,startupMs=bufferSeconds?90000:20000,onBuffer}={}){
  const {session,file}=choice
  const size=file.length,type=types[extname(file.name).toLowerCase()]
  const path='/stream/'+randomBytes(32).toString('hex')
  const server=createServer({maxHeaderSize:8192})
  const cancel=new AbortController()
  let host,active,closing,position=0,target=0,requests=0,duration=durationSeconds
+ let speed=choice.live?.postHeaderBps, sampled=0
+ const rate=()=>duration>0?size/duration:512*KiB
+ const steady=choice.live?.measuredMs>=1000&&choice.live.connectedFraction>=.95&&
+  choice.live.coverage===1&&choice.headroom>=1.35
+ function sample(){
+  const now=performance.now()
+  if(!sampled||now-sampled>=500){
+   const current=session.stats(position).bytesPerSecond||0
+   speed=speed==null?current:speed*.65+current*.35
+   sampled=now
+  }
+  return speed
+ }
  function close(){
   if(closing)return closing
   closing=(async()=>{
@@ -53,10 +71,17 @@ export async function openStream(choice,{signal,durationSeconds,bufferSeconds=0,
  }
  function stats(){
   const current=session.stats(position)
-  return {...current,offset:position,target,requests}
+  return {...current,offset:position,target,requests,rate:rate(),speed:sample()}
  }
  function goal(start,remaining,seek){
-  return bufferTarget({size,duration,speed:session.stats(start).bytesPerSecond,remaining,seek})
+  if(resumeFraction&&start===0)return Math.min(remaining,256*KiB)
+  const speed=sample()
+  const target=bufferTarget({size,duration,speed,remaining,seek})
+  // Only shorten automatic startup after sustained delivery and a second
+  // speed check. Keep fixed, unknown-rate and stalled streams conservative.
+  if(start===0&&!bufferSeconds&&duration>0&&steady&&speed>=rate()*1.35)
+   return Math.min(target,Math.max(64*KiB,Math.ceil(rate()*3)))
+  return target
  }
  async function serve(req,res){
   res.setHeader('Cache-Control','private, no-store')
@@ -80,7 +105,7 @@ export async function openStream(choice,{signal,durationSeconds,bufferSeconds=0,
   requests++
   target=goal(start,length,start!==0)
   session.prioritize(start,target)
-  const source=session.read(start,end)
+  const source=session.read(start,end,()=>lookAheadBytes(rate(),sample()))
   res.flushHeaders()
   // pipeline propagates both socket backpressure and cancellation to WebTorrent.
   await pipeline(source,async function* gate(chunks){
@@ -88,7 +113,12 @@ export async function openStream(choice,{signal,durationSeconds,bufferSeconds=0,
    for await(const chunk of chunks){
     if(res!==active)return
     const now=performance.now()
-    if(!held&&now-last>750)target=goal(position,end-position+1,true)
+    if(!held&&now-last>750){
+     // Never hold a short index probe or the first bytes after a seek.
+     // On a sustained stall rebuild a cushion before feeding the decoder.
+     target=goal(position,end-position+1,position===start||now-last<2000)
+     session.prioritize(position,target)
+    }
     pending.push(chunk)
     held+=chunk.length
     if(held<target)continue
@@ -119,14 +149,29 @@ export async function openStream(choice,{signal,durationSeconds,bufferSeconds=0,
   session.done.then(()=>cancel.abort())
   const startup=AbortSignal.any([cancel.signal,AbortSignal.timeout(startupMs),...(signal?[signal]:[])])
   // The selector already started the background file selection.
-  const initial=bufferSeconds?Math.min(size,Math.ceil(bufferSeconds*(duration>0?size/duration:512*KiB))):goal(0,size,false)
+  const resumeAt=resumeFraction?Math.floor(size*resumeFraction):0
+  let initial=bufferSeconds&&!resumeAt?Math.min(size,Math.ceil(bufferSeconds*rate())):goal(0,size,false)
+  const resumeTarget=resumeAt&&bufferSeconds?Math.min(size-resumeAt,Math.ceil(bufferSeconds*rate())):0
+  if(resumeTarget)session.prioritize(resumeAt,resumeTarget)
   session.prioritize(0,initial)
   for(;;){
    startup.throwIfAborted()
    const stats=session.stats()
-   onBuffer?.(stats,initial)
-   if(stats.buffered>=initial)break
-   await wait(75,undefined,{signal:startup})
+   if(!bufferSeconds){
+    const revised=goal(0,size,false)
+    if(revised>initial)session.prioritize(0,revised)
+    initial=revised
+   }
+   if(stats.buffered>=initial&&resumeTarget){
+    const ahead=session.stats(resumeAt)
+    onBuffer?.(ahead,resumeTarget)
+    if(ahead.buffered>=resumeTarget)break
+   }else{
+    onBuffer?.(stats,initial)
+    if(stats.buffered>=initial)break
+   }
+   if(session.waitForPiece)await session.waitForPiece(startup)
+   else await wait(75,undefined,{signal:startup})
   }
   startup.throwIfAborted()
   server.listen(0,'127.0.0.1')
@@ -137,9 +182,9 @@ export async function openStream(choice,{signal,durationSeconds,bufferSeconds=0,
   session.done.then(close)
   signal?.addEventListener('abort',close,{once:true})
   return {url:'http://'+host+path,close,stats,session,initialTarget:initial,
-   heartbeat(seconds){
+   heartbeat(seconds,played){
     if(Number.isFinite(seconds)&&seconds>0)duration=seconds
-    session.touch()
+    session.touch(played/duration)
    }}
  }catch(error){
   await close()

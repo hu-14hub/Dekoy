@@ -171,6 +171,19 @@ const LocalPlayer=(()=>{
  function canContinue(ep){
   return autoplay&&!ep.cancelNext&&(prefs.stop==='Never'||(ep.chain||1)<parseInt(prefs.stop))
  }
+ async function preloadNext(ep){
+  if(!ep.torrent||!prefs.preload||ep.preloadChecked||!(ep.mask&2)||ep.cancelNext||
+     current.nextCanceled||current.state!=='playing'||!current.duration||current.duration-current.position>90||
+     (prefs.stop!=='Never'&&(ep.chain||1)>=parseInt(prefs.stop)))return
+  ep.preloadChecked=true
+  try{
+   const res=await request('network-cost',undefined,crypto.randomUUID())
+   const cost=await res.json()
+   if(cost.unmetered&&prefs.preload&&!navigator.connection?.saveData&&ep===nowPlaying&&
+      active(current.state)&&!ep.stopRequested&&!ep.cancelNext&&!current.nextCanceled)
+    await request('preload',{aniId:ep.aniId,episode:ep.numbers[ep.index+1]})
+  }catch{} // Optional work must never interfere with playback.
+ }
  function sync(){
   const ep=nowPlaying
   if(!ep)return
@@ -179,7 +192,7 @@ const LocalPlayer=(()=>{
    // here can predate the user's last slider movement.
    lastSettings={muted:current.muted,fullscreen:current.fullscreen}
    if(!ep.ready){
-    if(ep.prepared&&current.state!=='paused')return
+    if(ep.prepared&&!current.restored&&current.state!=='paused')return
     ep.ready=true
     // Optional display metadata must never delay or interrupt playback.
     if(current.headingUI && ep.heading){
@@ -187,7 +200,7 @@ const LocalPlayer=(()=>{
      request('heading',labels,token).catch(()=>{})
     }
     const saved=WatchHistory.entry(ep.i,ep.episode)
-    if(!ep.restart&&saved?.position&&saved.position<current.duration){
+    if(!current.restored&&!ep.restart&&saved?.position&&saved.position<current.duration){
      ep.seeking=Date.now()
      ep.start=Math.max(0,saved.position-(parseInt(prefs.resume)||0))
      send('seek',ep.start)
@@ -199,7 +212,7 @@ const LocalPlayer=(()=>{
       if(ep.settings[prop]!==current[prop])send(key,ep.settings[prop])
      }
     }
-    if(ep.prepared)send('pause',false)
+    if(ep.prepared&&!current.restored)send('pause',false)
     navigation(ep)
    }
    if(current.duration>0&&!ep.detecting){
@@ -207,6 +220,7 @@ const LocalPlayer=(()=>{
     detect(ep,current.duration)
    }
    if(ep.seeking&&(Math.abs(current.position-ep.start)<1||Date.now()-ep.seeking>3500))ep.seeking=0
+   preloadNext(ep)
    Dashboard.sample(ep,current)
    if(!ep.saved||Date.now()-ep.saved>=2000||ep.paused!==(current.state==='paused'))checkpoint()
    ep.paused=current.state==='paused'
@@ -225,7 +239,7 @@ const LocalPlayer=(()=>{
    label:'Episode '+episode,title:catalog[ep.i].name+' · Episode '+episode,settings:lastSettings}
   transition=next
   selectPlaying?.(next)
-  if(ep.torrent)return send('torrent',{aniId:next.aniId,episode},next)
+  if(ep.torrent)return send('torrent',{aniId:next.aniId,episode,previous:token},next)
   try{
    const list=await sources(next.aniId,episode)
    if(transition!==next)return
@@ -251,7 +265,7 @@ const LocalPlayer=(()=>{
   if(nowPlaying)nowPlaying.stopRequested=true
   follow=direction
   checkpoint()
-  return send('stop')
+  return send(direction===1&&nowPlaying?.torrent?'stop-next':'stop')
  }
  function paint(){
   renderEpisode?.()
@@ -289,8 +303,14 @@ const LocalPlayer=(()=>{
    if(running(current.state))return
    transition=null
    follow=0
-   if(action==='torrent'&&(prefs.audio!=='Original'||prefs.cap!=='Unlimited'||prefs.quality!=='1080p'||prefs.buffer!=='Automatic')){
-    value={...value,stream:{audio:{Original:'',English:'en',Japanese:'ja',Arabic:'ar'}[prefs.audio],height:parseInt(prefs.quality)||0,cap:parseInt(prefs.cap)||0,buffer:parseInt(prefs.buffer)||0,minutes:Math.min(600,Math.max(0,Math.round(catalog[episode.i].duration||0)))}}
+   if(action==='torrent'){
+    const saved=WatchHistory.entry(episode.i,episode.episode)
+    const duration=saved?.duration/60||catalog[episode.i].duration
+    const resume=episode.restart?0:Math.max(0,(saved?.position||0)-(parseInt(prefs.resume)||0))
+    value={...value,stream:{audio:{Original:'',English:'en',Japanese:'ja',Arabic:'ar'}[prefs.audio],
+     height:parseInt(prefs.quality)||0,cap:parseInt(prefs.cap)||0,buffer:parseInt(prefs.buffer)||0,
+     resumeFraction:resume&&saved.duration>resume?resume/saved.duration:0,
+     movie:catalog[episode.i].type==='Movie',minutes:Math.min(600,Math.max(0,Math.round(duration||0)))}}
    }
    if(action==='torrent'&&enabled.length!==all.length)value={...value,providers:enabled}
    if(episode)episode.torrent=action==='torrent'
@@ -324,6 +344,7 @@ const LocalPlayer=(()=>{
      if(nowPlaying.ready){
       nowPlaying.ready=nowPlaying.detecting=nowPlaying.restart=false
       nowPlaying.settings=lastSettings
+      nowPlaying.preloadChecked=false
       nowPlaying.seeking=0
      }
      nowPlaying.attempt=data.attempt
@@ -640,6 +661,7 @@ const LocalPlayer=(()=>{
      t.bytesPerSecond>=1048576?(t.bytesPerSecond/1048576).toFixed(1)+' MiB/s':Math.round(t.bytesPerSecond/1024)+' KiB/s',
      live&&t.length?Math.min(100,Math.floor(100*t.downloaded/t.length))+'% downloaded':'',
      percent!==null?percent+'% buffered':'',current.attempt>1?'Attempt '+current.attempt:'',
+     t.recovering?'Checking faster release':'',t.preload==='ready'?'Next episode ready':t.preload?'Buffering next episode':'',
      t.partial?'Some providers unavailable':''
     ].filter(Boolean).join('  ·  '):''
    }

@@ -31,6 +31,10 @@ On launch, the DEKOY logo moves into the sidebar as Home appears. Press a key or
 
 **Smart Stream uses peer-to-peer transfers.** Other peers can see your IP address and receive pieces of the video. Use it only for material you have permission to share. Keep private URLs and credentials out of the repository.
 
+Smart Stream compares verified transfer speed with the episode bitrate when duration is known. It prioritizes upcoming video and can switch to another release at your current position if playback stalls. Keep **Settings → Storage & network → Startup buffer** on **Automatic** for adaptive buffering, or choose a fixed duration.
+
+**Preload next episode** is off by default. Turn it on under **Storage & network** to let DEKOY use P2P for the start of the next episode during the final 90 seconds. On Windows, preloading requires an unmetered connection and enough buffered video. With a download limit, DEKOY waits for the current file to finish downloading. The episode page shows when the next episode is ready. Stop playback to discard the preload.
+
 If you see **No playable source found**, expand **Details** to check the failure counts. A release with no connected peers may become available later. If no episode matches, check the season and episode number or choose a local file. Select **Retry** to refresh sources.
 
 ## Playback shortcuts
@@ -62,7 +66,8 @@ Use the gear in the sidebar to search all twelve sections. Changes save locally.
 - **Playback**, **Video quality** and **Audio & subtitles** set defaults for the next video. Opening and ending controls require chapter or episode timing data. Cinematic HDR can enhance SDR without changing Windows HDR. Styled subtitles can retain their own formatting.
 - **Appearance** controls spoilers, title language, launch animation and motion. **Keyboard shortcuts** lists Cinema Player controls.
 - **Notifications** uses My List and AniList schedules for in-app reminders and upcoming sequels while DEKOY is open. Release times and sequel information depend on catalog availability.
-- **Smart Stream** and **Subtitle providers** manage source selection and providers. **Storage & network** manages artwork caching, cache clearing, Smart Stream download limits, startup buffering and metered autoplay. Video files are temporary during Smart Stream playback. The cache limit applies to reusable artwork.
+- **Smart Stream** and **Subtitle providers** manage source selection and providers. **Storage & network** manages the shared cache limit, cache clearing, download limits, startup buffering and metered autoplay. Smart Stream keeps verified video pieces on this device after playback stops and closes its peer connections. When the same release is available again, DEKOY checks those pieces and reuses them. Resume follows your saved position and **Rewind on resume** setting.
+- **Clear cache** removes cached artwork, metadata and video without erasing watch history. Active videos are cleared when their sessions close. **Clear cache on exit** also applies to Smart Stream. When space runs low, older unused releases are evicted first. Temporary files for active playback can require additional disk space.
 
 ## Build from source
 

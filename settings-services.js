@@ -11,31 +11,49 @@ const Artwork=(()=>{
    worker.postMessage({action,limit:parseInt(v.limit),enabled:v.images},[channel.port2])
   })
  }
- function configure(v){return command('configure',v)}
  function metadata(){return Object.keys(sessionStorage).filter(k=>k.startsWith('ani:v1:'))}
+ function metadataBytes(){return metadata().reduce((n,k)=>n+(sessionStorage.getItem(k)?.length||0)*2,0)}
+ async function playback(bytes,v=Preferences.values,clear=false){
+  if(location.hostname!=='127.0.0.1')return null
+  try{
+   const response=await fetch('/player',{method:'POST',keepalive:clear,
+    headers:{'Content-Type':'application/json','X-Dekoy-Session':crypto.randomUUID()},
+    body:JSON.stringify({v:1,action:'playback-cache',value:{clear,limit:parseInt(v.limit),other:(bytes||0)+metadataBytes()}})})
+   return response.ok?(await response.json()).bytes:null
+  }catch{return null}
+ }
+ async function configure(v){return playback(await command('configure',v),v)}
+ let timer
+ navigator.serviceWorker?.addEventListener('message',event=>{
+  if(event.data?.action!=='artwork-usage')return
+  clearTimeout(timer)
+  timer=setTimeout(async()=>playback(await command('usage')),500)
+ })
  async function display(box){
   const bytes=await command('usage')
+  const video=await playback(bytes)
   if(!box.isConnected)return
-  const meta=metadata().reduce((n,k)=>n+sessionStorage.getItem(k).length*2,0)
+  const meta=metadataBytes()
   const size=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(2)+' MB':Math.ceil(n/1000)+' KB'
   const limit=Preferences.values.limit
   const percent=n=>Math.min(100,n/1e7/parseInt(limit))
-  box.innerHTML='<span class="big">'+size(bytes+meta)+'</span> of '+limit+
-   '<div class="meter"><i style="background:#a691ff;width:'+percent(bytes)+'%"></i><i style="background:#64ced4;width:'+percent(meta)+'%"></i></div>'+
+  box.innerHTML='<span class="big">'+size(bytes+meta+video)+'</span> of '+limit+
+   '<div class="meter"><i style="background:#a691ff;width:'+percent(bytes)+'%"></i><i style="background:#64ced4;width:'+percent(meta)+'%"></i><i style="background:#65b7ff;width:'+percent(video)+'%"></i></div>'+
+   '<div class="key"><i style="background:#65b7ff"></i>Smart Stream<b>'+(video===null?'Unavailable':size(video))+'</b></div>'+
    '<div class="key"><i style="background:#a691ff"></i>Artwork<b>'+(bytes===null?'Unavailable':size(bytes))+'</b></div>'+
    '<div class="key"><i style="background:#64ced4"></i>Metadata<b>'+size(meta)+'</b></div><button class="act">Clear cache</button>'
   box.querySelector('button').onclick=async e=>{
    e.target.disabled=true
    for(const k of metadata())sessionStorage.removeItem(k)
    Anime.clearCache()
-   await command('clear')
+   await Promise.all([command('clear'),playback(0,Preferences.values,true)])
    display(box)
   }
  }
  const v=Preferences.values
- if(v.clean)command('clear')
+ if(v.clean){command('clear');playback(0,v,true)}
  configure(v)
- addEventListener('pagehide',()=>{if(v.clean){worker?.postMessage({action:'clear'});for(const k of metadata())sessionStorage.removeItem(k)}})
+ addEventListener('pagehide',()=>{if(v.clean){worker?.postMessage({action:'clear'});for(const k of metadata())sessionStorage.removeItem(k);playback(0,v,true)}})
  return {configure,display}
 })()
 

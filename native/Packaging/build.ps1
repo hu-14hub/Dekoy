@@ -43,7 +43,7 @@ foreach ($module in 'tsukihime-client.cjs','release-discovery.cjs','animetosho-d
     'release-selector.mjs','release-score.mjs','subtitle-tracks.mjs','arabic-subtitles.cjs',
     'subtitle-identity.cjs','subtitle-settings.cjs','subtitle-engine.cjs','subtitle-keys.cjs','subtitle-selection.cjs',
     'subtitle-archive.cjs','subtitle-text.cjs','animetosho-subtitles.cjs','opensubtitles.cjs',
-    'subdl.cjs','subsource.cjs','wyzie.cjs','torrent-engine.mjs','stream-server.mjs') {
+    'subdl.cjs','subsource.cjs','wyzie.cjs','torrent-engine.mjs','peer-network.mjs','playback-cache.mjs','stream-server.mjs') {
     if ($files -cnotcontains "streaming/$module") { throw "Missing Smart Stream module $module" }
 }
 # The tracker override is a local package. Install a copy instead of a junction.

@@ -39,7 +39,7 @@ function createDekoyServer(player=require('./player-process.cjs').createPlayer()
    res.end(data)
   })
  })
- server.on('close',player.stop)
+ server.on('close',player.shutdown??player.stop)
  if(profiles)server.on('close',profiles.close)
  return server
 }

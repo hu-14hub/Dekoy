@@ -177,7 +177,7 @@ function newView(v){
  return '<h3>Home preview</h3>'+(v.hero?banner('21519','Your Name','2016 &nbsp; · &nbsp; Movie'):'')+order.map(shelf).join('')
  }
  if(page===8)return '<h3>Sample notification</h3>'+(v.alerts?'<div class="alert"><img src="'+assets+'poster-154587.jpg"><div><small>DEKOY &nbsp; · &nbsp; '+v.when+'</small><br><b>Frieren: Beyond Journey’s End</b><p>Episode 12 '+(v.when==='At release'?'is out now.':'airs soon.')+'</p></div></div>':'<p>Episode reminders are off.</p>')
- if(page===9)return '<h3>Cache usage</h3><div id="usage">Checking storage…</div>'+tip('Artwork and metadata are stored locally. Smart Stream removes its temporary video files when playback ends.')
+ if(page===9)return '<h3>Cache usage</h3><div id="usage">Checking storage…</div>'+tip('Smart Stream reuses verified video pieces on this device. Clearing the cache removes active video data once playback stops.')
 }
 const nav=el('nav'),query=el('input[type=search]'),rows=el('#rows'),view=el('.preview')
 let page=7,scene=0

@@ -88,6 +88,10 @@ export async function selectRelease(engine,discovery,{
    session.stop(cutoff.signal.reason)
   }
   function checkDeadline(){
+   if(session.verifying){
+    timer=setTimeout(checkDeadline,1000)
+    return
+   }
    const {peers,downloaded}=session.stats()
    const remaining=maxProbeMs-(performance.now()-startedAt)
    if(remaining>0&&(metadata||peers||downloaded)){
@@ -112,7 +116,9 @@ export async function selectRelease(engine,discovery,{
    const media=describe(release,file)
    if(!scoreRelease(media,{},preferences))throw Error('Incompatible codec or size')
    const started=performance.now()
-   session.select(file.index)
+   const rate=preferences.durationSeconds?file.length/preferences.durationSeconds:512*1024
+   const prefix=preferences.preloadSeconds?Math.max(65536,Math.ceil(rate*preferences.preloadSeconds)):undefined
+   session.select(file.index,prefix,preferences.resumeFraction)
    const header=await buffer(session.read(0,Math.min(file.length,65536)-1))
    cutoff.signal.removeEventListener('abort',skip)
    if(header.length<12||!containerMatches(file,header))throw Error('Unexpected container header')
@@ -121,6 +127,8 @@ export async function selectRelease(engine,discovery,{
    const sampling=AbortSignal.any([timeout,...(signal?[signal]:[])])
    const startupMs=performance.now()-startedAt
    const initial=session.availability().verified
+   const resumeAt=Math.floor(file.length*(preferences.resumeFraction||0))
+   const reusable=preferences.cached&&session.stats(resumeAt).buffered>=Math.min(file.length-resumeAt,rate*2)
    const sampleStart=performance.now()
    let samples=0,connected=0,stats,firstDownloaded
    for(;;){
@@ -128,7 +136,20 @@ export async function selectRelease(engine,discovery,{
     firstDownloaded??=stats.downloaded
     samples++
     if(stats.peers>0)connected++
-    if(stats.state==='complete'||performance.now()-sampleStart>=sampleMs)break
+    const elapsed=performance.now()-sampleStart
+    if(stats.state==='complete'||(prefix&&stats.buffered>=prefix))break
+    if(reusable&&stats.peers&&session.availability().coverage===1)break
+    // Shorten the default probe only after sustained verified delivery well
+    // above the required bitrate and enough contiguous data for startup.
+    const fastStart=preferences.durationSeconds&&elapsed>=850&&stats.buffered>=rate*2&&
+       stats.buffered-initial>=rate*3*elapsed/1000
+    if(elapsed>=sampleMs||fastStart){
+     // Large movie pieces and late peer bitfields can outlast the normal sample.
+     // Give a connected candidate a bounded grace period, never relax validation.
+     if((!anime.movie&&!preferences.cached)||(!stats.peers&&!preferences.cached)||cutoff.signal.aborted||elapsed>=sampleMs+3000)break
+     const current=session.availability()
+     if(current.coverage===1&&(current.verified>initial||stats.downloaded>firstDownloaded))break
+    }
     if(session.state!=='downloading')throw Error('Session ended')
     await wait(50,undefined,{signal:sampling})
    }
@@ -143,14 +164,16 @@ export async function selectRelease(engine,discovery,{
    if(!live.verified||(!live.peers&&live.verified!==file.length))throw Error('No active transfer')
    // A large piece can still be in flight. Raw traffic counts only as
    // liveness, never as verified speed.
-   if(live.verified<file.length&&!postHeaderBps&&stats.downloaded<=firstDownloaded&&measuredMs>=1000)
+   if(!reusable&&!(prefix&&stats.buffered>=prefix)&&live.verified<file.length&&!postHeaderBps&&stats.downloaded<=firstDownloaded&&measuredMs>=1000)
     throw Error('No active transfer')
    if(live.coverage<1)throw Error('Incomplete piece coverage')
    const ranking=scoreRelease(media,live,preferences)
    attempt.score=ranking.score
    attempt.points=ranking.points
    attempt.trackerSource=ranking.trackerSource
-   if(stats.state==='complete'||Math.min(live.verifiedBps,postHeaderBps)>=512*1024)shortenWait()
+   const fast=preferences.durationSeconds?ranking.headroom>=1.3&&postHeaderBps>0:
+    Math.min(live.verifiedBps,postHeaderBps)>=512*1024
+   if(stats.state==='complete'||fast)shortenWait()
    keep=true
    return {release,file,media,live,...ranking,session}
   }catch(error){
@@ -183,7 +206,12 @@ export async function selectRelease(engine,discovery,{
   }
   const results=await Promise.all(batch.map(candidate=>probe(candidate,cutoff,shortenWait)))
   clearTimeout(timer)
-  const valid=results.filter(Boolean).sort((a,b)=>b.score-a.score)
+  const valid=results.filter(Boolean).sort((a,b)=>{
+   // Prefer a sustainable release before trading picture quality or language
+   // against peers. With no episode duration the bitrate is only a guess.
+   const tier=r=>r.live.state==='complete'||r.headroom>=1.2?2:r.headroom>=1?1:0
+   return (preferences.durationSeconds&&tier(b)-tier(a))||b.score-a.score
+  })
   let winner
   try{
    signal?.throwIfAborted()
@@ -197,7 +225,10 @@ export async function selectRelease(engine,discovery,{
   }
   if(signal?.aborted&&winner)await winner.session.stop()
   signal?.throwIfAborted()
-  if(winner)return {...winner,attempts}
+  if(winner){
+   await winner.session.retain?.()
+   return {...winner,attempts}
+  }
  }
  const counts=new Map()
  for(const {reason='lost connection'} of attempts)counts.set(reason,(counts.get(reason)||0)+1)

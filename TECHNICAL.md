@@ -8,7 +8,7 @@ These development notes include earlier implementation phases. For current insta
 
 The Settings dialog mounts a shadow root from `settings.js` and `settings.css`. Named slots preserve the player transport, provider controls, and credential UI. The shared `settings-schema.js` defines the portable controls and their valid values for the renderer and Node. The allowlisted values in `dekoy:settings:v1` use the existing autoplay, AutoSync and provider stores as authoritative when available. The local player endpoint serializes native preference changes with AutoSync writes. `player-preferences.cjs` maps only known fields to video.ini and subtitles.ini. The embedded and standalone players read these settings at startup. Rebuild both after changing native preference behavior.
 
-`settings-services.js` handles in-app reminders and communicates with `artwork-worker.js`. The worker caches readable image responses, tracks their byte sizes, and evicts the oldest entries first. The cache button also clears transient AniList metadata. Smart Stream download and startup options travel with the selected episode and are checked before release discovery. Active video sessions own their temporary files separately.
+`settings-services.js` handles in-app reminders and communicates with `artwork-worker.js`. The worker caches readable image responses, tracks their byte sizes, and evicts the oldest entries first. The local playback-cache action assigns Smart Stream the remaining byte budget after artwork and transient AniList metadata. Clear cache covers all three. Smart Stream download and startup options travel with the selected episode and are checked before release discovery.
 
 Use `node tests/settings.cjs`, `node tests/settings-studio.cjs`, and `node tests/desktop.cjs --player-settings` with the app closed. These use disposable profiles. The desktop test verifies that the chosen seek interval reaches the native player.
 
@@ -20,7 +20,32 @@ Run **DEKOY.exe** from the project folder, or use **Start Dekoy.cmd**. To build 
 
 See the [desktop guide](native/Desktop/README.md) for requirements, tests and local data storage.
 
+## Smart Stream connection scheduling
+
+The player service owns one network runtime. It can retain one empty public WebTorrent client for five minutes after a completed DHT announce and torrent removal. Idle routing traffic is possible. In-flight announces, private sessions, explicitly configured tracker sessions and loopback-only playback do not enter the pool. Existing tracker and DHT discovery run concurrently when configured. WebTorrent negotiates incoming PEX on eligible wires. No new tracker endpoints are supplied. A bare hash cannot signal privacy in advance. If metadata reveals a private flag after public discovery started, stop that attempt.
+
+The adapter in `streaming/peer-network.mjs` uses WebTorrent 3.0.21 internals. Recheck these on upgrades. Outbound admission starts at 12 per candidate, can rise to 24 then 40 if stalled, targets 16 with useful peers and limits preloads to six, sharing 64 slots. Lower targets do not disconnect productive peers. Silent handshakes get a shorter deadline only with alternatives. First-piece selection, a preferred useful wire and verified-piece wakeups complement the rolling windows. Healthy automatic startup can target three seconds instead of four. Manual targets remain unchanged.
+
+Run `node --test tests/peer-network.mjs` for isolated discovery, pooling, queue and handshake checks. Set `DEKOY_STOCK_HANDSHAKE=1` for the stock two-slot control. The silent endpoint test admitted a queued alternative after 25,023 ms stock and 3,015 ms tuned. This is a constrained socket test, not playback startup.
+
+Run `node tests/stream-benchmark.mjs` on an unlocked desktop with the native player built. Uses generated MP4, private TCP, fixed release metadata, cold piece caches and four playback seconds per successful run. Timings are per preparation attempt, including any wait before activating a preload. First frame is estimated from the native successful presentation timestamp. Rebuffer time samples native cache starvation after presentation.
+
+Local medians in milliseconds over three runs per speed, instrumented baseline → tuned. No public swarm or provider timing is represented.
+
+| Peer | First wire | First verified | Playable | First frame | Rebuffer |
+|---|---:|---:|---:|---:|---:|
+| Uncapped | 34 → 35 | 38 → 39 | 210 → 207 | 582 → 565 | 0 → 0 |
+| 320 KiB/s | 35 → 36 | 248 → 198 | 2910 → 2800 | 3195 → 3086 | 0 → 0 |
+
+One unavailable run per version timed out at 9078 → 9012 ms.
+
 ## Desktop playback verification (Phase 16.6)
+
+Smart Stream ranks verified candidates by sustained throughput relative to estimated media bitrate, then by the existing score within each tier. Automatic startup targets roughly 2–10 seconds, bounded by 16 MiB and one eighth of the file. Reading uses rolling high-priority windows of approximately 30–90 seconds, capped at 64 MiB. Seeking cancels the old read and preserves verified data.
+
+Native snapshots report demuxer cache duration and buffering. After 5 seconds of starvation or 10 seconds of low cache and insufficient delivery, the service can probe another release while the original keeps playing. Only a buffered replacement with sufficient throughput triggers the switch. The service restores the playback timestamp, pause, mute and fullscreen state. The three-attempt limit still applies.
+
+An optional next-episode request holds one buffered prefix. The next session must match the previous owner token, episode, providers and streaming preferences to reuse it. Stop, cancellation, loss of headroom and timeouts discard speculative work. Run `node --test tests/smart-stream.mjs` with the built player and FFmpeg fixtures to verify preload reuse, cleanup and recovery from a throttled loopback peer.
 
 Close DEKOY Desktop and use a checkout with the desktop build, streaming dependencies, FFmpeg and playwright-core available. Run these tests separately because the shell uses a single instance.
 
@@ -225,7 +250,11 @@ Node starts discovery and live selection asynchronously. Poll state with the own
 
 The selected file has a temporary 127.0.0.1 listener on a random port and a private 256-bit token path. Only the native player receives the URL. GET and HEAD support one inclusive byte range, including suffix and open-ended requests. Invalid and multipart ranges return 416. A seek replaces the previous reader and marks the requested pieces critical. Downloading the selected file continues in the background.
 
-Startup waits up to 20 seconds for contiguous verified data. The target uses 1–4 seconds based on observed throughput and average bitrate, initially assuming 512 KiB/s when duration is unknown. It is capped at 4 MiB or one eighth of the file. Seeks and recovery after a data gap use a smaller target capped at 256 KiB. MPV supplies the duration after opening. End of playback closes the listener, sockets and torrent session.
+Automatic startup waits up to 20 seconds for contiguous verified data. Fixed startup buffers allow up to 90 seconds. On resume, the player sends a time fraction to prioritize the header and the estimated playback region. The native seek uses the saved timestamp with the configured rewind. MPV range requests refine the estimate. End of playback closes the listener, sockets and torrent session.
+
+The local service shares one `streaming/playback-cache.mjs` manager across playback, preloading and recovery. Under `%LOCALAPPDATA%\Dekoy\PlaybackCache`, each v1 info hash owns its info dictionary and torrent-wide numeric piece files. Fresh provider results and the episode matcher still determine eligible sources and file offsets. WebTorrent rechecks the piece hashes on reopen. Probe data starts in temporary storage. The winning session retains verified pieces within the cache budget. Active sessions pin their entries until the last reader closes. Overflow stays temporary and can replace less useful pieces near shutdown to keep the header and playback region. Cache data stays outside profile sync and library backups.
+
+Run `node --test tests/playback-cache.mjs tests/cache-resume.mjs tests/smart-stream.mjs` for private loopback tests covering process restart, corruption, source changes, byte limits, the Settings control, native resume, recovery and preload. With the desktop instance closed, set `DEKOY_EMBEDDED_TEST=1` for `node --test tests/cache-resume.mjs` to launch and restart DEKOY.exe using an isolated profile and the private fixture.
 
 Run from the project root after building the native player and shell and restoring the dependencies above. Close any running desktop instance before the embedded test.
 

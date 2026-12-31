@@ -156,6 +156,24 @@ test('four providers share a limited probe budget and merged releases use one sl
  assert.deepEqual(seen,['tsukihime','animetosho','nekobt'])
 })
 
+test('movie waits for a late peer bitfield and confirmed delivery',async()=>{
+ const file={name:'A Silent Voice (2016) 1080p DTS-HD MA 5.1.mp4',index:0,length:3500000000}
+ let samples=0
+ const session={
+  state:'downloading',ready:Promise.resolve([file]),select(){},
+  read:()=>[Buffer.from('0000ftypisom')],
+  stats:()=>({state:'downloading',peers:1,downloaded:++samples*65536}),
+  availability:()=>({verified:Math.max(1,samples)*65536,coverage:samples>=5?1:0.9}),
+  stop(){}
+ }
+ const releases=[{name:file.name,infoHash:'a'.repeat(40),provider:'nyaa'}]
+ const result=await selectRelease({open:()=>session},{episode:1,anime:{movie:true},releases},
+  {sampleMs:60,preferences:{durationSeconds:7800}})
+ assert.equal(result.file,file)
+ assert.equal(result.live.coverage,1)
+ assert(result.live.postHeaderBps>0)
+})
+
 test('a connected peer delivering only a valid header cannot win',async()=>{
  const file={name:'Demo.S01E02.mp4',path:'Demo.S01E02.mp4',index:0,length:1048576}
  let stopped=false
