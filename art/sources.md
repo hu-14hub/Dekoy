@@ -1,3 +1,5 @@
+The 40 preview-*.webp files are native SDR renders of the four AniList banners below (21519, 20954, 199 and 154587). The filenames identify the source ID, fixed Anime4K preset and Cinematic HDR toggle (0 off, 1 on). The 640×360 inputs were rendered at 1280×720 with Anime4K 2.0 and Cinematic HDR 2.2.
+
 101922.jpg  https://s4.anilist.co/file/anilistcdn/media/anime/banner/101922-33MtJGsUSxga.jpg
 113415.jpg  https://s4.anilist.co/file/anilistcdn/media/anime/banner/113415-jQBSkxWAAk83.jpg
 151807.jpg  https://s4.anilist.co/file/anilistcdn/media/anime/banner/151807-37yfQA3ym8PA.jpg

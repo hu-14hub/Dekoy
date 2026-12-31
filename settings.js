@@ -228,15 +228,72 @@ function updateDependencies(){
  disable('sync',!['Arabic','Automatic'].includes(values.sub)||!sync||sync.disabled)
  for(const id of ['font','size','color','outline','bg','position'])disable(id,values.sub==='Off')
 }
+// Only the HDR and Anime4K preferences affect the player. Comparison controls
+// stay local to this Settings session, including when a new scene is loaded.
+let compare=true,split=53
+function picturePreview(){
+ if(!view.querySelector('.picture-head')){
+  view.innerHTML=`
+   <div class="picture-head"><h3>Picture preview</h3>
+    <div class="picture-modes" role="group" aria-label="Preview mode">
+     <button id="compare">Compare</button><button id="full-picture">Full picture</button>
+    </div>
+   </div>
+   <div class="scene picture">
+    <img class="processed" alt="Selected picture settings">
+    <img class="original" alt="Original picture">
+    <span class="original badge">Original</span><span class="result badge"></span>
+    <div class="divider original">${icon('M9 8l-4 4 4 4m6-8 4 4-4 4')}</div>
+    <input type="range" class="original" aria-label="Original picture width" min="0" max="100" value="${split}">
+   </div>
+   <div class="under picture-status">
+    <div aria-live="polite">
+     <span class="hdr-status">${icon('M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5')}<span></span></span>
+     <span>${icon('M10 3q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9M19 2v6m-3-3h6')}<span class="anime-status"></span></span>
+    </div>
+    <button class="link" id="change"><span></span>${icon('M3 10a9 9 0 0 1 16-4l2 3M21 3v6h-6M21 14a9 9 0 0 1-16 4l-2-3M3 21v-6h6')}Change scene</button>
+   </div>
+   <div class="note picture-tip"></div>`
+  const picture=el('.picture'),slider=picture.querySelector('input')
+  slider.oninput=()=>{
+   split=slider.valueAsNumber
+   picture.style.setProperty('--split',split+'%')
+   slider.setAttribute('aria-valuetext',split+'% original')
+  }
+  slider.oninput()
+  el('#compare').onclick=()=>{compare=true;picturePreview()}
+  el('#full-picture').onclick=()=>{compare=false;picturePreview()}
+  el('#change').onclick=()=>{scene=(scene+1)%art.length;picturePreview()}
+ }
+ const {hdr,anime}=values,automatic=anime==='Automatic'
+ const base=assets+'preview-'+art[scene]+'-'
+ const src=base+(automatic?'Balanced':anime)+'-'+Number(hdr)+'.webp'
+ const original=el('.picture img.original'),processed=el('.processed')
+ if(original.getAttribute('src')!==base+'Off-0.webp')original.src=base+'Off-0.webp'
+ if(processed.getAttribute('src')!==src)processed.src=src
+ el('.picture').classList.toggle('single',!compare)
+ el('#compare').setAttribute('aria-pressed',compare)
+ el('#full-picture').setAttribute('aria-pressed',!compare)
+ const enhanced=hdr||anime!=='Off'
+ el('.picture .result').textContent=enhanced?'Enhanced':'Original'
+ el('.hdr-status').classList.toggle('enabled',hdr)
+ el('.hdr-status span').textContent='Cinematic HDR 2.2 · '+(hdr?'On':'Off')
+ el('.anime-status').textContent='Anime4K 2.0 · '+anime
+ el('#change span').textContent=(scene+1)+' / '+art.length
+ el('.picture-tip').textContent=!enhanced?'Both effects are off. Turn on HDR or choose an Anime4K preset to compare.':
+  (compare?'Drag the divider to compare. ':'Select Compare to see the original. ')+
+  (automatic?'Automatic previews Balanced. Playback adjusts to GPU load.':'Preview uses still frames rendered by the native player in SDR.')
+}
 function preview(){
 const v=values,enabled=v.sub!=='Off'
 updateDependencies()
 if(query.value.trim()){view.innerHTML='';return}
 if(page>=10){view.innerHTML='';return}
+if(page===1)return picturePreview()
 if(page>=7){view.innerHTML=newView(v);if(page===9)Artwork.display(el('#usage'));return}
-let info=['Choose how episodes start and end. Automatic skips only run when the episode has timing data.','This image approximates the contrast change. The native player handles HDR and upscaling.','Defaults apply to the next video. Styled ASS subtitles may use their own formatting. Press C during playback to adjust subtitles for one episode.','Unwatched episodes stay blurred until watched.','Smart Stream uses P2P. Other peers can see your IP address and receive pieces of the video.','Provider keys stay on this device.','These are the current player shortcuts.'][page]
+let info=['Choose how episodes start and end. Automatic skips only run when the episode has timing data.',null,'Defaults apply to the next video. Styled ASS subtitles may use their own formatting. Press C during playback to adjust subtitles for one episode.','Unwatched episodes stay blurred until watched.','Smart Stream uses P2P. Other peers can see your IP address and receive pieces of the video.','Provider keys stay on this device.','These are the current player shortcuts.'][page]
 let caption='<div class="caption" dir="auto" style="bottom:'+({Bottom:9,Raised:21,Middle:43,High:72}[v.position])+'%;font-size:'+({Small:4,Medium:5,Large:6,'Extra large':7}[v.size])+'cqw;font-family:'+v.font+';color:'+subtitleColors[v.color]+'"><span style="background:'+(v.bg?'#000b':'none')+';-webkit-text-stroke:'+({Medium:.55,Heavy:.85,Thin:.25,None:0}[v.outline])+'cqw black;paint-order:stroke fill">'+(samples[v.sub]?.[scene]??'')+'</span></div>'
-view.innerHTML=(page<4?'<h3>'+['Episode preview','Picture preview','Subtitle preview','Episode artwork'][page]+'</h3><div class="scene"><img class="'+(page===3&&v.spoiler?'blur':'')+'" src="art/'+art[scene]+'.jpg" style="--pos:'+([21,35,50,53][scene])+'%;filter:'+(page===1&&v.hdr?'contrast(1.2) saturate(1.12)':'')+'"><div class="shade"></div>'+(page===2&&enabled?caption:page===0?'<div class="track"></div><div class="next">'+(v.auto?'Next episode in '+v.count:'Autoplay off')+'</div>':'')+'</div><div class="under"><span>'+[v.stop==='Never'?'No episode limit':'Stop after '+v.stop,v.hdr?'Cinematic HDR on':'Cinematic HDR off',enabled?v.sub+' · '+v.font:'Subtitles off',v.spoiler?'Spoilers hidden':'Original artwork'][page]+'</span><button class="link" id="change">'+icon('M3 10a9 9 0 0 1 16-4l2 3M21 3v6h-6M21 14a9 9 0 0 1-16 4l-2-3M3 21v-6h6')+'Change scene</button></div>':'')+'<div class="note">'+icon('M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M12 11v6M12 7v.3')+'<span>'+info+'</span></div>'
+view.innerHTML=(page<4?'<h3>'+['Episode preview',null,'Subtitle preview','Episode artwork'][page]+'</h3><div class="scene"><img class="'+(page===3&&v.spoiler?'blur':'')+'" src="art/'+art[scene]+'.jpg" style="--pos:'+([21,35,50,53][scene])+'%"><div class="shade"></div>'+(page===2&&enabled?caption:page===0?'<div class="track"></div><div class="next">'+(v.auto?'Next episode in '+v.count:'Autoplay off')+'</div>':'')+'</div><div class="under"><span>'+[v.stop==='Never'?'No episode limit':'Stop after '+v.stop,null,enabled?v.sub+' · '+v.font:'Subtitles off',v.spoiler?'Spoilers hidden':'Original artwork'][page]+'</span><button class="link" id="change">'+icon('M3 10a9 9 0 0 1 16-4l2 3M21 3v6h-6M21 14a9 9 0 0 1-16 4l-2-3M3 21v-6h6')+'Change scene</button></div>':'')+'<div class="note">'+icon('M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M12 11v6M12 7v.3')+'<span>'+info+'</span></div>'
 if(el('#change'))el('#change').onclick=()=>{scene=(scene+1)%art.length;preview()}
 }
 function render(){

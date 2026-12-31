@@ -43,6 +43,8 @@ The Cinema Player has centered playback controls, 10-second skips, a seek bar, a
 
 DEKOY’s Anime4K 2.0 adds compression cleanup, adaptive sharpening, halo control and gradient smoothing. Automatic starts at Balanced for native-size or enlarged video and adjusts quality to GPU load. Choose Off for the original picture. Cinematic HDR 2.2 reduces extra sharpening when Anime4K is active.
 
+In **Settings → Video quality**, drag the Picture preview divider or use the arrow keys to compare the original with your selected effects. **Full picture** shows the selected result alone. **Change scene** cycles through four offline samples. These are native SDR renders. Automatic previews Balanced because the live preset depends on GPU load.
+
 Press **H** during playback to open **Video output**. Click **Cinematic HDR** or press **Enter** or **Space** to switch the effect on or off. Cinematic HDR 2.2 adjusts contrast and color separation as scenes change, brightening upper midtones while protecting warm skin tones and bright highlights. You can leave Windows HDR off. In that case the blue **HDR** indicator means the effect is on and the actual output reads **Cinematic SDR**. Off restores normal playback. DEKOY remembers your choice.
 
 | Key | Action |

@@ -39,6 +39,27 @@ input[type=checkbox]:checked{background:radial-gradient(circle at calc(100% - .8
 .caption span{padding:.04em .25em .15em;box-decoration-break:clone;border-radius:.16em}
 .under{display:flex;justify-content:space-between;align-items:center;gap:1em;margin-top:1.1em;color:#c3c1d0;font-size:.94em}
 .under button{font-size:1em}
+.layout:has(.picture-head){grid-template-columns:minmax(25em,36%) minmax(0,1fr)}
+.picture-head,.picture-status,.picture-status>div{display:flex;align-items:center;flex-wrap:wrap;gap:.7em}
+.picture-head{justify-content:space-between;margin-bottom:1.1em}
+.picture-head h3{margin:0}
+.picture-modes{display:flex;padding:.25em;gap:.2em;background:#1a1a21;border-radius:.6em;font-size:.84em}
+.picture-modes button{color:#b8b8c3;font-weight:800;padding:.44em 1em;border-radius:.4em}
+.picture-modes button[aria-pressed=true]{background:#fafafa;color:#101015}
+.picture img.original{clip-path:inset(0 calc(100% - var(--split)) 0 0);z-index:-1}
+.picture.single .original{display:none}
+.picture .badge{position:absolute;top:1em;left:1em;padding:.35em .85em;border-radius:.55em;background:#11111ad9;border:1px solid #ffffff28;font-weight:850;font-size:.84em}
+.picture .result{left:auto;right:1em}
+.picture .divider{position:absolute;inset-block:0;left:var(--split);width:2px;transform:translateX(-50%);background:white;box-shadow:0 0 5px #0006}
+.picture .divider svg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:white;color:#181820;width:2.5em;height:2.5em;padding:.5em;border-radius:50%;box-shadow:0 2px 14px #0005}
+.picture input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:none;appearance:none}
+.picture input::-webkit-slider-thumb{appearance:none;width:1px;height:100%}
+.picture:focus-within{outline:3px solid var(--accent);outline-offset:3px}
+.picture-status{font-size:.86em}
+.picture-status>div>span{display:flex;align-items:center;gap:.4em}
+.picture-status .enabled{color:#77caff}
+.picture-status .hdr-status{border-right:1px solid #45454a;padding-right:.7em}
+.picture-status #change span{color:var(--muted);font-weight:650}
 .note{margin-top:2em;padding-top:1.35em;border-top:1px solid var(--line);display:flex;gap:.8em;color:var(--muted);font-size:.92em;font-weight:560;line-height:1.6}
 .note svg{margin-top:.16em;color:#bbaaff}
 .next{position:absolute;right:5%;bottom:10%;background:white;color:#111117;font-size:3.2cqw;padding:.7em 1em;border-radius:.6em;font-weight:850}

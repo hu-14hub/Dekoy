@@ -44,6 +44,49 @@ test('Settings dependencies, previews and visibility across pages',async t=>{
  }
  await p.goto(origin+'/index.html#my-list')
  await open()
+ await tab(1)
+ const slider=p.locator('.picture input[type=range]')
+ const box=await slider.boundingBox()
+ await p.mouse.move(box.x+box.width*.53,box.y+box.height/2)
+ await p.mouse.down()
+ await p.mouse.move(box.x+box.width*.8,box.y+box.height/2,{steps:6})
+ await p.mouse.up()
+ assert(Math.abs(Number(await slider.inputValue())-80)<=1)
+ await slider.fill('36')
+ await slider.press('ArrowRight')
+ assert.equal(await slider.inputValue(),'37')
+ await p.click('#full-picture')
+ assert(await slider.isHidden())
+ await p.click('#compare')
+ const renders=new Set()
+ for(const id of [21519,20954,199,154587]){
+  for(const preset of ['Off','Performance','Balanced','Quality','Ultra','Automatic']){
+   await p.selectOption('#idanime',preset)
+   for(const hdr of [false,true]){
+    await p.locator('#idhdr').setChecked(hdr)
+    const images=await p.locator('.picture img').evaluateAll(images=>Promise.all(images.map(async img=>{
+     await img.decode()
+     return [img.getAttribute('src'),img.naturalWidth,img.naturalHeight]
+    })))
+    const selected='art/preview-'+id+'-'+(preset==='Automatic'?'Balanced':preset)+'-'+Number(hdr)+'.webp'
+    assert.deepEqual(images,[[selected,1280,720],['art/preview-'+id+'-Off-0.webp',1280,720]])
+    renders.add(selected)
+   }
+  }
+  assert.match(await p.innerText('.picture-tip'),/Automatic previews Balanced/)
+  await p.click('#change')
+ }
+ assert.equal(renders.size,40)
+ assert.equal(await slider.inputValue(),'37')
+ await close()
+ await p.reload()
+ await open()
+ await tab(1)
+ assert(await p.isChecked('#idhdr'))
+ assert.equal(await p.inputValue('#idanime'),'Automatic')
+ await p.click('#reset')
+ assert.match(await p.innerText('.picture-tip'),/Both effects are off/)
+ await tab(7)
  const search=q=>p.fill('#find input',q)
  for(const key of ['F11','F5','Backspace','Space','K','L','H','C','D']){
   await search(key.toLowerCase())
