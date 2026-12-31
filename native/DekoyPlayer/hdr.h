@@ -219,6 +219,17 @@ float4 cinematic(float4 pos:SV_Position):SV_Target {
     float skin=smoothstep(.01,.10,v.r-v.b)*(1-smoothstep(.04,.15,abs(v.g-(.42*v.r+.58*v.b))))*smoothstep(.1,.4,y);
     t=lerp(t,y,skin*.44);
     float3 chroma=(v-y)*lerp(1.14-.18*smoothstep(.2,.78,sat)-.04*smoothstep(.65,.95,y),1.0,skin);
+    // Protect warm midtones from the extra contrast and saturation, even
+    // when Anime4K is off. Taper the lift before the white point.
+    float warm=smoothstep(.008,.085,v.r-v.b)*(1-smoothstep(.025,.088,abs(v.g-lerp(v.b,v.r,.51))))
+               *(1-smoothstep(.20,.34,sat))*smoothstep(.10,.35,y);
+    float guard=max(warm,skin*.72);
+    float mid=4*y*(1-y);
+    float contrast=.125*(y-.38)*mid;
+    float glow=.054*smoothstep(.37,.82,y)*(1-smoothstep(.80,.99,y));
+    float depth=contrast+glow+.09*detail;
+    t=saturate(t+depth*(1-.87*guard));
+    chroma*=1+(.14-.19*smoothstep(.22,.65,sat))*mid*(1-guard);
     float k=min(1,min((1-t)/max(.001,max(chroma.r,max(chroma.g,chroma.b))),
                       t/max(.001,-min(chroma.r,min(chroma.g,chroma.b)))));
     float3 graded=saturate(t+chroma*k);
