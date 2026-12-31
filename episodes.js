@@ -23,7 +23,12 @@ function aboutSynopsis(text){
  return text.replace(/\s*\(Source:\s*[^\n]*\)\s*$/i,'').replace(/\n\s*\n/g,'\n\n')
 }
 
-async function showEpisodes(i,arc=false,resumeEpisode){
+function showEpisodes(i,arc=false,resumeEpisode){
+ const open=()=>openEpisodePage(i,arc,resumeEpisode)
+ if(modal.open&&modal.querySelector('.episode-list'))return open()
+ return swoosh(false,1,open)
+}
+async function openEpisodePage(i,arc,resumeEpisode){
  const item=catalog[i]
  const title=arc?names[0]:i===0?'One Piece':item.name
  const description=item.description||desc[i]||''

@@ -183,7 +183,17 @@ const nav=el('nav'),query=el('input[type=search]'),rows=el('#rows'),view=el('.pr
 let page=7,scene=0
 const art=['21519','20954','199','154587'],lines=['سنلتقي مجددًا تحت هذه السماء.','لا تخف، أنا هنا معك.','لنَعْبُر الجسر معًا.','ما زالت رحلتنا في بدايتها.'],eng=['We’ll meet again under this sky.','Don’t worry, I’m here with you.','Let’s cross the bridge together.','Our journey has only just begun.']
 function reset(p){for(const [, ...items] of groups[p])for(const [key,,,v] of items)values[key]=typeof v==='string'?v.split('|')[0]:v}
-[7,0,1,2,3,8,4,5,9,6,10,11].forEach(i=>{let n=names[i];if(i===4||i===6||i===10)nav.insertAdjacentHTML('beforeend','<hr>');const btn=document.createElement('button');btn.dataset.page=i;btn.setAttribute('aria-controls','rows');btn.innerHTML=icon(icons[i])+n;btn.onclick=()=>{host.closest('.studio').scrollTop=0;page=i;query.value='';render()};nav.append(btn)})
+const sectionOrder=[7,0,1,2,3,8,4,5,9,6,10,11]
+sectionOrder.forEach(i=>{let n=names[i];if(i===4||i===6||i===10)nav.insertAdjacentHTML('beforeend','<hr>');const btn=document.createElement('button');btn.dataset.page=i;btn.setAttribute('aria-controls','rows');btn.innerHTML=icon(icons[i])+n;
+ btn.onclick=()=>{
+  const select=()=>{host.closest('.studio').scrollTop=0;page=i;query.value='';render()}
+  const direction=sectionOrder.indexOf(i)-sectionOrder.indexOf(page)
+  if(i===page)return select()
+  if(i===10||page===10)return swoosh(false,i===10?1:-1,select,el('main'))
+  return swoosh(true,direction,select,el('main'))
+ }
+ nav.append(btn)
+})
 el('#find').insertAdjacentHTML('afterbegin',icon('M17 17l5 5M19 10.8a8.2 8.2 0 1 1-16.4 0 8.2 8.2 0 1 1 16.4 0'))
 el('aside small').insertAdjacentHTML('afterbegin',icon('M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 7v6l4 2'))
 el('#reset').insertAdjacentHTML('afterbegin',icon('M3 11a9 9 0 1 1 2 7M3 4v7h7'))

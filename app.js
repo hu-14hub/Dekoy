@@ -397,17 +397,116 @@ function alignNav(){
  const nav=$('nav')
  nav.style.setProperty('--active-x',active.offsetLeft+active.offsetWidth/2+'px')
 }
+// Only navigation participates. A refresh, a popup or a data fetch never starts a transition.
+const pageOrder=[0,4,3,'settings',5]
+let runningSwoosh
+function speedLines(left,top,vertical,sign){
+ const layer=document.createElement('div')
+ layer.className='dk-rush'
+ layer.setAttribute('aria-hidden','true')
+ layer.style.left=left+'px'
+ layer.style.top=top+'px'
+ const id='dk-speed-gradient'
+ const width=innerWidth-left,height=innerHeight-top
+ const lanes=[
+  [1.4,37,39,3.2,0,.92],[2.8,42,16,1.1,0,.67],
+  [5.6,78,24,1.8,1,.78],[6.2,72,11,1,1,.56],
+  [8.9,17,28,1.6,2,.8],[12,58,18,1.1,0,.55],
+  [16,89,14,1.1,2,.38],[3.9,6,18,1.3,1,.74],
+  [10.5,105,26,2.1,0,.77],[1,100,30,2.4,2,.86],
+  [7.1,47,12,1.2,2,.57],[14.1,30,11,1,1,.44]
+ ];
+ const along=vertical?height:width;
+ const across=vertical?width:height;
+ const bands=[[],[],[]];
+ for(const side of [0,1]){
+  lanes.forEach(([edge,pos,len,weight,band,alpha],i)=>{
+   const x=along*(pos+(side?(i%2?-17:12):0))/100;
+   const y=across*(side?1-edge/100:edge/100);
+   const w=along*len/100,h=weight*(side?.94:1);
+   const tilt=(side?1:-1)*w*.014;
+   bands[(band+side)%3].push('<path opacity="'+alpha+'" d="M'+x+' '+y+'l'+(-w*.065)+' '+(-h*.56)+' L'+(x-w)+' '+(y+tilt)+' L'+(x-w*.12)+' '+(y+h*.55)+'Z"/>');
+  });
+ }
+ const orient=vertical?(sign>0?'matrix(0 -1 1 0 0 '+along+')':'matrix(0 1 1 0 0 0)'):(sign>0?'matrix(-1 0 0 1 '+along+' 0)':'matrix(1 0 0 1 0 0)');
+ layer.innerHTML='<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="'+id+'"><stop stop-color="white" stop-opacity="0"/><stop offset=".58" stop-color="white" stop-opacity=".76"/><stop offset=".94" stop-color="white"/></linearGradient></defs><g transform="'+orient+'" fill="url(#'+id+')">'+bands.map(b=>'<g class="dk-band">'+b.join('')+'</g>').join('')+'</g></svg>';
+
+ document.body.append(layer)
+ return ()=>{
+  layer.querySelectorAll('.dk-band').forEach((g,j)=>{
+   const move=x=>'translateX('+(x*along/100)+'px)'
+   g.animate([{transform:move(-[69,91,53][j])},{transform:move([79,53,104][j])}],
+    {duration:243,easing:'cubic-bezier(.21,.36,.28,1)',fill:'both'})
+  })
+ }
+}
+function swoosh(vertical,direction,change,pane){
+ runningSwoosh?.stop()
+ if(!direction||prefs.motion||matchMedia('(prefers-reduced-motion: reduce)').matches||
+    !document.startViewTransition||document.hidden||
+    (pane&&!CSS.supports('view-transition-name','match-element')))return change()
+ const root=document.documentElement
+ // In compact Settings the section picker sits above the page instead of beside it.
+ const left=pane?pane.getBoundingClientRect().left:sidebar.getBoundingClientRect().right
+ const top=pane?Math.max(0,pane.getBoundingClientRect().top-pane.parentElement.getBoundingClientRect().top):0
+ if(left>=innerWidth||top>=innerHeight)return change()
+ const sign=Math.sign(direction)
+ const travel=.96*sign*(vertical?innerHeight-top:innerWidth-left)
+ root.style.setProperty('--dk-x',(vertical?0:travel)+'px')
+ root.style.setProperty('--dk-y',(vertical?travel:0)+'px')
+ root.dataset.swoosh=vertical?'vertical':'horizontal'
+ root.style.setProperty('--dk-left',left+'px')
+ root.style.setProperty('--dk-top',top+'px')
+ if(pane)pane.style.viewTransitionName='match-element'
+ else root.style.setProperty('--dk-page','dk-before')
+ let result,animate
+ // Capture the synchronous shell only. Episode requests can finish independently.
+ const transition=document.startViewTransition(()=>{
+  if(runningSwoosh!==run)return
+  if(!pane)root.style.setProperty('--dk-page','dk-after')
+  result=change()
+  animate=speedLines(left,top,vertical,sign)
+ })
+ function clear(){
+  if(runningSwoosh!==run)return
+  runningSwoosh=null
+  document.querySelector('.dk-rush')?.remove()
+  delete root.dataset.swoosh
+  root.style.removeProperty('--dk-x')
+  root.style.removeProperty('--dk-y')
+  root.style.removeProperty('--dk-left')
+  root.style.removeProperty('--dk-top')
+  root.style.removeProperty('--dk-page')
+  if(pane)pane.style.removeProperty('view-transition-name')
+ }
+ const run=runningSwoosh={change,stop(){transition.skipTransition();clear()}}
+ transition.ready.then(()=>animate?.(),()=>{})
+ transition.finished.then(clear,clear)
+ return transition.updateCallbackDone.then(()=>result)
+}
+function currentSection(){
+ return modal.open&&modal.querySelector('.studio')?'settings':page
+}
+function sectionChange(next,change){
+ if(modal.open&&modal.querySelector('.episode-list'))return swoosh(false,-1,change)
+ return swoosh(true,pageOrder.indexOf(next)-pageOrder.indexOf(currentSection()),change)
+}
 function render(){
+ const route=location.hash.slice(1)
+ // Old category links open Browse with the matching format selected.
+ const preset=route==='series'?'SERIES':route==='movies'?'MOVIE':''
+ const next=preset||route==='search'?4:navigation.find(([id])=>routes[id]===route)?.[0]??0
+ if(page===undefined)return renderPage(next,preset)
+ return sectionChange(next,()=>renderPage(next,preset))
+}
+function renderPage(next,preset){
  heroObserver.disconnect()
  heroVisible=false
  rotation?.cancel()
  rotation=null
  cancelBrowse()
  if(modal.open)modal.close()
- const route=location.hash.slice(1)
- // Old category links open Browse with the matching format selected.
- const preset=route==='series'?'SERIES':route==='movies'?'MOVIE':''
- page=preset||route==='search'?4:navigation.find(([id])=>routes[id]===route)?.[0]??0
+ page=next
  document.title=tabs[page]+' · Wano'
  markNavigation(false)
  alignNav()
@@ -441,16 +540,31 @@ function restoreSidebar(){
 modal.addEventListener('beforetoggle',event=>{
  if(event.newState==='closed')restoreSidebar()
 })
+function closePage(){
+ // A quick dismissal can arrive before the opening snapshot has settled.
+ if(runningSwoosh){
+  runningSwoosh.stop()
+  return modal.close()
+ }
+ if(modal.querySelector('.studio,.episode-list'))return sectionChange(page,()=>modal.close())
+ modal.close()
+}
+modal.addEventListener('cancel',event=>{
+ if(!event.defaultPrevented&&modal.querySelector('.studio,.episode-list')&&!modal.querySelector('.trailer-stage')){
+  event.preventDefault()
+  closePage()
+ }
+})
 function show(html){
  if(!modal.open)opener=document.activeElement
  restoreSidebar()
- modal.innerHTML=round('close','Close','modal.close()','close')+html
+ modal.innerHTML=round('close','Close','closePage()','close')+html
  modal.querySelector('article').insertAdjacentHTML('beforeend','<div class="feedback" role="status"></div>')
  const settings=modal.querySelector('.studio')
  if(settings||modal.querySelector('.episode-list')){
   markNavigation(Boolean(settings))
   modal.append(sidebar)
- }
+ }else runningSwoosh?.stop()
  if(!modal.open)modal.showModal()
 }
 function setupDetailTabs(root){
@@ -514,7 +628,10 @@ function record(i){
  refreshPersonal(i)
 }
 function profileSettings(){
- if(modal.open&&modal.querySelector('.studio'))return modal.close()
+ if(modal.open&&modal.querySelector('.studio'))return closePage()
+ return sectionChange('settings',openSettings)
+}
+function openSettings(){
  show(`<article class="profile studio" aria-label="Settings">
   <span id="dialog-title" hidden>Settings</span><div class="settings-host">
    <section slot="stream" class="studio-body" aria-label="Playback" data-find="playback"></section>
@@ -568,9 +685,10 @@ modal.onclose=()=>{
 }
 modal.onclick=e=>{
  const r=modal.getBoundingClientRect()
- if(e.target===modal&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))modal.close()
+ if(e.target===modal&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))closePage()
 }
 document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!modal.open&&runningSwoosh?.change===openSettings)runningSwoosh.stop()
  if(modal.open&&e.key==='/'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.target.matches('input,textarea,select')){
   const field=modal.querySelector('.episode-nav input')
   if(field?.offsetWidth){
