@@ -15,7 +15,7 @@ function Test-HdrClip($name,$mode,$source,$expected,$low=0,$high=31743){
     $start.UseShellExecute=$false
     $start.RedirectStandardOutput=$true
     $start.EnvironmentVariables['DEKOY_TEST_HDR']=$mode
-    $start.EnvironmentVariables['DEKOY_ANIME4K']=if($name -eq 'hlg'){'Balanced'}else{'Off'}
+    $start.EnvironmentVariables['DEKOY_ANIME4K']=if($name -in 'hlg','adapt'){'Balanced'}else{'Off'}
     $proc=[Diagnostics.Process]::Start($start)
     try {
         if (!$proc.WaitForExit(20000)) { $proc.Kill(); throw 'Playback timeout' }
@@ -26,10 +26,21 @@ function Test-HdrClip($name,$mode,$source,$expected,$low=0,$high=31743){
         if ($expected -in 1,2,3 -and ($result -notmatch 'peak_fp16=(\d+)' -or [int]$Matches[1] -lt $low -or [int]$Matches[1] -gt $high)) {
             throw 'Unexpected scRGB pixel range'
         }
-        if ($name -ne 'level' -and $result -notmatch 'changing_pixels=1') { throw 'Frozen output' }
-        if ($name -eq 'hlg' -and $result -notmatch 'anime4k_configured=1') { throw 'Anime4K inactive' }
+        if ($name -notin 'level','adapt' -and $result -notmatch 'changing_pixels=1') { throw 'Frozen output' }
+        if ($name -in 'hlg','adapt' -and $result -notmatch 'anime4k_configured=1') { throw 'Anime4K inactive' }
+        if ($name -eq 'adapt') {
+            $samples=[regex]::Matches($result,'center_green=(\d+)') | ForEach-Object { [int]$_.Groups[1].Value }
+            if ($result -notmatch 'display_peak=0' -or $samples.Count -ne 4 -or
+                [Math]::Abs($samples[0]-$samples[1]) -gt 2 -or
+                $samples[1] -le $samples[2] -or $samples[2] -le $samples[3]) {
+                throw "Expected stable gray followed by gradual exposure adaptation on SDR. Got $samples"
+            }
+        }
     } finally { $proc.Dispose() }
 }
+# The center patch stays fixed as its surround brightens after one second.
+New-HdrClip adapt 0 "color=c=0x606060:size=960x540:rate=24,drawbox=color=0x888888:t=fill:enable='gte(t,1)',drawbox=x=400:y=190:w=160:h=160:color=0x808080:t=fill"
+Test-HdrClip adapt cinema-sdr 1 4
 New-HdrClip pq 16
 New-HdrClip hlg 18
 New-HdrClip sdr 0

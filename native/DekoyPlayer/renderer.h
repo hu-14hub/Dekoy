@@ -109,7 +109,7 @@ class Renderer {
         if (metrics && testSDR) nits=0;
         if (metrics && testFloat) nits=1000; // hidden test window only
 #ifdef DEKOY_UI_TEST
-        nits=1000;
+        if (!GetEnvironmentVariableW(L"DEKOY_TEST_REAL_DISPLAY",nullptr,0)) nits=1000;
 #endif
         color->display=nits;
         color->peak=nits;
@@ -160,6 +160,10 @@ class Renderer {
         immediate->CopyResource(staging.Get(), backBuffer.Get());
         D3D11_MAPPED_SUBRESOURCE data{};
         checkDX(immediate->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &data), "Read back video");
+        if (testSDR && !floating) {
+            auto center=static_cast<const BYTE*>(data.pData)+(height/2)*data.RowPitch+4*(width/2);
+            std::printf("center_green=%u\n",unsigned(center[1]));
+        }
         unsigned long long hash = 1;
         UINT brightest=0;
         for (UINT y = 0; y < height; y += 8) {
@@ -245,9 +249,14 @@ public:
         const auto output=color->target.load();
         const bool high=hdr::isHDR(output);
         const bool filtered=high || output==hdr::CinemaSDR;
+        const bool cinematic=output==hdr::CinemaSDR || output==hdr::CinemaHDR;
+        if (!cinematic) colorPass.resetExposure();
         if (output==hdr::Switching || (high && (!color->display || color->failed))) skip=1;
         if (!skip) {
-            try { resize(area.right,area.bottom,high,filtered); }
+            try {
+                if (cinematic) colorPass.prepareCinema(device.Get());
+                resize(area.right,area.bottom,high,filtered);
+            }
             catch (const DeviceLost&) { throw; }
             catch (const std::runtime_error& error) {
                 if (!filtered) throw;
@@ -265,13 +274,13 @@ public:
         const bool adaptive=automatic && enhancement->needsTiming;
         bool fresh=false;
         const bool waiting=firstPresent && !firstPresent->load();
-        if (stats || adaptive || waiting) {
+        if (stats || adaptive || waiting || cinematic) {
             auto now=Clock::now();
             if (auto us=timer.poll(immediate.Get())) {
                 if (adaptive && pendingAuto) enhancement->gpuUs=us;
                 if (stats) overlay->timing.sample(us);
             }
-            if (!skip && frame && (waiting || stats || now>=nextQuery) &&
+            if (!skip && frame && (cinematic || waiting || stats || now>=nextQuery) &&
                 mpv_render_context_get_info(ctx,{MPV_RENDER_PARAM_NEXT_FRAME_INFO,&info})>=0 &&
                 (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) &&
                 !(info.flags & (MPV_RENDER_FRAME_INFO_REDRAW|MPV_RENDER_FRAME_INFO_REPEAT))) {
@@ -294,7 +303,11 @@ public:
         };
         // Keep the presentation wait outside GPU timestamps on sampled frames.
         int rc = mpv_render_context_render(ctx, params);
-        if (rc>=0 && !skip && filtered) colorPass.draw(immediate.Get(),width,height,output,high?color->display:0);
+        if (rc>=0 && !skip && filtered) {
+            const auto time=fresh ? (info.target_time>0?info.target_time:mpv_get_time_ns(clockSource)) : 0;
+            colorPass.draw(immediate.Get(),width,height,output,high?color->display:0,time,
+                           enhancement && enhancement->effective!=anime4k::Off);
+        }
         if (measuring) {
             timer.end(immediate.Get());
             // Submit the end timestamp before sleeping, without waiting for completion.
@@ -311,6 +324,7 @@ public:
             color->presented=output;
             if (checkPixels && metrics->presents == 10) metrics->firstHash = sampleTexture();
             if (checkPixels && metrics->presents == 16) metrics->changingPixels = sampleTexture() != metrics->firstHash;
+            if (checkPixels && testSDR && (metrics->presents==29 || metrics->presents==55)) sampleTexture();
             if (testPresets && metrics->presents % 24 == 0 && metrics->presents >= 24 && metrics->presents <= 24*(anime4k::Count+1)) {
                 std::printf("preset_sample=%llu\n", sampleTexture());
                 if (metrics->presents < 24*(anime4k::Count+1)) PostMessageW(window, WM_KEYDOWN, VK_F5, 0);

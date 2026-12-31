@@ -271,6 +271,10 @@ private:
 public:
     int seekStep=10;
     hdr::State color;
+    struct HdrIndicator { const wchar_t* label; UINT ink; };
+    HdrIndicator hdrIndicator() const {
+        return color.mode==hdr::Cinematic ? HdrIndicator{L"HDR",blue} : HdrIndicator{L"SDR",0xffffff};
+    }
     void loadVideoOutput() {
         if (prefs.ini.empty()) return;
         const auto file=prefs.ini.parent_path()/L"video.ini";
@@ -679,9 +683,11 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     c.symbol(Icon::Close,closeX,hy,28);
     headerButton(Stats,closeX-299,44,statistics);
     c.symbol(Icon::Stats,closeX-299,hy,23);
-    headerButton(Hdr,closeX-219,84,menu==Hdr);
+    add(Hdr,center(closeX-219,hy,84,42),nullptr);
+    const auto indicator=hdrIndicator();
+    c.foreground=indicator.ink;
     c.symbol(Icon::Sun,closeX-240,hy,23);
-    c.text(hdr::isHDR(color.presented)?L"HDR":L"SDR",center(closeX-202,hy,47,30),15);
+    c.text(indicator.label,center(closeX-202,hy,47,30),15);
     headerButton(Enhancement,closeX-110,116,menu==Enhancement);
     c.symbol(Icon::Sparkle,closeX-148,hy,23);
     c.text(L"Anime4K",center(closeX-91,hy,80,30),15);

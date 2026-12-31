@@ -93,15 +93,34 @@ using Microsoft::WRL::ComPtr;
 // Negative RGB components carry wide-gamut colors outside Rec.709.
 class Pass {
     ComPtr<ID3D11VertexShader> vertex;
-    ComPtr<ID3D11PixelShader> pq,expand,cinema;
+    ComPtr<ID3D11PixelShader> pq,expand,cinema,meter,adapt;
     ComPtr<ID3D11ShaderResourceView> view;
     ComPtr<ID3D11RenderTargetView> destination;
     ComPtr<ID3D11Texture2D> texture;
     ComPtr<ID3D11Buffer> limits;
-    int lastPeak=-1;
+    struct Surface {
+        ComPtr<ID3D11ShaderResourceView> read;
+        ComPtr<ID3D11RenderTargetView> write;
+        void create(ID3D11Device* device,UINT width,UINT height) {
+            D3D11_TEXTURE2D_DESC d{};
+            d.Width=width; d.Height=height; d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
+            d.Format=DXGI_FORMAT_R32_FLOAT;
+            d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+            ComPtr<ID3D11Texture2D> t;
+            video::checkDX(device->CreateTexture2D(&d,nullptr,&t),"Cinematic meter");
+            video::checkDX(device->CreateShaderResourceView(t.Get(),nullptr,&read),"Meter input");
+            video::checkDX(device->CreateRenderTargetView(t.Get(),nullptr,&write),"Meter output");
+        }
+    };
+    Surface tiles,history[2];
+    int current=0;
+    int64_t previousTime=0;
+    bool initialized=false;
     static constexpr char code[]=R"(
-cbuffer Limits : register(b0) { float peak; };
+cbuffer Limits : register(b0) { float peak, blend, anime; float unused; };
 Texture2D<float4> video : register(t0);
+Texture2D<float> exposure : register(t1);
+Texture2D<float> tiles : register(t2);
 float4 vertexMain(uint id:SV_VertexID):SV_Position {
     return float4(id==2?3:-1,id==1?3:-1,0,1);
 }
@@ -125,17 +144,78 @@ float4 inverse(float4 pos:SV_Position):SV_Target {
     float t=saturate((y-.55)/.45);
     return float4(rgb*(2.0+1.75*t*t),1);
 }
-float4 cinematic(float4 pos:SV_Position):SV_Target {
-    float3 rgb=pow(saturate(video.Load(int3(pos.xy,0)).rgb),2.2);
+float lum(float3 c) { return dot(c,float3(.2126,.7152,.0722)); }
+// Meter the same reference curve used to set exposure in the preview.
+float reference(float3 v) {
+    float3 rgb=pow(saturate(v),2.2);
     float y=dot(rgb,float3(.2126,.7152,.0722));
     float contrast=.67+.55*smoothstep(.015,.32,y);
     float boost=smoothstep(.34,1.03,y);
-    // With Windows HDR off, compress the preview's 640-nit highlights into SDR.
-    float gain=2*contrast+((peak>0?min(peak*.64,8.0):8.0)-2.44)*boost*boost;
+    float gain=2*contrast+5.56*boost*boost;
     float3 col=max(0,lerp(y.xxx,rgb,1.08))*gain;
-    if (peak>0) return float4(min(col,peak),1);
     float3 mapped=min(col,1.35)*.41+.4465*(1-exp(-max(col-1.35,0)*.71));
-    return float4(pow(saturate(mapped),1.0/2.2),1);
+    return lum(pow(saturate(mapped),1.0/2.2));
+}
+// 64 x 36 samples, reduced in two small passes entirely on the GPU.
+float measure(float4 pos:SV_Position):SV_Target {
+    uint w,h; video.GetDimensions(w,h);
+    float sum=0;
+    [loop] for(int i=0;i<16;i++){
+        float2 uv=(floor(pos.xy)*4+float2(i%4,i/4)+.5)/float2(64,36);
+        sum+=reference(video.Load(int3(uv*float2(w,h),0)).rgb);
+    }
+    return sum/16;
+}
+float smoothExposure(float4 pos:SV_Position):SV_Target {
+    float sum=0;
+    [loop] for(int i=0;i<144;i++) sum+=tiles.Load(int3(i%16,i/16,0));
+    float scene=sum/144;
+    float last=exposure.Load(int3(0,0,0));
+    return abs(scene-last)>.25 ? scene : lerp(last,scene,blend);
+}
+float3 tex(int2 p,int2 limit) {
+    return saturate(video.Load(int3(clamp(p,int2(0,0),limit),0)).rgb);
+}
+float4 cinematic(float4 pos:SV_Position):SV_Target {
+    uint w,h; video.GetDimensions(w,h);
+    int2 p=pos.xy, limit=int2(w,h)-1;
+    float3 v=tex(p,limit);
+    float y=lum(v), scene=exposure.Load(int3(0,0,0));
+    // Limit extra contrast at contours already sharpened by Anime4K.
+    float3 neighbors=(tex(p+int2(1,0),limit)+tex(p-int2(1,0),limit)
+                     +tex(p+int2(0,1),limit)+tex(p-int2(0,1),limit))*.25;
+    float edge=abs(y-lum(neighbors));
+    int radius=clamp(int(round(h/108.0)),2,16);
+    float3 avg=0; float total=0;
+    [unroll] for(int i=-1;i<=1;i++) [unroll] for(int j=-1;j<=1;j++){
+        float3 n=tex(p+int2(i,j)*radius,limit);
+        float weight=1-smoothstep(.08,.33,abs(lum(n)-y));
+        avg+=n*weight; total+=weight;
+    }
+    avg/=total;
+    // Deband smooth gradients only. Spatial dithering stays fixed during pause.
+    float flat=(1-smoothstep(.001,.013,abs(y-lum(avg))))*(1-smoothstep(.002,.012,edge));
+    v=lerp(v,avg,.28*flat);
+    y=lum(v);
+    float strength=1-smoothstep(.012,lerp(.095,.072,anime),edge);
+    float detail=(y-lum(avg))*.26*strength;
+    // Keep both endpoints anchored while lifting shadows and easing highlights.
+    float t=y+detail+clamp((.44-scene)*.26,-.052,.068)*4*y*(1-y);
+    t+=.031*sin(6.283185*t)*smoothstep(.01,.18,y);
+    t=saturate(t-.014*smoothstep(.75,1,y));
+    float sat=max(v.r,max(v.g,v.b))-min(v.r,min(v.g,v.b));
+    float skin=smoothstep(0,.08,v.r-v.b)*(1-smoothstep(.045,.14,abs(v.g-(.42*v.r+.58*v.b))));
+    float3 chroma=(v-y)*(1.13-.11*skin-.11*smoothstep(.35,.8,sat));
+    float k=min(1,min((1-t)/max(.001,max(chroma.r,max(chroma.g,chroma.b))),
+                      t/max(.001,-min(chroma.r,min(chroma.g,chroma.b)))));
+    float3 graded=saturate(t+chroma*k);
+    if (peak>0) {
+        float boost=smoothstep(.34,1.03,pow(t,2.2));
+        float gain=2.44+(min(peak*.64,8.0)-2.44)*boost*boost;
+        return float4(min(pow(graded,2.2)*gain,peak),1);
+    }
+    float noise=(frac(52.982*frac(dot(pos.xy,float2(.06711056,.00583715))))-.5)/255;
+    return float4(saturate(graded+flat*noise),1);
 }
 )";
     static ComPtr<ID3DBlob> compile(const char* entry,const char* model) {
@@ -146,7 +226,9 @@ float4 cinematic(float4 pos:SV_Position):SV_Target {
         return blob;
     }
 public:
+    void resetExposure() { initialized=false; previousTime=0; }
     void release() {
+        resetExposure();
         view.Reset(); destination.Reset(); texture.Reset();
     }
     void attach(ID3D11Device* device,ID3D11Texture2D* buffer) {
@@ -159,8 +241,6 @@ public:
             auto a=compile("nativePQ","ps_4_0"), b=compile("inverse","ps_4_0");
             video::checkDX(device->CreatePixelShader(a->GetBufferPointer(),a->GetBufferSize(),nullptr,&pq),"PQ shader");
             video::checkDX(device->CreatePixelShader(b->GetBufferPointer(),b->GetBufferSize(),nullptr,&expand),"SDR shader");
-            auto c=compile("cinematic","ps_4_0");
-            video::checkDX(device->CreatePixelShader(c->GetBufferPointer(),c->GetBufferSize(),nullptr,&cinema),"Cinematic shader");
             video::checkDX(device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&vertex),"HDR vertex");
         }
         D3D11_TEXTURE2D_DESC desc{};
@@ -172,23 +252,51 @@ public:
         video::checkDX(device->CreateShaderResourceView(texture.Get(),nullptr,&view),"HDR texture view");
         video::checkDX(device->CreateRenderTargetView(buffer,nullptr,&destination),"HDR output view");
     }
+    void prepareCinema(ID3D11Device* device) {
+        if (cinema) return;
+        auto create=[&](const char* name,ComPtr<ID3D11PixelShader>& shader) {
+            auto blob=compile(name,"ps_4_0");
+            video::checkDX(device->CreatePixelShader(blob->GetBufferPointer(),blob->GetBufferSize(),nullptr,&shader),name);
+        };
+        tiles.create(device,16,9);
+        for (auto& surface:history) surface.create(device,1,1);
+        create("measure",meter);
+        create("smoothExposure",adapt);
+        create("cinematic",cinema);
+    }
     ID3D11Texture2D* input() const { return texture.Get(); }
-    void draw(ID3D11DeviceContext* dc,UINT w,UINT h,Output mode,int nits) {
+    void draw(ID3D11DeviceContext* dc,UINT w,UINT h,Output mode,int nits,int64_t frameTime,bool sharpened) {
         dc->ClearState();
-        D3D11_VIEWPORT vp{0,0,float(w),float(h),0,1};
-        if (lastPeak!=nits) {
-            float values[4]={float(nits)/80,0,0,0};
-            dc->UpdateSubresource(limits.Get(),0,nullptr,values,0,0);
-            lastPeak=nits;
-        }
+        // 0 means a UI redraw. Adapt at the same rate regardless of video FPS.
+        const float seconds=std::clamp(float(frameTime-previousTime)*1e-9f,0.f,.1f);
+        const float blend=initialized?1.f-std::exp(-2.4f*seconds):1.f;
+        float values[4]={float(nits)/80,blend,sharpened?1.f:0.f,0};
+        dc->UpdateSubresource(limits.Get(),0,nullptr,values,0,0);
         dc->PSSetConstantBuffers(0,1,limits.GetAddressOf());
-        dc->RSSetViewports(1,&vp);
-        dc->OMSetRenderTargets(1,destination.GetAddressOf(),nullptr);
         dc->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         dc->VSSetShader(vertex.Get(),nullptr,0);
-        dc->PSSetShader(mode==Native?pq.Get():mode==Enhanced?expand.Get():cinema.Get(),nullptr,0);
         dc->PSSetShaderResources(0,1,view.GetAddressOf());
-        dc->Draw(3,0);
+        auto render=[&](UINT width,UINT height,ID3D11RenderTargetView* target,ID3D11PixelShader* shader) {
+            D3D11_VIEWPORT vp{0,0,float(width),float(height),0,1};
+            dc->RSSetViewports(1,&vp);
+            dc->OMSetRenderTargets(1,&target,nullptr);
+            dc->PSSetShader(shader,nullptr,0);
+            dc->Draw(3,0);
+        };
+        const bool cinematic=mode==CinemaHDR || mode==CinemaSDR;
+        if (cinematic && (!initialized || (frameTime && previousTime!=frameTime))) {
+            render(16,9,tiles.write.Get(),meter.Get());
+            dc->OMSetRenderTargets(0,nullptr,nullptr);
+            dc->PSSetShaderResources(2,1,tiles.read.GetAddressOf());
+            if (initialized) dc->PSSetShaderResources(1,1,history[current].read.GetAddressOf());
+            current^=1;
+            render(1,1,history[current].write.Get(),adapt.Get());
+            dc->OMSetRenderTargets(0,nullptr,nullptr);
+            initialized=true;
+            previousTime=frameTime;
+        }
+        if (cinematic) dc->PSSetShaderResources(1,1,history[current].read.GetAddressOf());
+        render(w,h,destination.Get(),mode==Native?pq.Get():mode==Enhanced?expand.Get():cinema.Get());
         dc->ClearState();
     }
 };

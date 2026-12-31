@@ -285,11 +285,16 @@ void drive(HWND hwnd) {
         break;
     }
     case 59: {
-        if (overlay.color.presented!=hdr::CinemaHDR || overlay.color.mode!=hdr::Cinematic) return;
+        if (overlay.color.presented!=(overlay.color.display?hdr::CinemaHDR:hdr::CinemaSDR) ||
+            overlay.color.mode!=hdr::Cinematic || overlay.color.failed) return;
+        std::printf("Cinematic HDR display_peak=%d output_mode=%d\n",overlay.color.display,int(overlay.color.presented));
         ui::Overlay restored;
         restored.prefs.ini=overlay.prefs.ini;
         restored.loadVideoOutput();
         if (restored.color.mode!=hdr::Cinematic) return;
+        restored.color.presented=hdr::CinemaSDR;
+        if (wcscmp(restored.hdrIndicator().label,L"HDR") || restored.hdrIndicator().ink!=0x72caff ||
+            restored.color.output()!=L"Cinematic SDR") return;
         key(VK_SPACE);
         break;
     }
@@ -300,6 +305,8 @@ void drive(HWND hwnd) {
         restored.color.mode=hdr::Cinematic;
         restored.loadVideoOutput();
         if (restored.color.mode!=hdr::Auto) return;
+        restored.color.presented=hdr::Native;
+        if (wcscmp(restored.hdrIndicator().label,L"SDR") || restored.hdrIndicator().ink!=0xffffff) return;
         key(VK_ESCAPE);
         break;
     }
