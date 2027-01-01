@@ -81,6 +81,17 @@ if(process.argv[2]==='reopen'){
  stream=await open(dir,cache,changed.infoHash,port)
  assert.deepEqual(await range(stream,0,data.length-1),Buffer.from(alternate))
  await stream.close()
+ // The most recently used cached hash should not override a new preference.
+ const releases=[{name:'Fixture 480p',infoHash:hash},{name:'Fixture 1080p',infoHash:changed.infoHash}]
+ for(const resolution of [480,1080]){
+  stream=await prepareTorrent({discover:async()=>({anime:{},episode:1,releases})},episode,
+   new AbortController().signal,{engineOptions:{cache,root:join(dir,'temp'),discovery:false},
+    selectionOptions:{preferences:{resolution},maxCandidates:1},durationSeconds:120})
+  assert.equal(stream.resolution,resolution)
+  assert.equal(stream.stats().peers,0)
+  assert.deepEqual(await range(stream,0,100),(resolution===480?data:alternate).subarray(0,101))
+  await stream.close()
+ }
  await cache.configure(size+1024)
  assert.deepEqual(await readdir(root),[changed.infoHash])
  stream=await open(dir,cache,changed.infoHash,0)

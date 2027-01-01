@@ -48,7 +48,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
  const [{createTorrentEngine},{selectRelease},{openStream}]=await Promise.all([
   import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
  ])
- const {trackerEvidence}=await import('./streaming/release-score.mjs')
+ const {trackerEvidence,describe}=await import('./streaming/release-score.mjs')
  const result=await discovery.discover(value,{signal,enabled,movie})
  signal.throwIfAborted()
  let releases=result.releases.filter(r=>!excluded.has(r.infoHash))
@@ -70,7 +70,10 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
    onBatch(first,last,total){stage('Connecting to peers ('+first+'-'+last+' of '+total+')')}
   })
   let choice
-  const prior=await engineOptions?.cache?.newest(releases).catch(()=>null)
+  // A previous quality must not bypass selection after a settings change.
+  const height=selectionOptions?.preferences?.resolution
+  const matches=height&&releases.filter(r=>describe(r).resolution===height)
+  const prior=await engineOptions?.cache?.newest(matches?.length?matches:releases).catch(()=>null)
   try{
    if(prior){
     const previous=releases.find(r=>r.infoHash===prior)
@@ -583,7 +586,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    }
    if(value&&Object.hasOwn(value,'stream')){
     const opts=value.stream
-    if(!opts||![0,720,1080,2160].includes(opts.height)||![0,2,5,10].includes(opts.cap)||![0,10,20,30].includes(opts.buffer))
+    if(!opts||![0,480,720,1080].includes(opts.height)||![0,2,5,10].includes(opts.cap)||![0,10,20,30].includes(opts.buffer))
      return reply(400,{message:'Invalid stream options.'})
     options.engineOptions={downloadLimit:opts.cap?opts.cap*1000000:-1}
     const preferences=opts.height?{resolution:opts.height}:{adaptiveQuality:true}

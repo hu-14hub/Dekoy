@@ -19,7 +19,8 @@ export function rankCandidates(releases,preferences={}){
   // Batch codec and size can refer to other files. Apply hard limits later.
   const prior=scoreRelease(hints,{providerTracker:release.tracker},
    {...preferences,maxBytes:Infinity,codecs:[hints.codec]})
-  candidates.push({release,arabic:hints.arabic,prior:prior.score,trackerSource:prior.trackerSource})
+  const preferred=!!preferences.resolution&&hints.resolution===preferences.resolution&&release.fileMatch!==false
+  candidates.push({release,preferred,arabic:hints.arabic,prior:prior.score,trackerSource:prior.trackerSource})
  }
  function confidence({release:r,arabic}){
   if(r.fileMatch!==undefined)return r.fileMatch?2:-2
@@ -31,7 +32,7 @@ export function rankCandidates(releases,preferences={}){
   return /\b(?:batch|complete|season[ ._-]*\d+|s\d+|0*[01]\s*[-~]\s*\d+)\b/i.test(r.name)?1:0
  }
  for(const candidate of candidates)candidate.confidence=confidence(candidate)
- return candidates.sort((a,b)=>b.confidence-a.confidence||b.prior-a.prior)
+ return candidates.sort((a,b)=>b.preferred-a.preferred||b.confidence-a.confidence||b.prior-a.prior)
 }
 
 // One engine per service. Caller owns the winning session and must stop it.
@@ -210,7 +211,9 @@ export async function selectRelease(engine,discovery,{
    // Prefer a sustainable release before trading picture quality or language
    // against peers. With no episode duration the bitrate is only a guess.
    const tier=r=>r.live.state==='complete'||r.headroom>=1.2?2:r.headroom>=1?1:0
-   return (preferences.durationSeconds&&tier(b)-tier(a))||b.score-a.score
+   // Recheck the matched file because a batch title may describe another episode.
+   const preferred=r=>!!preferences.resolution&&r.media.resolution===preferences.resolution
+   return (preferences.durationSeconds&&tier(b)-tier(a))||preferred(b)-preferred(a)||b.score-a.score
   })
   let winner
   try{

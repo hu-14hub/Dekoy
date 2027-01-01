@@ -51,6 +51,8 @@ test('score weights, language aliases, resolution, codec and size constraints',(
  assert(scoreRelease(a).score>scoreRelease(b).score)
  const p={resolution:720,audio:'eng',subtitles:'es'}
  assert(scoreRelease(b,{},p).score>scoreRelease(a,{},p).score)
+ const sd=describe({name:'Film.480p.AV1.mp4',audio:['en'],subtitles:['es'],bytes:400000000})
+ assert(scoreRelease(sd,{},{resolution:480}).score>scoreRelease(b,{},{resolution:480}).score)
  assert.equal(scoreRelease(a,{}, {codecs:['h264']}),null)
  assert.equal(scoreRelease(b,{}, {maxBytes:100}),null)
  assert.equal(scoreRelease(a).points.tracker,0)
@@ -154,6 +156,31 @@ test('four providers share a limited probe budget and merged releases use one sl
  releases[0].providerIds={tsukihime:1,nyaa:12}
  await run(3)
  assert.deepEqual(seen,['tsukihime','animetosho','nekobt'])
+})
+
+test('preferred resolution orders probes and uses the matched file for the final choice',async()=>{
+ const releases=[480,720,1080].map((height,i)=>({
+  name:'Demo '+height+'p',infoHash:String(i).repeat(40),provider:'nyaa',
+  subtitles:i===2?['ara']:[],height
+ }))
+ const engine={open:r=>({
+  state:'downloading',ready:Promise.resolve([{name:'Demo '+r.height+'p.mp4',index:0,length:65536}]),
+  select(){},read:()=>[Buffer.from('0000ftypisom')],stop(){},
+  stats:()=>({state:'complete',peers:0,downloaded:65536}),
+  availability:()=>({verified:65536,coverage:1})
+ })}
+ const pick=async(preferences,maxCandidates=3)=>(await selectRelease(engine,
+  {episode:1,anime:{movie:true},releases},{preferences,maxCandidates})).media.resolution
+ for(const resolution of [480,720,1080]){
+  assert.equal(await pick({resolution},1),resolution)
+  assert.equal(await pick({resolution}),resolution)
+ }
+ assert.equal(await pick({adaptiveQuality:true}),1080)
+ releases[0].name='Demo 1080p'
+ releases[2].name='Demo 480p'
+ assert.equal(await pick({resolution:480}),480)
+ releases.shift()
+ assert.equal(await pick({resolution:480}),1080)
 })
 
 test('movie waits for a late peer bitfield and confirmed delivery',async()=>{
@@ -352,7 +379,8 @@ test('live tracker, four competing swarms, unresponsive torrent and batch select
  const alternateRequest={...request,releases:[alternate]}
  await assert.rejects(selectRelease(engine,alternateRequest,{preferences:{codecs:['h264']}}),
   e=>e.summary==='1 incompatible codec or size'&&e.attempts[0].error==='Incompatible codec or size')
- const accepted=await selectRelease(engine,alternateRequest)
+ const accepted=await selectRelease(engine,{...request,releases:[high,alternate]},
+  {preferences:{resolution:480,durationSeconds:1440}})
  assert.equal(accepted.media.codec,'hevc')
  assert.equal(accepted.media.resolution,480)
  await accepted.session.stop()
