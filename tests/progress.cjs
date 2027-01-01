@@ -68,10 +68,12 @@ fs.copyFileSync(path.join(folder,'892.mp4'),path.join(movie,'1.mp4'))
   await click('.source-stop')
   await wait('Resume S21 E1')
   await p.reload()
-  for(const selector of ['#hero .ts-button','.db-feature.db-card .db-play','#db-series .db-play']){
-   if(selector.startsWith('.db-feature'))await p.click('nav [aria-label=Profile]')
+  for(const selector of ['#hero .ts-button','#db-watching .resume-art','#db-series .db-play']){
+   if(selector.startsWith('#db-watching'))await p.click('nav [aria-label=Profile]')
    const position=(await saved()).episodes[892].position
-   await p.locator(selector).filter({hasText:'Resume'}).click()
+   if(selector.startsWith('#db-series'))await p.click('#db-statistics')
+   if(selector.startsWith('#db-watching'))await p.locator(selector).first().click()
+   else await p.locator(selector).filter({hasText:'Resume'}).click()
    await status(/892 · 0:0[3-8]/)
    await click('.source-stop')
    await wait('Resume S21 E1')

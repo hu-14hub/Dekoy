@@ -62,7 +62,9 @@ const {createDekoyServer}=require('../serve.cjs')
   assert.deepEqual(await appearance(),before)
   await check('[data-route=profile]',0,1)
   const total=await count()
-  for(const sel of ['#db-history','#db-edit']){
+  await click('#db-history')
+  await p.waitForSelector('#db-titles')
+  for(const sel of ['#db-stats button:first-child','#db-edit']){
    await click(sel)
    await p.waitForSelector('.db-popup')
    await click('dialog .close')

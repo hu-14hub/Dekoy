@@ -69,7 +69,7 @@ const WatchHistory=(()=>{
   else pending.delete(i)
  }
  async function checkReleases(){
-  if(document.hidden||page!==0)return
+  if(document.hidden||(page!==0&&page!==5))return
   for(const i of pending){
    const h=history(i)
    if(!h.waiting||h.checkAfter>Date.now())continue
@@ -111,6 +111,7 @@ const WatchHistory=(()=>{
   if(event.key==='wanoRecent'){
    recent=read('wanoRecent')
    if(!page)collections()
+   if(page===5)Dashboard.refreshWatching()
   }else if(event.key?.startsWith(prefix)){
    const id=MediaModel.key(Number(event.key.slice(prefix.length)))
    if(!Anime.restore(id))return
@@ -187,8 +188,6 @@ const ContinueRow=(()=>{
    const ep=rows[index]
    card.episode=ep
    paint(i)
-   // Keep portrait artwork when the episode metadata arrives.
-   still.src=sources[0]
   }catch{/* Keep the series artwork and the saved episode number. */}
  }
  const observer=new IntersectionObserver(entries=>{
@@ -214,7 +213,7 @@ const ContinueRow=(()=>{
   if(rail)rail.scrollTo({left:offset,behavior:'instant'})
   const cards=document.querySelectorAll('[data-continue]')
   const next=cards[Math.min(index,cards.length-1)]
-  const focus=next||$('#personal .heading button')||$('#discover .heading button')||$('#brand')
+  const focus=next||$('#db-watching .db-play')||$('#personal .heading button')||$('#discover .heading button')||$('#brand')
   focus.focus({preventScroll:true})
   if(next)next.scrollIntoView({block:'nearest',inline:'nearest'})
  }

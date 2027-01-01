@@ -45,10 +45,15 @@ const Dashboard=(()=>{
   const period=$('#weekly-period')
   function week(){
    const values=dayNames.map((_,i)=>seconds(shift(monday,i-7*period.selectedIndex)))
-   const total=sum(values),goal=Number(prefs.goal)||10,pct=Math.round(total/36/goal)
+   const total=sum(values),goal=Number(prefs.goal)||10
    $('#week-total').textContent=duration(total)
    $('#average').textContent='Daily average · '+Math.round(total/60/(period.selectedIndex?7:offset+1))+' min'
-   $('#weekly-goal').innerHTML=`<b style="--pct:${Math.min(100,pct)}%">${pct}%</b><span>Weekly goal<br><small>${goal} h · Edit</small></span>`
+   // The overview always tracks this week, even when Statistics shows last week.
+   const watched=sum(dayNames.map((_,i)=>seconds(shift(monday,i))))
+   const remaining=goal*3600-watched
+   $('#db-goal-status').innerHTML=`<div class="db-line"><strong>${duration(watched)}</strong> of ${countLabel(goal,'hour')}<b>${Math.round(watched/36/goal)}%</b></div>
+    <meter aria-label="Weekly watch time" max="${goal*3600}" value="${Math.min(watched,goal*3600)}"></meter>
+    ${remaining>0?duration(remaining)+' left to reach your goal':'Weekly goal reached'}`
    $('#week-bars').innerHTML=values.map((v,i)=>`<div title="${dayNames[i]} · ${duration(v)}"><span><i style="height:${v/Math.max(1,...values)*100}%"></i></span>${dayNames[i]}</div>`).join('')
   }
   period.onchange=week
@@ -56,13 +61,13 @@ const Dashboard=(()=>{
    show('<article class="db-form db-popup">'+profileBanner('Weekly goal')+'<form><label>Hours per week<input type="number" min="1" max="168" required></label><button class="ts-button">Save goal</button></form></article>')
    const input=modal.querySelector('input')
    input.value=prefs.goal||10
-   input.form.onsubmit=e=>{e.preventDefault();prefs.goal=input.valueAsNumber;persist(prefsKey,prefs);week();modal.close()}
+   input.form.onsubmit=e=>{e.preventDefault();prefs.goal=input.valueAsNumber;persist(prefsKey,{...readObject(prefsKey),goal:prefs.goal});week();modal.close()}
   }
   week()
   const node=$('#heat')
 
-  node.innerHTML='<div class=db-line><h2>Viewing activity</h2><select aria-label="Activity period"><option value=26>26 weeks</option><option value=13>13 weeks</option><option value=8>8 weeks</option></select></div><div class=squares></div><div class=db-foot><output></output><div class=db-scale></div></div>'
-  const colors=['#23262b','#183954','#215f89','#328cc7','#67caff']
+  node.innerHTML='<div class=db-line><h2>Viewing activity</h2><select aria-label="Activity period"><option value=26>Last 26 weeks</option><option value=13>Last 13 weeks</option><option value=8>Last 8 weeks</option></select></div><div class=squares></div><div class=db-foot><output></output><div class=db-scale></div></div>'
+  const colors=['#212125','#513b24','#895c30','#c78a40','#ffcf79']
   $('.db-scale').innerHTML='Less'+colors.map(c=>'<i style="--tint:'+c+'"></i>').join('')+'More'
   const select=$('#heat select'),area=$('.squares'),out=$('.db-foot output')
   select.value=innerWidth<1100?'13':'26'
@@ -73,15 +78,11 @@ const Dashboard=(()=>{
   function draw(){
    const count=+select.value,range=dates.slice(-7*count)
    area.innerHTML='';area.style.setProperty('--weeks',count)
-   function label(text,col,row,span=1){const l=document.createElement('span');l.style.gridColumn=col+' / span '+span;l.style.gridRow=row;l.textContent=text;area.append(l)}
-   ;['Mon','Wed','Fri','Sun'].forEach((d,i)=>label(d,1,2+i*2))
    const active=range.filter(d=>d.m).length
    const reset=()=>out.innerHTML='<b>'+active+' active day'+(active===1?'':'s')+'</b>　·　'+duration(sum(range.map(d=>seconds(d.date))))+' watched'
    reset()
-   let prev=-4
    range.forEach(({date,m},i)=>{
     const col=Math.floor(i/7),day=i%7
-    if(!day&&(date.getDate()<=7||(!i&&date.getDate()<=24))&&col-prev>=2&&count-col>=2){label(date.toLocaleDateString('en-US',{month:'short'}),col+2,1,2);prev=col}
     const b=document.createElement('button'),name=date.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})
     b.disabled=date>today
     b.tabIndex=dateKey(date)===dateKey(today)?0:-1
@@ -92,7 +93,7 @@ const Dashboard=(()=>{
      const next=area.querySelectorAll('button')[i+step]
      if(next&&!next.disabled)next.focus()
     }
-    b.style.gridColumn=col+2;b.style.gridRow=day+2;b.style.setProperty('--tint',colors[m===0?0:m<=30?1:m<=60?2:m<=90?3:4])
+    b.style.gridColumn=col+1;b.style.gridRow=day+1;b.style.setProperty('--tint',colors[m===0?0:m<=30?1:m<=60?2:m<=90?3:4])
     b.setAttribute('aria-label',name+' · '+m+' minutes')
     b.onmouseenter=b.onfocus=b.onclick=()=>out.innerHTML='<b>'+name+'</b>　·　'+(m?m+' minutes watched':'No activity')
     b.addEventListener('focus',()=>{
@@ -205,32 +206,47 @@ const Dashboard=(()=>{
   }
   draw(0)
  }
- async function calendar(today){
-  const root=$('#db-calendar'),output=$('#db-releases')
+ function calendar(today){
+  const root=$('#db-calendar'),output=$('#db-releases'),month=$('#db-month')
   const ids=[...new Set([...saved,...recent].map(i=>catalog[i].aniId))]
-  let rows=[],loading=ids.length>0,error=false
-  function select(n){
-   root.innerHTML=''
-   const date=shift(today,n)
+  let request=0
+  for(let i=0;i<3;i++){
+   const date=new Date(today.getFullYear(),today.getMonth()+i,1)
+   month.add(new Option(date.toLocaleDateString('en-US',{month:'long'}),i))
+  }
+  async function load(){
+   const ticket=++request
+   const offset=month.selectedIndex
+   const start=offset?new Date(today.getFullYear(),today.getMonth()+offset,1):today
+   let rows=[],loading=ids.length>0,error=false,selected=0
+   function select(n){
+    selected=n
+    const date=shift(start,n)
+    Array.from(root.children).forEach((b,j)=>b.setAttribute('aria-pressed',j===n))
+    const entries=rows.filter(r=>dateKey(new Date(r.airingAt*1000))===dateKey(date))
+    const day=!offset&&!n?'Today':date.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})
+    output.innerHTML=`<div class="db-day"><b>${day}</b> ${entries.length?countLabel(entries.length,'episode'):''}</div>`+
+     (entries.map(r=>{
+      const i=MediaModel.key(r.mediaId),c=catalog[i]
+      return `<button class="db-item" onclick="details(${i})"><span class="db-still">${cardArt(i,true,true)}</span><span>${esc(c.name)}<small>Episode ${Number(r.episode)}</small></span><time>${new Date(r.airingAt*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</time></button>`
+     }).join('')||(loading?'Loading schedule…':error?'Schedule unavailable.':ids.length?'No releases scheduled for this day.':'Save a series to see upcoming releases.'))
+   }
+   root.replaceChildren()
    for(let j=0;j<7;j++){
-    const d=shift(today,j),b=document.createElement('button')
+    const d=shift(start,j),b=document.createElement('button')
     b.innerHTML=dayNames[(d.getDay()+6)%7]+'<b>'+d.getDate()+'</b>'
-    b.setAttribute('aria-pressed',j===n)
     b.onclick=()=>select(j)
     root.append(b)
    }
-   const entries=rows.filter(r=>dateKey(new Date(r.airingAt*1000))===dateKey(date))
-   output.innerHTML=entries.map(r=>{
-    const i=MediaModel.key(r.mediaId),c=catalog[i]
-    return `<button class="db-item" onclick="details(${i})"><img alt="" src="${esc(c.poster||c.cover||c.image||'')}"><span>${esc(c.name)}<small>Episode ${Number(r.episode)} · ${new Date(r.airingAt*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small></span>${icon('right')}</button>`
-   }).join('')||(loading?'Loading schedule…':error?'Schedule unavailable.':ids.length?'No releases scheduled for this day.':'Save a series to see upcoming releases.')
+   select(0)
+   if(!loading)return
+   try{rows=(await Anime.calendar(ids,start.getTime()/1000-1,shift(start,7).getTime()/1000)).filter(r=>ids.includes(r.mediaId)).sort((a,b)=>a.airingAt-b.airingAt)}
+   catch{error=true}
+   loading=false
+   if(ticket===request)select(selected)
   }
-  select(0)
-  if(!loading)return
-  try{rows=(await Anime.calendar(ids,today.getTime()/1000-1,shift(today,7).getTime()/1000)).filter(r=>ids.includes(r.mediaId))}
-  catch{error=true}
-  loading=false
-  select([...root.children].findIndex(b=>b.getAttribute('aria-pressed')==='true'))
+  month.onchange=load
+  load()
  }
  const avatars=[21,154587,113415,151807,199,101922]
  const customImage=src=>typeof src==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)
@@ -439,24 +455,57 @@ const Dashboard=(()=>{
   picture($('#dashboard .avatar'),prefs.avatar)
   $('#dashboard .avatar').onclick=$('#db-edit').onclick=()=>edit(prefs)
  }
+ function posters(list){
+  if(!list.length)return '<div class="db-blank">No titles here yet.<button class="db-play" onclick="go(4)">Browse anime</button></div>'
+  return '<div class="db-shelf">'+list.map(i=>{
+   const c=catalog[i],p=WatchHistory.latest(i)
+   const label=c.type==='Movie'?'Movie':p?'Episode '+p.episode:c.type||'Series'
+   return `<button class="db-title" onclick="details(${i})">
+    <span class="db-cover">${cardArt(i,false)}
+     ${p?.duration?`<progress aria-label="Playback progress" value="${WatchHistory.bar(p)}" max="100"></progress>`:''}
+    </span><strong>${esc(c.name)}</strong><small>${esc(label)}</small></button>`
+  }).join('')+'</div>'
+ }
+ function refreshWatching(expanded=$('#db-all')?.getAttribute('aria-expanded')==='true'){
+  const shelf=$('#db-watching'),all=$('#db-all')
+  if(!shelf)return
+  const limit=5
+  all.hidden=recent.length<=limit
+  expanded=expanded&&!all.hidden
+  all.setAttribute('aria-expanded',expanded)
+  all.innerHTML=expanded?'Show less':'View all '+icon('right')
+  all.onclick=()=>refreshWatching(!expanded)
+  const list=expanded?recent:recent.slice(0,limit)
+  shelf.innerHTML=list.length?list.map(continueCard).join(''):posters([])
+  ContinueRow.mount(shelf)
+ }
  function render(){
   flush()
+  const previous=$('#dashboard')?.dataset.tab||'overview'
+  const expanded=$('#db-all')?.getAttribute('aria-expanded')==='true'
   const prefs=readObject(prefsKey),items=records(),today=shift(new Date(),0)
-  paths.clock='M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2'
+  const editIcon='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M14 5l5 5M4 20l5-1L21 7a2 2 0 00-5-5L4 15z"/></svg>'
   main.innerHTML=`<section id="dashboard">
-
    <div class="db-line db-user"><button class="avatar" aria-label="Change avatar"></button>
-   <div><h1></h1><small>${saved.length} saved　·　${recent.length} recently opened</small></div>
-   <button id="db-history">${icon('clock')} Watch history</button><button id="db-edit">Edit profile</button></div>
-   <div id="db-stats"></div>
-   <div class="db-pair">
-    <div class="db-feature db-card">${feature(recent[0])}</div>
-    <div class="db-card db-week"><div class="db-line"><h2>Watch time</h2><select aria-label="Watch time period" id="weekly-period"><option>This week</option><option>Last week</option></select></div>
-    <div class="db-line"><div><strong id="week-total"></strong><small id="average"></small></div><button id="weekly-goal"></button></div><div id="week-bars"></div></div>
+    <div class="db-name"><h1></h1><small>${countLabel(saved.length,'saved title')}</small></div>
+    <div id="db-stats"></div><button id="db-edit">${editIcon} Edit profile</button>
    </div>
-   <div class="db-pair"><div class="db-card" id="heat"></div><div class="db-card" id="db-genres"></div></div>
-   <div class="db-pair"><div id="db-series"></div><div><div class="db-line"><h2>Release calendar</h2></div>
-   <div id="db-calendar"></div><div id="db-releases"></div></div></div>
+   <div class="db-tabs">${Object.entries({overview:'Overview',history:'Watch history',library:'My list',statistics:'Statistics'}).map(([k,t])=>`<button id="db-${k}" data-tab="${k}">${t}</button>`).join('')}</div>
+   <div data-panel="overview" class="db-pair">
+    <div><div class="db-line"><h2>Continue watching</h2><button class="db-link" id="db-all" aria-controls="db-watching"></button></div>
+     <div id="db-watching" class="grid"></div></div>
+    <div><div class="db-line"><h2>Release calendar</h2><select id="db-month" aria-label="Release month"></select></div>
+     <div id="db-calendar"></div><div id="db-releases" aria-live="polite"></div></div>
+   </div>
+   <div data-panel="history library" id="db-titles"></div>
+   <div data-panel="overview statistics" class="db-pair db-activity"><div id="heat"></div>
+    <div><div class="db-line"><h2>Weekly goal</h2><button id="weekly-goal" class="db-link">${editIcon} Edit goal</button></div>
+    <div id="db-goal-status"></div></div></div>
+   <div data-panel="statistics" class="db-pair">
+    <div class="db-card db-week"><div class="db-line"><h2>Watch time</h2><select aria-label="Watch time period" id="weekly-period"><option>This week</option><option>Last week</option></select></div>
+    <div><strong id="week-total"></strong><small id="average"></small></div><div id="week-bars"></div></div>
+    <div class="db-card" id="db-genres"></div></div>
+   <div data-panel="statistics" id="db-series"></div>
   </section>`
   identity(prefs)
   const streak=activity(today,prefs)
@@ -464,20 +513,37 @@ const Dashboard=(()=>{
   const finished=series.filter(x=>x.complete)
   const films=items.filter(x=>x.c.type==='Movie'&&x.done)
   const stats=[
-   ['series',sum(series.map(x=>x.done)),'Episodes watched',series.filter(x=>x.done)],
-   ['check',finished.length,'Series finished',finished],
-   ['film',films.length,'Movies watched',films],
-   ['clock',streak+(streak===1?' day':' days'),'Current streak']
+   [sum(series.map(x=>x.done)),'Episodes watched',series.filter(x=>x.done)],
+   [finished.length,'Series finished',finished],
+   [films.length,'Movies watched',films],
+   [streak+(streak===1?' day':' days'),'Current streak']
   ]
-  stats.forEach(([glyph,value,title,list])=>{
+  stats.forEach(([value,title,list])=>{
    const button=document.createElement('button')
-   button.innerHTML=`<i>${icon(glyph)}</i><span><strong>${value}</strong>${title}</span>${icon('right')}`
-   button.onclick=()=>list?historyList(title,list):$('#heat select').focus()
+   button.innerHTML=`<span><strong>${value.toLocaleString('en-US')}</strong>${title}</span>`
+   button.onclick=()=>{
+    if(list)return historyList(title,list)
+    tab('statistics')
+    $('#heat select').focus()
+   }
    $('#db-stats').append(button)
   })
   genresPanel(items)
   seriesPanel(series.filter(x=>WatchHistory.latest(x.i)))
-  $('#db-history').onclick=()=>historyList('Watch history',items)
+  const root=$('#dashboard')
+  function tab(key){
+   root.dataset.tab=key
+   for(const panel of root.querySelectorAll('[data-panel]'))panel.hidden=!panel.dataset.panel.split(' ').includes(key)
+   for(const button of root.querySelectorAll('.db-tabs button'))button.setAttribute('aria-pressed',button.dataset.tab===key)
+   if(key==='history'||key==='library'){
+    const history=key==='history'
+    const list=history?items.map(x=>x.i):Preferences.library(saved)
+    $('#db-titles').innerHTML='<h2>'+(history?'Watch history':'My list')+'</h2>'+posters(list)
+   }
+  }
+  for(const button of root.querySelectorAll('.db-tabs button'))button.onclick=()=>tab(button.dataset.tab)
+  tab(previous)
+  refreshWatching(expanded)
   calendar(today)
  }
  function profilePreview(el){
@@ -486,5 +552,5 @@ const Dashboard=(()=>{
   picture(el.querySelector('.avatar'),prefs.avatar)
   el.querySelector('b').textContent=prefs.name||(ProfileCache.scope?'Dekoy member':'Wano Guest')
  }
- return {render,sample,profilePreview,editAccount:()=>edit(readObject(prefsKey),true)}
+ return {render,refreshWatching,sample,profilePreview,editAccount:()=>edit(readObject(prefsKey),true)}
 })()

@@ -547,19 +547,19 @@ main:has(#hero) .heading h2 button,main:has(#hero) #personal .heading h2 button{
 main:has(#hero) .paging button{width:27px;height:27px}
 main:has(#hero) .rail{--gap:clamp(14px,1.85vw,42px);padding-block:10px;row-gap:22px;clip-path:inset(0 0 0 var(--rail-width))}
 main:has(#hero) .rail:not(.grid){grid-auto-columns:clamp(118px,9.63vw,260px)}
-main:has(#hero) .card{--card-radius:6px}
-main:has(#hero) .card .pic{aspect-ratio:2/3}
-main:has(#hero) .card-copy{padding:10px 0 0}
-main:has(#hero) .card strong{
+:is(main:has(#hero),#db-watching) .card{--card-radius:6px}
+:is(main:has(#hero),#db-watching) .card .pic{aspect-ratio:2/3}
+:is(main:has(#hero),#db-watching) .card-copy{padding:10px 0 0}
+:is(main:has(#hero),#db-watching) .card strong{
  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere;
  font-size:clamp(13px,.94vw,23px);font-weight:800;line-height:1.42;height:2.84em;position:relative;
  padding-left:1.1em;letter-spacing:-.013em
 }
-main:has(#hero) .card strong:before{content:'';position:absolute;left:0;top:.39em;width:.64em;height:.64em;background:#4abafb;border-radius:50%}
-main:has(#hero) .card :is(.sub,.resume-meta){display:flex;justify-content:space-between;margin-top:5px;gap:2px;flex-wrap:wrap;color:#babac1;font-size:clamp(11.5px,.8vw,22px);font-weight:600}
-main:has(#hero) .continuing .resume-meta{justify-content:start}
-main:has(#hero) .continuing .watch-line{inset:auto 5% 5%;background:linear-gradient(to right,#4abafb var(--played),#ffffff60 var(--played))}
-main:has(#hero) .continuing .pic:after{background:linear-gradient(transparent 76%,#0007)}
+:is(main:has(#hero),#db-watching) .card strong:before{content:'';position:absolute;left:0;top:.39em;width:.64em;height:.64em;background:#4abafb;border-radius:50%}
+:is(main:has(#hero),#db-watching) .card :is(.sub,.resume-meta){display:flex;justify-content:space-between;margin-top:5px;gap:2px;flex-wrap:wrap;color:#babac1;font-size:clamp(11.5px,.8vw,22px);font-weight:600}
+:is(main:has(#hero),#db-watching) .continuing .resume-meta{justify-content:start}
+:is(main:has(#hero),#db-watching) .continuing .watch-line{inset:auto 5% 5%;background:linear-gradient(to right,#4abafb var(--played),#ffffff60 var(--played))}
+:is(main:has(#hero),#db-watching) .continuing .pic:after{background:linear-gradient(transparent 76%,#0007)}
 @media(max-width:760px){
  #hero{--hero-height:405px}
  #hero article{width:calc(100% - var(--edge) - 14px);bottom:48px}

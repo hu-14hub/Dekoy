@@ -166,6 +166,8 @@ test('Settings dependencies, previews and visibility across pages',async t=>{
   await p.waitForSelector('.episode',{state:'detached'})
   await p.evaluate(()=>go(5))
   await p.waitForSelector('#dashboard')
+  assert.equal(await p.locator('#db-watching .watch-line').first().isVisible(),visible)
+  await p.click('#db-statistics')
   assert.equal(await p.locator('.db-feature progress').first().isVisible(),visible)
   assert.equal(await p.locator('.db-progress progress').first().isVisible(),visible)
   await p.evaluate(()=>go(3))

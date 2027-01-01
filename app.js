@@ -597,6 +597,7 @@ function finish(i){
  refreshPersonal(i)
 }
 function refreshPersonal(i){
+ if(page===5)Dashboard.refreshWatching()
  if(page===4)markBrowseCards()
  if(!page){
   collections()
