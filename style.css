@@ -29,7 +29,7 @@ p{font-size:clamp(16px,1.22vw,22px);line-height:1.52;color:#efeff2;max-width:31e
  border-radius:var(--pill);background:var(--glass);box-shadow:var(--rim),var(--shadow);backdrop-filter:blur(28px) saturate(145%)
 }
 .round,.avatar{width:44px;height:44px;border-radius:50%;position:relative;flex:none}
-.ts-button{display:inline-flex;min-height:52px;padding:0 29px;font-size:17px;font-weight:700;letter-spacing:-.02em;background:white;color:#0b0b0f;border-radius:var(--pill);box-shadow:var(--shadow)}
+.ts-button{display:inline-flex;min-height:52px;padding:0 29px;font-size:17px;font-weight:700;letter-spacing:-.02em;background:var(--ui-accent,white);color:#0b0b0f;border-radius:var(--pill);box-shadow:var(--shadow)}
 .actions .round,.arrows .round,.trailer-action,
 .library>label,.advanced :is(select,button){
  --frost:linear-gradient(165deg,#ffffff11,transparent 78%);
@@ -501,7 +501,7 @@ header button:not(#brand){
  transition:background-color .16s,color .16s
 }
 header button:not(#brand) svg{width:clamp(20px,1.35vw,29px);height:auto}
-header button:not(#brand)[aria-current=page]{background:white;color:#101010}
+header button:not(#brand)[aria-current=page]{background:var(--ui-accent,white);color:#101010}
 header nav [data-route=profile]{margin-top:auto}
 header #db-settings{position:absolute;bottom:calc(1vw + var(--rail-button) + var(--rail-gap))}
 header button:not([aria-current=page]):hover{background:#ffffff24}

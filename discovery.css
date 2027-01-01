@@ -335,5 +335,5 @@ body:has(.saved-page){background:#030304}
 .saved-page .empty>svg{width:68px;height:68px;stroke-width:1.65;color:#fafafa;margin:0 0 24px}
 .saved-page .empty h2{font:900 clamp(26px,2.1vw,40px)/1.2 Nunito;letter-spacing:-.035em;margin:0}
 .saved-page .empty p{font:600 clamp(15px,1vw,19px)/1.5 Nunito;color:#aeaeb6;margin:10px 0 26px;text-wrap:balance}
-.saved-page .empty button{border-radius:8px;background:white;color:#101012;gap:10px;font:850 16px Nunito;padding:0 22px;min-height:46px;box-shadow:none}
+.saved-page .empty button{border-radius:8px;background:var(--ui-accent,white);color:#101012;gap:10px;font:850 16px Nunito;padding:0 22px;min-height:46px;box-shadow:none}
 .saved-page .empty button svg{width:21px;height:21px;stroke-width:1.8}

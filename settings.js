@@ -93,7 +93,12 @@ async function preserveGuest(){
 let unavailable=false
 function initialize(){if(desktop)enqueue(restore).catch(()=>{unavailable=true})}
 function apply(){
+ // White restores each control's original styling, including the Profile and Settings defaults.
+ const style=document.documentElement.style
+ if(values.accent===defaults.accent)style.removeProperty('--ui-accent')
+ else style.setProperty('--ui-accent',SettingsSchema.accents[values.accent])
  const cl=document.documentElement.classList
+ cl.toggle('custom-accent',values.accent!==defaults.accent)
  cl.toggle('less-motion',values.motion)
  cl.toggle('no-progress',!values.progress)
  cl.toggle('no-ratings',!values.scores)
@@ -336,6 +341,7 @@ for(const field of rows.querySelectorAll('select')){
  field.style.setProperty('--picker-icon','url("data:image/svg+xml,'+encodeURIComponent(svg)+'")')
  for(const option of field.options){
   if(field.id==='idfont')option.style.setProperty('--sample',option.value)
+  if(field.id==='idaccent')option.style.setProperty('--swatch',SettingsSchema.accents[option.value])
   if(field.id==='idcolor')option.style.setProperty('--swatch',subtitleColors[option.value])
  }
 }

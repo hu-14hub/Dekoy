@@ -42,7 +42,7 @@
   .settings-host .playback-settings select.settings-picker option{font-size:14px;gap:9px}
   #idfont option::before{content:"Aa";font:600 1em var(--sample);background-image:none}
   #idfont option:checked::before{color:white}
-  #idcolor option::before{
+  :is(#idcolor,#idaccent) option::before{
    background-image:radial-gradient(circle,var(--swatch) 0 .45em,transparent .5em);
    background-size:100%;filter:none
   }

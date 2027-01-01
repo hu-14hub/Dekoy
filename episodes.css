@@ -54,7 +54,7 @@ dialog .title-preview.episode-list{
  .detail-icons button:active svg{transform:scale(.95)}
 }
 .ep-copy svg{width:19px;height:19px}
-.episode-list .ep-copy .ts-button{min-width:120px;justify-content:center;background:white;color:#101012;width:auto;max-width:100%;min-height:44px;font-weight:850;font-size:16px;border-radius:6px;margin-right:6px;padding:0 18px;gap:8px;white-space:normal}
+.episode-list .ep-copy .ts-button{min-width:120px;justify-content:center;background:var(--ui-accent,white);color:#101012;width:auto;max-width:100%;min-height:44px;font-weight:850;font-size:16px;border-radius:6px;margin-right:6px;padding:0 18px;gap:8px;white-space:normal}
 .episode-list .episode-playback [data-play] svg{width:17px;height:17px}
 .relations h3{font-size:clamp(20px,1.45vw,34px);font-weight:850;letter-spacing:-.025em;margin:0 0 12px}
 .related{display:flex;gap:16px;overflow:auto;margin-bottom:28px}
@@ -67,7 +67,7 @@ dialog .title-preview.episode-list{
 .episode-list .detail-heading{border:0;margin-bottom:18px}
 .episode-list [role=tablist]{background:#1a1a1e;padding:4px;gap:0;border-radius:8px;max-width:100%;overflow:auto}
 .episode-list [role=tab]{white-space:nowrap;font-size:14px;min-height:32px;min-width:112px;padding:0 15px;color:#b9b9c2;border-radius:5px;font-weight:750;letter-spacing:normal}
-.episode-list [role=tab][aria-selected=true]{background:white;color:#111}
+.episode-list [role=tab][aria-selected=true]{background:var(--ui-accent,white);color:#111}
 .episode-list [role=tab]:after{display:none}
 .episode-list .suggestions{margin-inline:0;padding-inline:0}
 #episode-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 20px}
@@ -139,7 +139,7 @@ dialog .title-preview.episode-list{
 .episode-nav input{appearance:textfield;background:none;color:white;padding:0;border:none;font:inherit}
 .episode-nav input::-webkit-inner-spin-button{display:none}
 .episode-nav input::placeholder{color:#b7b7c0}
-.episode-nav form button{background:white;color:#111116;font-weight:900;border-radius:5px;padding:5px 14px}
+.episode-nav form button{background:var(--ui-accent,white);color:#111116;font-weight:900;border-radius:5px;padding:5px 14px}
 .episode-nav+#episode-options .episode{scroll-margin-top:95px}
 dialog:has(.episode-nav + #episode-options:not([hidden]))>.close{top:14px;right:4px;width:40px;height:40px}
 @media(max-width:1100px){

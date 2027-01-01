@@ -67,7 +67,7 @@ const Dashboard=(()=>{
   const node=$('#heat')
 
   node.innerHTML='<div class=db-line><h2>Viewing activity</h2><select aria-label="Activity period"><option value=26>Last 26 weeks</option><option value=13>Last 13 weeks</option><option value=8>Last 8 weeks</option></select></div><div class=squares></div><div class=db-foot><output></output><div class=db-scale></div></div>'
-  const colors=['#212125','#513b24','#895c30','#c78a40','#ffcf79']
+  const colors=['#212125','var(--heat-low)','var(--heat-mid)','var(--heat-high)','var(--heat-max)']
   $('.db-scale').innerHTML='Less'+colors.map(c=>'<i style="--tint:'+c+'"></i>').join('')+'More'
   const select=$('#heat select'),area=$('.squares'),out=$('.db-foot output')
   select.value=innerWidth<1100?'13':'26'

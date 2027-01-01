@@ -42,8 +42,50 @@ test('Settings dependencies, previews and visibility across pages',async t=>{
   await p.keyboard.press('Escape')
   await p.waitForSelector('.studio',{state:'detached'})
  }
- await p.goto(origin+'/index.html#my-list')
+ await p.goto(origin+'/index.html#profile')
  await open()
+ await tab(3)
+ const accents={'White':'255, 255, 255','Jade Tide':'86, 239, 191','Sakura Noir':'255, 137, 183','Blue Hour':'88, 191, 255',Ember:'255, 121, 86','Iris Moon':'187, 152, 255'}
+ const background=selector=>p.locator(selector).evaluate(el=>getComputedStyle(el).backgroundColor)
+ assert.equal(await p.inputValue('#idaccent'),'White')
+ for(const [name,rgb] of [...Object.entries(accents),['White',accents.White]]){
+  await p.selectOption('#idaccent',name)
+  assert.equal(await background('#db-settings'),'rgb('+rgb+')')
+  const profile=name==='White'?'rgb(255, 206, 119)':'rgb('+rgb+')'
+  assert.equal(await background('#db-calendar [aria-pressed=true]'),profile)
+  assert.equal(await background('.db-scale i:last-of-type'),name==='White'?'rgb(255, 207, 121)':profile)
+  for(const selector of ['.db-tabs [aria-pressed=true]','#weekly-goal','#db-goal-status b']){
+   assert.equal(await p.locator(selector).evaluate(el=>getComputedStyle(el).color),profile)
+  }
+  if(name!=='White')assert.equal(await p.locator('#db-edit').evaluate(el=>getComputedStyle(el).color),profile)
+ }
+ await p.selectOption('#idaccent','Iris Moon')
+ await close()
+ await p.click('nav [data-route="my-list"]')
+ await p.waitForSelector('.saved-page')
+ await p.reload()
+ const iris='rgb('+accents['Iris Moon']+')'
+ for(const route of ['my-list','browse','profile','home']){
+  const link='nav [data-route="'+route+'"]'
+  await p.click(link)
+  await p.waitForSelector(link+'[aria-current=page]')
+  assert.equal(await background(link),iris)
+  if(route==='profile'){
+   await p.click('#db-edit')
+   assert.equal(await background('.db-save .ts-button'),iris)
+   await p.keyboard.press('Escape')
+  }
+ }
+ await p.waitForSelector('#hero .ts-button')
+ assert.equal(await background('#hero .ts-button'),iris)
+ await p.click('nav [data-route="my-list"]')
+ await open()
+ await p.fill('#find input','Iris Moon')
+ assert.equal(await p.inputValue('#idaccent'),'Iris Moon')
+ await tab(3)
+ await p.click('#reset')
+ assert.equal(await p.inputValue('#idaccent'),'White')
+ assert.equal(await background('#db-settings'),'rgb(255, 255, 255)')
  await tab(1)
  assert.deepEqual(await p.locator('#idquality option').evaluateAll(options=>options.map(o=>o.value)),['1080p','Automatic','720p','480p'])
  await p.selectOption('#idquality','480p')

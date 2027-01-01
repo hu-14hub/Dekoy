@@ -16,7 +16,7 @@
 #dashboard progress{appearance:none;width:min(202px,100%);height:5px}
 #dashboard progress::-webkit-progress-bar{background:#fff4;border-radius:8px}
 #dashboard progress::-webkit-progress-value{background:white;border-radius:8px}
-.db-play{background:white;color:#101220;padding:13px 22px;border-radius:40px;margin-top:10px;font-size:16px;font-weight:800}
+.db-play{background:var(--ui-accent,white);color:#101220;padding:13px 22px;border-radius:40px;margin-top:10px;font-size:16px;font-weight:800}
 .db-play svg{width:15px;height:15px}
 .db-week,#db-genres{display:flex;flex-direction:column;justify-content:space-between;gap:20px;background-color:#171c2a77}
 #week-total{font-size:32px}
@@ -76,16 +76,16 @@
 #dashboard select,#dashboard #heat select{border-radius:8px;border:1px solid #ffffff1a;font:700 13px Nunito;padding:6px 10px}
 #dashboard small{color:#b2b5be}
 #week-bars span{height:82px;border-radius:5px;max-width:26px}
-#week-bars i{background:var(--gold);border-radius:5px}
+#week-bars i{background:var(--profile-accent);border-radius:5px}
 .db-week{gap:13px}
 #week-total{font-weight:900}
 .db-ring div{background:#111214}
 .db-ring{max-width:152px}
 #dashboard #db-series .db-card{padding:0}
 #dashboard #db-series .db-feature{min-height:230px}
-#dashboard .db-progress progress::-webkit-progress-value{background:var(--gold)}
+#dashboard .db-progress progress::-webkit-progress-value{background:var(--profile-accent)}
 #db-series .db-chips button{border-radius:7px}
-#db-series [aria-pressed=true]{border-color:var(--gold)}
+#db-series [aria-pressed=true]{border-color:var(--profile-accent)}
 #dashboard .db-progress{padding:20px 24px}
 #db-calendar button{border-radius:9px}
 
@@ -120,13 +120,25 @@ main:has(#dashboard)::before,main:has(#dashboard)::after{display:none}
 /* Profile overview */
 body:has(#dashboard){background:#0b0b0d}
 #dashboard{
- --gold:#ffce77;--left:max(72px,8.3vw);--gap:clamp(16px,1.3vw,36px);
+ --profile-accent:var(--ui-accent,#ffce77);
+ --heat-low:#513b24;--heat-mid:#895c30;--heat-high:#c78a40;--heat-max:#ffcf79;
+ --left:max(72px,8.3vw);--gap:clamp(16px,1.3vw,36px);
  margin:0 4.4vw 0 var(--left);padding-bottom:28px;color:#faf9f7;
  font:670 clamp(14px,1.04vw,28px)/1.4 Nunito,sans-serif
 }
 #dashboard [hidden]{display:none}
 #dashboard h2{font:950 1.42em/1.25 Nunito;letter-spacing:-.025em}
 #dashboard small{font-size:.9em;color:#bdbbc6}
+.custom-accent #dashboard{
+ --heat-low:color-mix(in srgb,#212125,var(--ui-accent) 20%);
+ --heat-mid:color-mix(in srgb,#212125,var(--ui-accent) 42%);
+ --heat-high:color-mix(in srgb,#212125,var(--ui-accent) 68%);
+ --heat-max:var(--ui-accent)
+}
+.custom-accent #db-edit{
+ color:var(--ui-accent);background:color-mix(in srgb,var(--ui-accent) 13%,transparent);
+ border-color:color-mix(in srgb,var(--ui-accent) 53%,transparent)
+}
 .db-user{position:relative;isolation:isolate;min-height:max(135px,10vw);gap:var(--gap)}
 .db-user:before{
  content:'';position:absolute;inset:0 -4.4vw -2.9em calc(-1 * var(--left));pointer-events:none;z-index:-1;
@@ -143,9 +155,9 @@ body:has(#dashboard){background:#0b0b0d}
 #dashboard :is(#db-edit,.db-link) svg{width:1.24em;height:1.24em}
 .db-tabs{position:relative;display:flex;gap:2.15em;border-bottom:1px solid #ffffff1a;margin-bottom:2em}
 .db-tabs button{font-weight:850;color:#b5b4c0;padding:0 0 .8em;border-bottom:2px solid transparent;margin-bottom:-1px}
-.db-tabs button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+.db-tabs button[aria-pressed=true]{border-color:currentColor;color:var(--profile-accent)}
 #dashboard .db-pair{grid-template-columns:minmax(0,2fr) minmax(305px,1fr);gap:4vw}
-#dashboard .db-link{font-size:.9em;color:var(--gold);font-weight:820;gap:.4em}
+#dashboard .db-link{font-size:.9em;color:var(--profile-accent);font-weight:820;gap:.4em}
 #dashboard .db-pair>div:not(.db-card)>.db-line:first-child{min-height:2em;margin-bottom:1em}
 #dashboard select,#dashboard #heat select{font:700 .9em Nunito;background:transparent;border:none;color:#bbbcc8;min-width:0;width:auto;padding:0}
 #dashboard select::picker(select){min-width:155px}
@@ -159,12 +171,12 @@ body:has(#dashboard){background:#0b0b0d}
 @media(max-width:760px){#db-watching{--cols:3}}
 @media(max-width:540px){#db-watching{--cols:2}}
 #dashboard .db-cover progress{position:absolute;left:6%;bottom:3%;width:88%;height:.26em}
-#dashboard .db-cover progress::-webkit-progress-value{background:var(--gold)}
+#dashboard .db-cover progress::-webkit-progress-value{background:var(--profile-accent)}
 .db-blank{display:grid;justify-items:start;padding:2em 0;color:#bbbcc8}
 #db-calendar{gap:1.6%;margin-bottom:1.6em;font-size:.84em}
 #db-calendar button{background:#19191e;color:#b9b7c4;border-radius:.75em;padding:.73em 0;font-weight:700}
 #db-calendar b{font-size:1.35em;color:white;font-weight:900}
-#db-calendar button[aria-pressed=true]{background:var(--gold);color:#17120d}
+#db-calendar button[aria-pressed=true]{background:var(--profile-accent);color:#17120d}
 #db-calendar [aria-pressed=true] b{color:inherit}
 #db-releases{color:#bdbbc6;font-size:.9em}
 .db-day{margin-bottom:1.2em}
@@ -181,10 +193,10 @@ body:has(#dashboard){background:#0b0b0d}
 #heat .db-foot{margin-top:1em;flex-wrap:wrap}
 #db-goal-status{font-size:.92em;color:#bdbbc6;padding-top:.75em}
 #db-goal-status strong{font-weight:1000;font-size:2.2em;color:white}
-#db-goal-status b{margin-left:auto;color:var(--gold)}
+#db-goal-status b{margin-left:auto;color:var(--profile-accent)}
 #db-goal-status meter{display:block;appearance:none;background:#ffffff22;border-radius:1em;width:100%;height:.55em;margin:.65em 0 1em}
 #db-goal-status meter::-webkit-meter-bar{border:none;background:none;height:100%}
-#db-goal-status meter::-webkit-meter-optimum-value{background:var(--gold);border-radius:1em}
+#db-goal-status meter::-webkit-meter-optimum-value{background:var(--profile-accent);border-radius:1em}
 #db-series{margin-top:1.6em}
 #db-series>.db-line{margin-bottom:1em}
 @media(max-width:1000px){
@@ -247,7 +259,7 @@ dialog .db-popup{padding:0;font:700 16px/1.35 Nunito,sans-serif;--inset:clamp(17
 .db-empty h3{font-size:21px;font-weight:850;letter-spacing:-.025em;margin:10px 0 0}
 .db-empty p{max-width:320px;color:#b9b9c4;font:600 15px/1.5 Nunito;margin:8px auto 23px}
 .db-popup .ts-button,.db-editor form button:not(.avatar){font:800 14px Nunito;border-radius:8px;min-height:42px;padding:0 18px;gap:8px;box-shadow:none}
-dialog:has(> .db-editor){width:min(880px,94vw);background:#101013;--editor-gold:#ffcf79}
+dialog:has(> .db-editor){width:min(880px,94vw);background:#101013;--editor-gold:var(--ui-accent,#ffcf79)}
 dialog:has(> .db-editor)::backdrop{backdrop-filter:blur(4px)}
 .db-editor .db-banner{height:202px;justify-content:space-between;padding:22px var(--inset)}
 .db-editor .db-banner:before{

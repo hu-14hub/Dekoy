@@ -15,7 +15,7 @@
 .profile-tools .buttons {margin-top:24px;flex-wrap:wrap}
 .profile-tools button {display:flex;align-items:center;justify-content:center;gap:9px;border:none;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}
 .profile-tools .buttons button,.profile-tools .line button {min-height:43px;border-radius:9px;font-weight:850;padding:8px 20px;background:#202026;color:#f7f7fa;font-size:.98em}
-.profile-tools .buttons .primary,.profile-tools .line .primary {background:#bdaaff;color:#161125}
+.profile-tools .buttons .primary,.profile-tools .line .primary {background:var(--ui-accent,#bdaaff);color:#161125}
 .profile-tools .buttons button {flex:1 0 auto}
 .profile-tools button:hover {filter:brightness(1.2)}
 .profile-tools button:disabled {opacity:.6;cursor:wait}
