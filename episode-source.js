@@ -19,6 +19,36 @@ const EpisodeSource=(()=>{
   return loading
  }
  const localRows=id=>typeof episodeData==='undefined'?undefined:episodeData[id]
+ // Adapted from FillerLists and its sources (https://fillerlists.com/data, 2026-12-27)
+ // under https://creativecommons.org/licenses/by-sa/4.0/. Only positive labels,
+ // converted to AniList-local numbers. Pairs are inclusive broadcast ranges.
+ const classifications={
+  20:{filler:[26,97,99,[101,106],[136,140],[143,219]],mixed:[52,59,142,220]}, // naruto
+  21:{filler:[50,[54,60],99,[101,102],[131,142],[196,206],[213,214],216,[220,225],[279,283],[291,292],303,[317,319],[326,336],[382,384],[406,407],[426,429],[457,458],492,499,506,542,[575,578],590,[626,627],[747,750],775,[780,782],[895,896],[1029,1030],1084],mixed:[51,61,98,143,215,226,456,498,628]}, // one-piece
+  223:{filler:[[30,33],[79,83],[127,132],[149,153]],mixed:[]}, // dragon-ball
+  249:{filler:[59,[63,65],68,72,[75,78],[89,101],[129,130],[133,140],[147,148],[162,163]],mixed:[26,79,[83,84],87,[127,128]]}, // inuyasha
+  269:{filler:[[64,108],[128,137],[147,149],[168,189],[204,205],[213,214],[228,265],287,298,[303,305],[311,341],355],mixed:[33,109,227,299,342]}, // bleach
+  813:{filler:[[9,10],[12,16],41,102,[108,117],124,[170,171],[195,199],[202,203],288],mixed:[125,174,176,274]}, // dragon-ball-z
+  1735:{filler:[[57,70],91,[93,111],[144,151],[170,171],177,[182,196],[223,242],[257,260],271,[279,281],[284,295],[303,320],[347,349],[351,361],[376,377],[389,390],[394,413],416,[422,423],[427,449],[464,468],[480,483]],mixed:[28,71,92,112,176,[178,181],327,451,455,458,[460,461],469]}, // naruto-shippuden
+  5114:{filler:[1,27],mixed:[]}, // fullmetal-alchemist-brotherhood
+  6702:{filler:[19,[70,72],[74,75],[125,150]],mixed:[69]}, // fairy-tail
+  9919:{filler:[11,[18,25]],mixed:[]}, // blue-exorcist
+  11061:{filler:[13,26],mixed:[]}, // hunter-x-hunter
+  20626:{filler:[[29,43],46,50,93],mixed:[]}, // fairy-tail minus 175
+  21856:{filler:[19],mixed:[]}, // my-hero-academia minus 13
+  97938:{filler:[[2,17],[25,38],[40,52],60,[67,92],[96,105],[112,147],[152,156],[158,180],[190,191],209,[221,281]],mixed:[1,18,106,157]}, // boruto
+  97940:{filler:[13,29,66,82,[123,125],[130,157]],mixed:[12,56]}, // black-clover
+  104276:{filler:[1],mixed:[]}, // my-hero-academia minus 63
+  114236:{filler:[],mixed:[1]}, // fire-force minus 24
+  117193:{filler:[16],mixed:[]}, // my-hero-academia minus 88
+  129874:{filler:[1],mixed:[]}, // demon-slayer minus 26
+ }
+ function classification(id,n){
+  const list=classifications[id]
+  if(!list||!Number.isSafeInteger(n)||n<1)return ''
+  const matches=r=>Array.isArray(r)?n>=r[0]&&n<=r[1]:n===r
+  return list.filler.some(matches)?'Filler':list.mixed.some(matches)?'Mixed':''
+ }
  const cache=new AniCache()
  const until=new Map()
  const day=86400000
@@ -144,7 +174,8 @@ const EpisodeSource=(()=>{
   const keys=Object.keys(entries).map(Number)
   const total=c.nextEpisode?c.nextEpisode-1:c.episodes||Math.max(known.length?first+known.length-1:0,...keys)
   if(!total&&c.nextEpisode)return []
-  if(!total)return [...streams].sort(([a],[b])=>a-b).map(([num,ep])=>({...ep,num,minutes:c.duration}))
+  // Stream-only numbers may be absolute or belong to another season.
+  if(!total)return [...streams].sort(([a],[b])=>a-b).map(([num,ep])=>({...ep,num,minutes:c.duration,streamOnly:true}))
   const base=entries[1]?.prologue||streams.has(0)&&(!streams.has(total)||/^Episode 00/i.test(entries[1]?.name))?0:1
   const minimum=Math.min(...streams.keys())
   const offset=streams.size===total&&minimum>1&&streams.has(minimum+total-1)?minimum:base
@@ -200,5 +231,5 @@ const EpisodeSource=(()=>{
   }
   return cues
  }
- return {displayNumber,hasLocal:id=>bundled.has(id),load,normalize,merge,fillGaps,timings,logos:async id=>(await lookup(id)).logoUrls||[]}
+ return {classification,displayNumber,hasLocal:id=>bundled.has(id),load,normalize,merge,fillGaps,timings,logos:async id=>(await lookup(id)).logoUrls||[]}
 })()

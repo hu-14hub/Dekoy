@@ -41,6 +41,8 @@ If you see **No playable source found**, expand **Details** to check the failure
 
 The Cinema Player has centered playback controls, 10-second skips, a seek bar, and menus for audio, subtitles, speed, and Anime4K.
 
+Select **Picture in Picture** beside fullscreen to float the video above other windows. Drag the video to move it or drag an edge to resize it. Move the pointer over the video to show playback controls. The return button or **Esc** restores the player, **F11** opens fullscreen, and **×** stops playback. Use **C**, **H** and **G** for subtitles, Cinematic HDR and Anime4K while watching.
+
 DEKOY’s Anime4K 2.0 adds compression cleanup, adaptive sharpening, halo control and gradient smoothing. Automatic starts at Balanced for native-size or enlarged video and adjusts quality to GPU load. Choose Off for the original picture. Cinematic HDR 2.2 reduces extra sharpening when Anime4K is active.
 
 In **Settings → Video quality**, drag the Picture preview divider or use the arrow keys to compare the original with your selected effects. **Full picture** shows the selected result alone. **Change scene** cycles through four offline samples. These are native SDR renders. Automatic previews Balanced because the live preset depends on GPU load.

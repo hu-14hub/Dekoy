@@ -127,7 +127,50 @@ struct Window {
         }
     }
 
+    LONG_PTR normalStyle=0;
+    WINDOWPLACEMENT normalPlacement{};
+    void pictureInPicture(HWND hwnd,bool enable) {
+        if (enable==overlay.pip) return;
+        if (enable) {
+            if (fullscreen) toggle(hwnd);
+            MONITORINFO monitor{};
+            monitor.cbSize=sizeof(monitor);
+            if (!GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&monitor)) return;
+            auto r=monitor.rcWork;
+            // Open at 480 x 270, leaving a 20 px inset on small work areas.
+            const int width=std::clamp(std::min(r.right-r.left-40,(r.bottom-r.top-40)*16/9),320L,480L);
+            const int height=width*9/16;
+            normalStyle=GetWindowLongPtrW(hwnd,GWL_STYLE);
+            if (host) {
+                if (!SetParent(hwnd,nullptr)) return;
+            } else {
+                normalPlacement.length=sizeof(normalPlacement);
+                if (!GetWindowPlacement(hwnd,&normalPlacement)) return;
+                if (IsZoomed(hwnd)) ShowWindow(hwnd,SW_RESTORE);
+            }
+            overlay.setPip(true);
+            SetWindowLongPtrW(hwnd,GWL_STYLE,WS_POPUP|WS_THICKFRAME|WS_CLIPCHILDREN|(normalStyle&WS_VISIBLE));
+            SetWindowPos(hwnd,HWND_TOPMOST,r.right-width-20,r.bottom-height-20,width,height,SWP_FRAMECHANGED);
+        } else {
+            overlay.setPip(false);
+            SetWindowRgn(hwnd,nullptr,FALSE);
+            SetWindowPos(hwnd,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+            SetWindowLongPtrW(hwnd,GWL_STYLE,normalStyle);
+            if (host) {
+                if (IsIconic(host)) ShowWindow(host,SW_RESTORE);
+                SetParent(hwnd,host);
+                SetForegroundWindow(host);
+            } else SetWindowPlacement(hwnd,&normalPlacement);
+            SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER);
+        }
+#ifdef DEKOY_EMBEDDED
+        desktopSurface(host,hwnd);
+#endif
+        SetFocus(hwnd);
+        PostMessageW(hwnd,repaint,0,0);
+    }
     void toggle(HWND hwnd) {
+        if (overlay.pip) pictureInPicture(hwnd,false);
 #ifdef DEKOY_EMBEDDED
         fullscreen = !fullscreen;
         desktopFullscreen(host,fullscreen);
@@ -192,6 +235,32 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                 return 0;
             }
         }
+        if (state->overlay.pip) {
+            // Retain the native sizing loop, but draw video right to the edges.
+            if (msg==WM_NCCALCSIZE) return 0;
+            if (msg==WM_NCHITTEST) {
+                RECT r{};
+                GetWindowRect(hwnd,&r);
+                int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);
+                bool left=x<r.left+7,right=x>=r.right-7;
+                if (y<r.top+7) return left?HTTOPLEFT:right?HTTOPRIGHT:HTTOP;
+                if (y>=r.bottom-7) return left?HTBOTTOMLEFT:right?HTBOTTOMRIGHT:HTBOTTOM;
+                return left?HTLEFT:right?HTRIGHT:HTCLIENT;
+            }
+            if (msg==WM_SIZING) {
+                auto& r=*reinterpret_cast<RECT*>(l);
+                LONG width=std::max(320L,(w==WMSZ_TOP||w==WMSZ_BOTTOM)?(r.bottom-r.top)*16/9:r.right-r.left);
+                if (w==WMSZ_LEFT||w==WMSZ_TOPLEFT||w==WMSZ_BOTTOMLEFT) r.left=r.right-width;
+                else r.right=r.left+width;
+                if (w==WMSZ_TOP||w==WMSZ_TOPLEFT||w==WMSZ_TOPRIGHT) r.top=r.bottom-width*9/16;
+                else r.bottom=r.top+width*9/16;
+                return TRUE;
+            }
+            if (msg==WM_SIZE && w!=SIZE_MINIMIZED) {
+                auto region=CreateRoundRectRgn(0,0,LOWORD(l)+1,HIWORD(l)+1,24,24);
+                if (region && !SetWindowRgn(hwnd,region,TRUE)) DeleteObject(region);
+            }
+        }
         if (state->renderer && state->renderer->overlay) {
             auto& ui=state->overlay;
             if (msg==WM_SETCURSOR && LOWORD(l)==HTCLIENT && ui.hidden()) {
@@ -205,7 +274,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         }
         switch (msg) {
         case WM_GETMINMAXINFO:
-            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize={560,350};
+            reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize=state->overlay.pip?POINT{320,180}:POINT{560,350};
             return 0;
         case WM_DROPFILES: {
             auto drop=reinterpret_cast<HDROP>(w);
@@ -216,6 +285,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
             PostMessageW(hwnd,repaint,0,0);
             return 0;
         }
+        case WM_APP + 6:
+            state->pictureInPicture(hwnd,!state->overlay.pip);
+            return 0;
         case WM_APP + 4:
             if (state->fullscreen != (w != 0)) state->toggle(hwnd);
             return 0;
@@ -231,6 +303,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                 state->toggle(hwnd);
                 return 0;
             }
+            if (w == VK_ESCAPE && state->overlay.pip) { state->pictureInPicture(hwnd,false); return 0; }
             if (w == VK_ESCAPE) { state->done = true; return 0; }
             break;
         case WM_LBUTTONDBLCLK:

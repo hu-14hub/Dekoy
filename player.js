@@ -4,7 +4,7 @@ const LocalPlayer=(()=>{
  const running=s=>active(s)||s==='opening'||s==='loading'||s==='stopping'
  const supported=location.hostname==='127.0.0.1'&&location.protocol==='http:'
  let renderEpisode,nowPlaying
- let panel,token,timer,queue=Promise.resolve(),current={state:'idle'}
+ let token,timer,queue=Promise.resolve(),current={state:'idle'}
  const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
  let autoplay=true,follow,transition,lastSettings,selectPlaying
  try{autoplay=ProfileCache.store.getItem('dekoy:autoplay')!=='false'}catch{}
@@ -253,13 +253,13 @@ const LocalPlayer=(()=>{
    transition=null
    nowPlaying=next
    current={state:'idle',message:'No source available for '+next.label+'. Choose a file or refresh sources.'}
-   paint()
+   renderEpisode?.()
   }
  }
  function stop(direction=0){
   if(transition){
    transition=null
-   paint()
+   renderEpisode?.()
    return
   }
   if(nowPlaying)nowPlaying.stopRequested=true
@@ -267,36 +267,10 @@ const LocalPlayer=(()=>{
   checkpoint()
   return send(direction===1&&nowPlaying?.torrent?'stop-next':'stop')
  }
- function paint(){
-  renderEpisode?.()
-  if(!panel?.isConnected)return
-  const s=current.state
-  panel.hidden=s==='idle'&&!current.message
-  const get=name=>panel.querySelector('[data-player="'+name+'"]')
-  get('stop').hidden=!running(s)
-  get('stop').disabled=s==='stopping'
-  get('status').textContent=current.message||({
-   loading:'Starting playback…',opening:'Choose an MP4 or MKV in the Windows file picker.',
-   playing:'Playing',paused:'Paused',stopping:'Stopping…',ended:'Playback finished.',stopped:'Stopped'
-  })[s]||''
-  get('controls').hidden=!active(s)
-  if(!active(s))return
-  get('pause').textContent=s==='paused'?'Resume':'Pause'
-  get('mute').textContent=current.muted?'Unmute':'Mute'
-  get('fullscreen').textContent=current.fullscreen?'Exit fullscreen':'Fullscreen'
-  get('time').textContent=clock(current.position)+(current.duration?' / '+clock(current.duration):'')
-  get('seek').disabled=!current.duration
-  get('seek').max=current.duration
-  for(const name of ['seek','volume']){
-   const input=get(name)
-   if(!input.matches(':active')&&!input.dataset.dragging)
-    input.value=name==='seek'?current.position:current.volume
-  }
- }
  function request(action,value,session=token,keepalive=false,signal){
-  const timeout=AbortSignal.timeout(4500)
+  const timeout=keepalive?undefined:AbortSignal.timeout(4500)
   return fetch('/player',{method:'POST',headers:{'Content-Type':'application/json','X-Dekoy-Session':session},
-   body:JSON.stringify({v:1,action,value}),keepalive,signal:signal?AbortSignal.any([signal,timeout]):timeout})
+   body:JSON.stringify({v:1,action,value}),keepalive,signal:signal&&timeout?AbortSignal.any([signal,timeout]):signal||timeout})
  }
  function send(action,value,episode){
   if(action==='open'||action==='play'||action==='torrent'){
@@ -321,7 +295,7 @@ const LocalPlayer=(()=>{
    nowPlaying=episode
    token=crypto.randomUUID()
    current={state:action==='open'?'opening':'loading',phase:episode?.torrent?'Finding best release':undefined}
-   paint()
+   renderEpisode?.()
   }
   const session=token
   clearTimeout(timer)
@@ -357,7 +331,7 @@ const LocalPlayer=(()=>{
     request('stop',undefined,session,true).catch(()=>{})
     current={state:'error',message:error.name==='Error'?error.message:'Player connection lost. Restart Dekoy and try again.'}
    }
-   paint()
+   renderEpisode?.()
    if(running(current.state))timer=setTimeout(()=>send('state'),250)
    else token=null
   })
@@ -482,31 +456,7 @@ const LocalPlayer=(()=>{
    playback.insertAdjacentHTML('beforeend','<p>Open DEKOY Desktop for local playback and source settings.</p>')
    return
   }
-  panel=document.createElement('section')
-  panel.className='local-player'
-  panel.setAttribute('aria-label','Dekoy Player')
-  panel.innerHTML=`<button data-player="stop" hidden>Stop</button>
-   <div data-player="status" role="status"></div>
-   <div data-player="controls" hidden>
-    <div class="local-row"><input aria-label="Seek in seconds" type="range" min="0" step="0.1" data-player="seek"><span data-player="time"></span></div>
-    <div class="local-row"><button data-player="pause"></button><button data-player="mute"></button>
-     <input type="range" aria-label="Volume" min="0" max="100" data-player="volume">
-     <button data-player="fullscreen"></button></div>
-   </div>`
-  playback.append(panel)
   mountPlaybackSettings(playback)
-  panel.onclick=e=>{
-   const action=e.target.closest('button')?.dataset.player
-   if(action==='stop')return stop()
-   if(action)send(action,action==='pause'?current.state==='playing':
-    action==='fullscreen'?!current.fullscreen:action==='mute'?!current.muted:undefined)
-  }
-  panel.oninput=e=>{e.target.dataset.dragging='true'}
-  panel.onchange=e=>{
-   const input=e.target
-   send(input.dataset.player,input.valueAsNumber)?.finally(()=>{delete input.dataset.dragging})
-  }
-  paint()
  }
  window.addEventListener('pagehide',()=>{
   checkpoint()
@@ -516,7 +466,7 @@ const LocalPlayer=(()=>{
   if(token)request('stop',undefined,token,true).catch(()=>{})
   token=null
   current={state:'idle'}
-  paint()
+  renderEpisode?.()
  })
  function episodes(root,aniId,context){
   if(!supported)return ()=>{}

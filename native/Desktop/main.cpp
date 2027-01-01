@@ -144,7 +144,9 @@ struct DesktopShell {
         if (!controller) return;
         RECT bounds{};
         GetClientRect(hwnd,&bounds);
-        const bool hidden=surface || IsIconic(hwnd);
+        // Keep the session handle for shutdown even when the player floats independently.
+        const bool embedded=surface && IsChild(hwnd,surface);
+        const bool hidden=embedded || IsIconic(hwnd);
         controller->put_IsVisible(!hidden);
         if (hidden!=lowMemory && web) {
             lowMemory=hidden;
@@ -153,7 +155,7 @@ struct DesktopShell {
                 memory->put_MemoryUsageTargetLevel(hidden ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW :
                                                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
         }
-        if (surface) {
+        if (embedded) {
             if (bounds.right && bounds.bottom)
                 SetWindowPos(surface,HWND_TOP,0,0,bounds.right,bounds.bottom,SWP_NOACTIVATE|SWP_SHOWWINDOW);
             return;
@@ -321,7 +323,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         if (app->controller) app->controller->NotifyParentWindowPositionChanged();
         return 0;
     case WM_SETFOCUS:
-        if (app->surface) SetFocus(app->surface);
+        if (app->surface && IsChild(h,app->surface)) SetFocus(app->surface);
         else if (app->controller) app->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
         return 0;
     case WM_GETMINMAXINFO:

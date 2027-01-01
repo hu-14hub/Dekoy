@@ -4,7 +4,7 @@
 #include "controls.h"
 
 namespace ui {
-enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Hdr, Enhancement, Audio, Captions, Speed, SubSettings, SyncMenu, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Item };
+enum Control { None, Back, Stats, Mute, Volume, Rewind, Play, Forward, Hdr, Enhancement, Audio, Captions, Speed, SubSettings, SyncMenu, Languages, ParentMenu, Full, Previous, Next, Skip, CancelNext, Seek, Pip, Item };
 struct Hit { Control id; Rect area; int index = -1; };
 
 // Render-thread measurements. Exclude redraws, repeats and occluded presents.
@@ -86,6 +86,7 @@ private:
     }
     std::vector<Choice> videoOutput{{L"Cinematic HDR",""}};
     Control menu = None, drag = None, focus = None;
+    POINT moveAnchor{};
     int cursor = 0, first = 0;
     float mx = -1, my = -1, scale = 1;
     Rect timeline{}, volumeBar{};
@@ -259,6 +260,7 @@ private:
         case Rewind: seek(data.time-seekStep); break;
         case Forward: seek(data.time+seekStep); break;
         case Full: PostMessageW(hwnd,WM_APP+4,!fullscreen,0); break;
+        case Pip: PostMessageW(hwnd,WM_APP+6,0,0); break;
         case Hdr: case Enhancement: case Audio: case Captions: case Speed: open(id); break;
         default: break;
         }
@@ -317,6 +319,17 @@ public:
     }
     std::wstring title;
     bool fullscreen=false;
+    bool pip=false;
+    void setPip(bool enabled) {
+        pip=enabled;
+        KillTimer(window,surfaceClick);
+        if (GetCapture()==window) ReleaseCapture();
+        menu=focus=drag=None;
+        statistics=mailbox.statsEnabled=false;
+        hits.clear();
+        mx=my=-1;
+        reveal();
+    }
     Overlay() {
         for (auto name:anime4k::names) presets.push_back({name,""});
         for (const auto& row:SubtitlePrefs::settings) settings.push_back({row.label,""});
@@ -375,14 +388,15 @@ public:
         } else if (code=='D' && available(Stats)) activate(hwnd,Stats);
         else if (code==VK_ESCAPE && statistics) activate(hwnd,Stats);
         else if (code==VK_TAB) {
-            constexpr Control order[]={Stats,Hdr,Enhancement,Back,Rewind,Play,Forward,Skip,CancelNext,Seek,Previous,Next,Mute,Volume,Speed,Audio,Captions,Full};
+            constexpr Control order[]={Stats,Hdr,Enhancement,Back,Rewind,Play,Forward,Skip,CancelNext,Seek,Previous,Next,Mute,Volume,Speed,Audio,Captions,Pip,Full};
             constexpr int n=int(std::size(order));
             int index=int(std::find(order,order+n,focus)-order);
             bool reverse=GetKeyState(VK_SHIFT)<0;
             do {
                 index=index==n?(reverse?n-1:0):(index+n+(reverse?-1:1))%n;
                 focus=order[index];
-            } while (!available(focus));
+            } while (!available(focus) || (pip && (focus==Stats||focus==Hdr||focus==Enhancement||
+                       focus==Previous||focus==Next||focus==Speed||focus==Audio||focus==Captions)));
         } else if (code==VK_ESCAPE && focus!=None) focus=None;
         else if (code==VK_RETURN && focus!=None) activate(hwnd,focus);
         else if (code==VK_SPACE||code=='K') activate(hwnd,Play);
@@ -444,6 +458,22 @@ public:
         auto old=hit();
         mx=x; my=y; focus=None;
         reveal();
+        // Move by the pointer delta in client pixels. Keep the main message
+        // loop running so frame updates and session shutdown are never blocked.
+        if (drag==Pip) {
+            if (msg==WM_LBUTTONUP) {
+                drag=None;
+                ReleaseCapture();
+            } else if (msg==WM_MOUSEMOVE) {
+                RECT bounds{};
+                GetWindowRect(hwnd,&bounds);
+                SetWindowPos(hwnd,nullptr,bounds.left+GET_X_LPARAM(l)-moveAnchor.x,
+                    bounds.top+GET_Y_LPARAM(l)-moveAnchor.y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+                mx=moveAnchor.x/scale;
+                my=moveAnchor.y/scale;
+            }
+            return true;
+        }
         auto target=hit();
         if (target.id!=old.id) hoverStart=activity;
         SetCursor(LoadCursorW(nullptr,target.id!=None?IDC_HAND:IDC_ARROW));
@@ -464,6 +494,10 @@ public:
                     menu=None;
                     if (target.id!=None && target.id!=Seek && target.id!=Volume) activate(hwnd,target.id);
                 }
+            } else if (target.id==None && pip) {
+                drag=Pip;
+                moveAnchor={GET_X_LPARAM(l),GET_Y_LPARAM(l)};
+                SetCapture(hwnd);
             } else if (target.id==None) {
                 // Wait only for bare video clicks so double-click fullscreen preserves playback.
                 SetTimer(hwnd,surfaceClick,GetDoubleClickTime(),nullptr);
@@ -513,10 +547,12 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     if (!visible && !skip && !countdown && !showStats) return;
     scale=std::min({pixelsX/760.f,pixelsY/350.f,
         std::clamp(std::min(pixelsX/1360.f,pixelsY/765.f),1.f,1.85f)});
+    const bool mini=pip && menu==None && !showStats;
+    if (mini) scale=std::min(pixelsX/540.f,pixelsY/300.f);
     float w=pixelsX/scale,h=pixelsY/scale;
     using Icon=Canvas::Symbol;
     const bool cinema=w>=1100 && h>=600;
-    const float y=h-(cinema?h*.032f+21:43),bar=y-(cinema?37:35),mid=w/2,margin=w*.04f;
+    const float y=h-(mini?27:cinema?h*.032f+21:43),bar=y-(mini?29:cinema?37:35),mid=w/2,margin=w*.04f;
     const bool compact=w<950;
     // Reserve a lane above the timeline for transport and simultaneous prompts.
     const bool streamCard=showStats && data.transfer.peers>=0 &&
@@ -674,35 +710,43 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         bool hot=add(id,center(x,y,42,42),name);
         c.foreground=tint(id,hot||menu==id);
     };
-    const float closeX=w-margin-20,hy=cinema?h*.04f+28:56;
+    const float closeX=w-margin-(mini?7:20),hy=mini?30:cinema?h*.04f+28:56;
     auto headerButton=[&](Control id,float x,float width,bool active=false) {
         c.foreground=0xffffff;
         c.foreground=tint(id,add(id,center(x,hy,width,42),nullptr)||active);
     };
     headerButton(Back,closeX,42);
     c.symbol(Icon::Close,closeX,hy,28);
-    headerButton(Stats,closeX-299,44,statistics);
-    c.symbol(Icon::Stats,closeX-299,hy,23);
-    add(Hdr,center(closeX-219,hy,84,42),nullptr);
-    const auto indicator=hdrIndicator();
-    c.foreground=indicator.ink;
-    c.symbol(Icon::Sun,closeX-240,hy,23);
-    c.text(indicator.label,center(closeX-202,hy,47,30),15);
-    headerButton(Enhancement,closeX-110,116,menu==Enhancement);
-    c.symbol(Icon::Sparkle,closeX-148,hy,23);
-    c.text(L"Anime4K",center(closeX-91,hy,80,30),15);
-    c.foreground=0xffffff;
-    c.logo(margin,hy-19.5f);
-    c.line(margin+61,hy-20,margin+61,hy+20,1,.38f);
-    float tx=margin+84,end=closeX-330;
     auto heading=data.series.empty()?(data.transfer.peers>=0?L"Smart stream":title):data.series;
-    if (data.episode.empty()) c.text(heading,RectF(tx,hy-22,end,hy+22),23,true);
-    else {
-        c.text(heading,RectF(tx,hy-30,end,hy+5),int(std::clamp(w*.0195f,19.f,36.f)),true);
-        auto episode=data.episode;
-        if (auto dot=episode.find(L" · ");dot!=episode.npos)
-            episode.replace(dot,3,L"    ·     ");
-        c.text(episode,RectF(tx,hy+6,end,hy+30),15,true,.92f);
+    if (mini) {
+        headerButton(Pip,closeX-44,42);
+        c.icon(L'\uE8A7',closeX-44,hy,19);
+        c.foreground=0xffffff;
+        c.text(heading,RectF(margin,8,closeX-78,33),18,true);
+        c.text(data.episode,RectF(margin,32,closeX-78,52),13,true,.94f);
+    } else {
+        headerButton(Stats,closeX-299,44,statistics);
+        c.symbol(Icon::Stats,closeX-299,hy,23);
+        add(Hdr,center(closeX-219,hy,84,42),nullptr);
+        const auto indicator=hdrIndicator();
+        c.foreground=indicator.ink;
+        c.symbol(Icon::Sun,closeX-240,hy,23);
+        c.text(indicator.label,center(closeX-202,hy,47,30),15);
+        headerButton(Enhancement,closeX-110,116,menu==Enhancement);
+        c.symbol(Icon::Sparkle,closeX-148,hy,23);
+        c.text(L"Anime4K",center(closeX-91,hy,80,30),15);
+        c.foreground=0xffffff;
+        c.logo(margin,hy-19.5f);
+        c.line(margin+61,hy-20,margin+61,hy+20,1,.38f);
+        float tx=margin+84,end=closeX-330;
+        if (data.episode.empty()) c.text(heading,RectF(tx,hy-22,end,hy+22),23,true);
+        else {
+            c.text(heading,RectF(tx,hy-30,end,hy+5),int(std::clamp(w*.0195f,19.f,36.f)),true);
+            auto episode=data.episode;
+            if (auto dot=episode.find(L" · ");dot!=episode.npos)
+                episode.replace(dot,3,L"    ·     ");
+            c.text(episode,RectF(tx,hy+6,end,hy+30),15,true,.92f);
+        }
     }
     std::wstring notice=data.error.empty() && data.buffering?L"Buffering…":data.error;
     if (data.error.empty() && data.buffering && data.transfer.peers>=0)
@@ -755,7 +799,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         // Leave the diagnostic panels clear on short or narrow windows.
         float x=showStats && !cinema?std::max(mid,margin+465.f):mid;
         float cy=streamCard && h<560?std::min(bar-(h<390?41.f:54.f),std::max(h*.5f,260.f)):h*.5f;
-        const float base=streamCard && h<390?27.f:std::clamp(w*.031f,34.f,55.f);
+        const float base=mini?28.f:streamCard && h<390?27.f:std::clamp(w*.031f,34.f,55.f);
         auto zoom=[&](Control id,bool hot) {
             auto ink=tint(id,hot);
             return 1.f+.09f*(255-(ink>>16))/141.f;
@@ -782,14 +826,14 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     }
     c.foreground=0xffffff;
     float firstX=margin+12;
-    for (Control id:{Previous,Next}) {
+    if (!mini) for (Control id:{Previous,Next}) {
         bool next=id==Next;
         float x=firstX+(next?48:0);
         if (available(id)) button(id,x,next?L"Next episode":L"Previous episode");
         else c.foreground=0x777784;
         c.symbol(Icon::Previous,x,y,24,next);
     }
-    float muteX=firstX+(cinema?112:106);
+    float muteX=firstX+(mini?0:cinema?112:106);
     button(Mute,muteX,data.muted?L"Unmute":L"Mute");
     c.symbol(data.muted?Icon::Muted:Icon::Speaker,muteX,y,24);
     c.foreground=0xffffff;
@@ -805,27 +849,33 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
 
     c.foreground=0xffffff;
     float fullX=w-margin-(cinema?20:12);
-    float ccWidth=44,ccX=fullX-(cinema?58:51),audioX=ccX-(cinema?58:51),speedX=audioX-58;
+    float pipX=fullX-(cinema?58:51);
+    float ccWidth=44,ccX=pipX-(cinema?58:51),audioX=ccX-(cinema?58:51),speedX=mini?fullX:audioX-58;
     float clockX=volumeBar.right+(cinema?33:compact?12:22);
     float clockWidth=at>=36000?76:at>=3600?66:at>=600?47:36;
     c.text(timestamp(at),RectF(clockX,y-16,clockX+clockWidth,y+16),15,true);
     if (seekable) c.text(L"/ "+timestamp(data.duration),RectF(clockX+clockWidth+1,y-16,speedX-30,y+16),15,true,.73f);
-    button(Audio,audioX,L"Audio tracks");
-    c.symbol(Icon::Audio,audioX,y,24);
-    c.foreground=0xffffff;
-    bool selected=menu==Captions||menu==SubSettings||menu==Languages||menu==SyncMenu;
-    c.foreground=tint(Captions,add(Captions,center(ccX,y,ccWidth,42),L"Subtitles   C")||selected);
-    float iconX=ccX;
-    c.border(center(iconX,y,21,16),4,1,1.7f);
-    c.symbol(Icon::CC,iconX,y,24);
-    c.foreground=0xffffff;
-    auto rate=center(speedX,y,48,31);
-    bool speedHot=add(Speed,center(speedX,y,52,42),L"Playback speed");
-    c.foreground=tint(Speed,speedHot||menu==Speed);
-    std::wstring speed=std::to_wstring(data.speed);
-    speed.erase(speed.find_last_not_of(L'0')+1);
-    if (speed.back()==L'.') speed.pop_back();
-    c.text(speed+L"\u00d7",rate,14);
+    if (!mini) {
+        button(Audio,audioX,L"Audio tracks");
+        c.symbol(Icon::Audio,audioX,y,24);
+        c.foreground=0xffffff;
+        bool selected=menu==Captions||menu==SubSettings||menu==Languages||menu==SyncMenu;
+        c.foreground=tint(Captions,add(Captions,center(ccX,y,ccWidth,42),L"Subtitles   C")||selected);
+        float iconX=ccX;
+        c.border(center(iconX,y,21,16),4,1,1.7f);
+        c.symbol(Icon::CC,iconX,y,24);
+        c.foreground=0xffffff;
+        auto rate=center(speedX,y,48,31);
+        bool speedHot=add(Speed,center(speedX,y,52,42),L"Playback speed");
+        c.foreground=tint(Speed,speedHot||menu==Speed);
+        std::wstring speed=std::to_wstring(data.speed);
+        speed.erase(speed.find_last_not_of(L'0')+1);
+        if (speed.back()==L'.') speed.pop_back();
+        c.text(speed+L"\u00d7",rate,14);
+        button(Pip,pipX,pip?L"Return to player":L"Picture in Picture");
+        c.border(center(pipX,y,24,17),3,1,1.7f);
+        c.box(center(pipX+4,y+2,10,7),1,1,c.foreground);
+    }
     c.foreground=0xffffff;
     button(Full,fullX,fullscreen?L"Exit fullscreen":L"Fullscreen");
     c.symbol(fullscreen?Icon::Restore:Icon::Expand,fullX,y,24);

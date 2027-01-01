@@ -129,6 +129,13 @@ test('native partial resume across a new player service and page',async t=>{
   assert.deepEqual(await readdir(join(dir,'temp')),[])
  }
  await play()
+ if(app&&process.env.DEKOY_TEST_PIP==='1'){
+  const before=await post('state')
+  execFileSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File','tests/pip-window.ps1',String(app.pid)],{windowsHide:true})
+  const after=await post('state')
+  assert(after.position>before.position,'Playback must advance during PiP')
+  t.diagnostic('PiP and restore on same HWND, playback '+before.position+' -> '+after.position)
+ }
  if(clip){
   await wait(4500)
   const first=await post('state')

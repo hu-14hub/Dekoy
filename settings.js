@@ -113,18 +113,12 @@ function title(item){
  return t?.[lang]||t?.english||t?.romaji||t?.native||item.name
 }
 function mount(host,initialPage=7){
- const panel=host.querySelector('[slot=stream] .local-player')
- if(panel){
-  panel.slot='transport'
-  panel.classList.add('studio-body')
-  host.append(panel)
- }
  const root=host.attachShadow({mode:'open'})
  root.innerHTML=`<link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="settings-pickers.css"><div class="shell">
 <aside class="studio-side"><h1>Settings</h1>
 <a class="desktop-update" aria-label="Check for updates" hidden><span>Check for updates</span><span class="desktop-version"></span></a>
 <label id="find"><input type="search" placeholder="Search settings" aria-label="Search settings"></label><nav></nav><small id="saved" role="status">Saved on this device</small></aside>
-<main><div class="section-heading"><h2></h2><button id="reset">Reset section</button></div><slot name="transport"></slot><div class="layout"><div id="rows"></div><div class="preview"></div></div></main></div>
+<main><div class="section-heading"><h2></h2><button id="reset">Reset section</button></div><div class="layout"><div id="rows"></div><div class="preview"></div></div></main></div>
 `
 const status=root.querySelector('#saved')
 const message=t=>status.textContent=t

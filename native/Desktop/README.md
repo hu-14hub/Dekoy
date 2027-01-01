@@ -15,6 +15,8 @@ Keep DEKOY.exe, WebView2Loader.dll, libmpv-2.dll, their licenses and the project
 
 ## Embedded playback
 
+Picture in Picture temporarily detaches the same playback HWND as an independent topmost window. The shell retains its handle for shutdown and recovery, and uses child membership to decide when to hide WebView2. Returning reattaches the surface without restarting libmpv. Run `node tests/cache-resume.mjs` with `DEKOY_EMBEDDED_TEST=1`, `DEKOY_TEST_CINEMA=1` and `DEKOY_TEST_PIP=1` for the private loopback handoff test.
+
 The shell compiles the same player engine as the standalone build with DEKOY_EMBEDDED defined. The DXGI swap chain and Direct2D controls target a Win32 child in DEKOY.exe. The shell hides WebView2 during playback and restores the same page and window placement on return. F11 changes the host window. Escape dismisses menus, leaves fullscreen or returns to browsing. The back control returns directly. Closing DEKOY tears down the renderer before the shell exits.
 
 Node retains source resolution, session ownership and control validation. The desktop-player.cjs adapter uses the local service's inherited pipes. After READY, a single byte starts each session (0 for the file picker, 1 for an existing length-prefixed source record). ASCII controls follow. The shell returns the usual JSON lines and sends DONE or FAILED after teardown. The shell polls for new sessions only while idle. Media paths and signed URLs stay out of WebView2 and process arguments.

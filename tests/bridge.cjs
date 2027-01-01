@@ -34,61 +34,86 @@ const mkv=path.join(bin,'再生 test.mkv')
   const errors=[]
   p.on('pageerror',e=>errors.push(e.message))
   p.setDefaultTimeout(8000)
-  await p.route('https://**/*',r=>r.abort())
+  // Avoid intercepting the player's keepalive stop request during reload.
+  const cdp=await p.context().newCDPSession(p)
+  await cdp.send('Network.enable')
+  await cdp.send('Network.setBlockedURLs',{urls:['https://*']})
   await p.goto(origin)
-  const profile=async()=>{await p.click('nav [aria-label=Profile]');await p.click('#db-settings')}
-  const control=k=>p.locator('[data-player="'+k+'"]')
-  const click=k=>control(k).click()
-  const wait=(key,text)=>control(key).filter({hasText:text}).waitFor()
-  const status=text=>wait('status',text)
-  const adjust=(key,v)=>control(key).evaluate((el,value)=>{
-   el.value=value
-   el.dispatchEvent(new Event('change',{bubbles:true}))
-  },v)
-  const range=(key,v)=>p.waitForFunction(([k,n])=>Math.abs(document.querySelector('[data-player="'+k+'"]').valueAsNumber-n)<0.15,[key,v])
+  // The native player owns the controls. Exercise its bridge while Settings is open.
+  let token
+  p.on('request',req=>{
+   if(req.url()===origin+'/player'&&req.postDataJSON().action==='open')
+    token=req.headers()['x-dekoy-session']
+  })
+  async function command(action,value){
+   const res=await fetch(origin+'/player',{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json','X-Dekoy-Session':token},
+    body:JSON.stringify({v:1,action,value})})
+   assert.equal(res.status,200)
+   return res.json()
+  }
+  async function until(check){
+   let state
+   for(let i=0;i<100;i++){
+    state=await command('state')
+    if(check(state))return
+    await new Promise(resolve=>setTimeout(resolve,80))
+   }
+   assert.fail('Unexpected playback state '+state.state+' '+(state.message||''))
+  }
+  const status=name=>until(s=>s.state===name||s.message?.includes(name))
   async function openFile(){
+   await p.waitForFunction(()=>!LocalPlayer.busy())
+   if(await p.locator('.studio').count())await p.keyboard.press('Escape')
    await p.evaluate(()=>showEpisodes(8))
    const play=p.locator('[data-play]:enabled')
    await play.press('Shift+F10')
    await p.locator('.episode-playback select').selectOption('picker')
    await p.keyboard.press('Escape')
-   await p.locator('[data-play]').filter({hasText:'Choose local file'}).click()
+   await Promise.all([
+    p.waitForRequest(r=>r.url()===origin+'/player'&&r.postDataJSON().action==='open'),
+    p.locator('[data-play]').filter({hasText:'Choose local file'}).click()
+   ])
    await p.evaluate(()=>profileSettings())
   }
   await openFile()
-  await status('Playing')
-  await click('pause')
-  await status('Paused')
+  await status('playing')
+  await command('pause',true)
+  await status('paused')
   assert.equal((await post('open')).status,409)
   assert.equal((await post('stop')).status,403)
-  await adjust('seek',2)
-  await range('seek',2)
-  await adjust('volume',27)
-  await click('fullscreen')
-  await wait('fullscreen','Exit fullscreen')
-  await click('fullscreen')
-  await wait('fullscreen',/^Fullscreen$/)
+  await command('seek',2)
+  await until(s=>Math.abs(s.position-2)<.15)
+  await command('volume',27)
+  for(const full of [true,false]){
+   await command('fullscreen',full)
+   await until(s=>s.fullscreen===full)
+  }
+  const sections=p.locator('.studio-side [data-page]')
+  assert.equal(await sections.count(),12)
+  for(const tab of await sections.all()){
+   await tab.click()
+   assert.equal(await p.locator('.studio :is(.local-player,[data-player],slot[name=transport])').count(),0)
+  }
   await p.keyboard.press('Escape')
   await p.click('nav [data-route=my-list]')
-  await profile()
-  await status('Paused')
-  await range('seek',2)
-  await range('volume',27)
-  await click('mute')
-  await wait('mute',/^Mute$/)
-  await click('mute')
-  await wait('mute','Unmute')
-  await adjust('seek',4.5)
-  await click('pause')
-  await status('Playback finished')
+  await p.click('#db-settings')
+  await until(s=>s.state==='paused'&&Math.abs(s.position-2)<.15&&s.volume===27)
+  for(const muted of [false,true]){
+   await command('mute',muted)
+   await until(s=>s.muted===muted)
+  }
+  await command('seek',4.5)
+  await command('pause',false)
+  await status('ended')
   console.log('MP4, navigation, controls, session isolation and EOF passed')
   file=mkv
   await openFile()
-  await status('Playing')
-  await click('stop')
-  await status('Stopped')
+  await status('playing')
+  await command('stop')
+  await status('stopped')
   await openFile()
-  await status('Playing')
+  await status('playing')
   child.kill()
   await status('exited unexpectedly')
   file=path.join(bin,'broken.mkv')
@@ -99,7 +124,10 @@ const mkv=path.join(bin,'再生 test.mkv')
   await status('Build Dekoy Player')
   file=mkv
   await openFile()
-  await status('Playing')
+  await status('playing')
+  // Wait for the page itself to observe playback before reloading it.
+  await p.waitForResponse(async r=>r.url()===origin+'/player'&&
+   r.request().postDataJSON().action==='state'&&(await r.json()).state==='playing')
   const exit=once(child,'close')
   await p.reload()
   assert.equal((await Promise.race([exit, new Promise(resolve=>setTimeout(()=>resolve([-1]),5000))]))[0],0)

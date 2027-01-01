@@ -95,14 +95,19 @@ async function openEpisodePage(i,arc,resumeEpisode){
  const movie=c.type==='Movie'
  const number=n=>movie?'Movie':'Episode '+numbers[n]
  const displayNumber=n=>EpisodeSource.displayNumber(c,episodes[n],numbers[n])
+ const canClassify=!movie&&numbers[0]>0&&!episodes[0].streamOnly
+ let hasLabels=false
  rail.innerHTML=episodes.map((ep,n)=>{
+  const label=canClassify&&!ep.conflict&&EpisodeSource.classification(c.aniId,numbers[n])
+  if(label)hasLabels=true
   const date=ep.date&&new Date(ep.date+'T12:00:00').toLocaleDateString('en-US',{dateStyle:'medium'})
   const name=ep.name&&ep.name!==number(n)?(movie?'':numbers[n]+'. ')+ep.name:number(n)
   return `<button class="episode" data-watch="${i}-${numbers[n]}" aria-pressed="false" tabindex="-1">
    <span class="thumb"><img loading="lazy" alt="">${ep.minutes?`<small>${Number(ep.minutes)}m</small>`:''}<b class="watch-state"></b></span>
    <span class="ep-text"><strong>${esc(name)}</strong><span class="episode-plot">${esc(ep.summary||'')}</span>
-    <small>${esc(date||'')}${ep.rating?`<span class="episode-rating">${date?'　·　':''}★ ${esc(ep.rating)}</span>`:''}</small></span></button>`
- }).join('')+`<footer>${episodes.some(e=>e.maze)||arc?'TVmaze · CC BY-SA 4.0 · ':''}AniList${!instant?' · AniZip':''}</footer>`
+    <small><span>${esc(date||'')}${ep.rating?`<span class="episode-rating">${date?'　·　':''}★ ${esc(ep.rating)}</span>`:''}</span>
+     ${label?`<span class="episode-kind" data-kind="${label}">${label}</span>`:''}</small></span></button>`
+ }).join('')+`<footer>${episodes.some(e=>e.maze)||arc?'TVmaze · CC BY-SA 4.0 · ':''}AniList${!instant?' · AniZip':''}${hasLabels?' · Episode labels adapted from FillerLists and its sources (fillerlists.com/data, CC BY-SA 4.0)':''}</footer>`
  const buttons=[...rail.querySelectorAll('.episode')]
  const playback=LocalPlayer.episodes(root,c.aniId,{
   i,arc,numbers,episodeName:n=>episodes[n]?.name,choose:n=>choose(n),displayNumber

@@ -21,6 +21,7 @@ void drive(HWND hwnd) {
         std::fprintf(stderr,"Failed UI step %d, time %.2f, volume %.1f, speed %.2f, tracks %zu/%zu\n",
                      step,s.time,s.volume,s.speed,s.audio.size(),s.subs.size());
         std::fprintf(stderr,"Sub text=%s style=%s size=%.1f delay=%.1f\n",s.text.c_str(),s.style.c_str(),s.size,s.delay);
+        std::fprintf(stderr,"stats=%d fps=%.1f gpu=%.3f pip=%d paused=%d\n",overlay.statistics,overlay.timing.fps,overlay.timing.gpuMs,overlay.pip,s.paused);
         failed=true;
         window.done=true;
         return;
@@ -82,12 +83,12 @@ void drive(HWND hwnd) {
         break;
     case 11:
         if (!s.muted) return;
-        click(808,497);
+        click(757,497);
         break;
     case 12: key(VK_END); key(VK_RETURN); break;
     case 13:
         if (!s.audio[1].selected) return;
-        click(859,497);
+        click(808,497);
         break;
     case 14: key(VK_HOME); key(VK_DOWN); key(VK_RETURN); break;
     case 15:
@@ -164,7 +165,7 @@ void drive(HWND hwnd) {
         break;
     case 29:
         if (!s.subs.front().selected) return;
-        click(750,497);
+        click(699,497);
         break;
     case 30: key(VK_DOWN); key(VK_RETURN); break;
     case 31:
@@ -295,10 +296,78 @@ void drive(HWND hwnd) {
         restored.color.presented=hdr::CinemaSDR;
         if (wcscmp(restored.hdrIndicator().label,L"HDR") || restored.hdrIndicator().ink!=0x72caff ||
             restored.color.output()!=L"Cinematic SDR") return;
-        key(VK_SPACE);
+        key(VK_ESCAPE);
+        overlay.mailbox.enqueue("time-pos","4");
+        key('C'); key(VK_HOME); key(VK_DOWN); key(VK_RETURN);
+        overlay.enhancement.requested=anime4k::Balanced;
         break;
     }
-    case 60: {
+    case 60:
+        if (s.text!="English subtitles" || !overlay.selectedPreset(anime4k::Balanced)) return;
+        // The earlier compact-window check resized the client. Click the
+        // actual PiP button at a deterministic 960 x 540 client size.
+        {
+            RECT r{0,0,960,540};
+            AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
+            SetWindowPos(hwnd,nullptr,0,0,r.right-r.left,r.bottom-r.top,SWP_NOMOVE|SWP_NOZORDER);
+            SendMessageW(hwnd,repaint,0,0);
+            click(859,497);
+        }
+        break;
+    case 61: {
+        if (!overlay.pip || !(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)) return;
+        RECT client{};
+        if (!GetClientRect(hwnd,&client) || client.right!=480 || client.bottom!=270) return;
+        RECT r{0,0,640,300};
+        SendMessageW(hwnd,WM_SIZING,WMSZ_RIGHT,reinterpret_cast<LPARAM>(&r));
+        if (r.bottom!=360) return;
+        break;
+    }
+    case 62:
+        if (!overlay.pip || s.text!="English subtitles" || !overlay.selectedPreset(anime4k::Balanced) ||
+            overlay.color.mode!=hdr::Cinematic || overlay.color.failed || !overlay.hidden()) return;
+        if (s.time<6 || overlay.color.presented!=(overlay.color.display?hdr::CinemaHDR:hdr::CinemaSDR)) return;
+        PostMessageW(hwnd,WM_MOUSEMOVE,0,MAKELPARAM(110,80));
+        break;
+    case 63: {
+        if (overlay.hidden()) return;
+        RECT before{},after{};
+        GetWindowRect(hwnd,&before);
+        SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(110,80));
+        SendMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(80,60));
+        SendMessageW(hwnd,WM_LBUTTONUP,0,MAKELPARAM(110,80));
+        GetWindowRect(hwnd,&after);
+        if (after.left!=before.left-30 || after.top!=before.top-20) return;
+        click(240,135);
+        break;
+    }
+    case 64:
+        if (!s.paused) return;
+        click(240,220);
+        break;
+    case 65:
+        if (std::abs(s.time-15)>1 || s.text!="English subtitles") return;
+        click(304,135);
+        break;
+    case 66:
+        if (std::abs(s.time-25)>1) return;
+        click(176,135);
+        break;
+    case 67:
+        if (std::abs(s.time-15)>1) return;
+        click(30,246);
+        break;
+    case 68:
+        if (s.muted) return;
+        click(30,246);
+        click(415,27);
+        break;
+    case 69:
+        if (overlay.pip || !s.paused || std::abs(s.time-15)>1 || s.text!="English subtitles" ||
+            !overlay.selectedPreset(anime4k::Balanced) || overlay.color.mode!=hdr::Cinematic) return;
+        key('H'); key(VK_SPACE);
+        break;
+    case 70: {
         if (overlay.color.presented!=hdr::Standard || overlay.color.mode!=hdr::Auto) return;
         ui::Overlay restored;
         restored.prefs.ini=overlay.prefs.ini;
@@ -310,9 +379,25 @@ void drive(HWND hwnd) {
         key(VK_ESCAPE);
         break;
     }
-    case 61:
+    case 71:
         if (overlay.color.mode!=hdr::Auto) return;
-        key(VK_TAB); key(VK_RETURN);
+        click(859,497);
+        break;
+    case 72:
+        if (!overlay.pip) return;
+        key(VK_F11);
+        break;
+    case 73:
+        if (overlay.pip || !window.fullscreen) return;
+        key(VK_ESCAPE);
+        break;
+    case 74:
+        if (window.fullscreen) return;
+        click(859,497);
+        break;
+    case 75:
+        if (!overlay.pip) return;
+        key(VK_TAB); key(VK_RETURN); // Close is the first compact control.
         break;
     default: return;
     }
@@ -641,5 +726,5 @@ int wmain(int argc,wchar_t** argv) {
     DestroyWindow(hwnd);
     const auto level=GetPrivateProfileIntW(L"Player",L"VolumeTenths",1000,window.bridge.volumePreference.file.c_str());
     if (level<470 || level>530) return 14;
-    return failed || step!=62;
+    return failed || step!=76;
 }
