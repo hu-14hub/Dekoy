@@ -1,4 +1,24 @@
-*{box-sizing:border-box}.shell{margin:0;background:#09090b;color:#f9f9fc;font:650 clamp(14px,.96vw,19px)/1.4 Nunito,sans-serif;display:grid;grid-template-columns:clamp(265px,21vw,410px) 1fr;--accent:var(--ui-accent,#bcaaff);--line:#ffffff17;--muted:#afaebb}
+*{box-sizing:border-box}
+
+.history-clear,.history-confirm .actions button{display:flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap;border-radius:9px;padding:0 17px;height:43px;font:850 15px Nunito}
+.history-clear{color:#ff999f;background:#ff666c12;border:1px solid #ff808540}
+.history-clear svg{width:18px}
+dialog.history-confirm{width:552px;max-width:94vw;padding:30px;border:1px solid #ffffff20;background:#131316;color:#faf9fc;border-radius:20px;box-shadow:0 30px 95px #000b;font:650 16px/1.5 Nunito}
+dialog.history-confirm::backdrop{background:#000a;backdrop-filter:blur(5px)}
+.history-confirm .heading,.history-confirm .scope,.history-confirm .actions{display:flex;align-items:center}
+.history-confirm .heading{gap:14px}.history-confirm .heading svg{width:46px;height:46px;color:#ff9399;background:#ff686a19;padding:11px;border-radius:14px}
+.history-confirm .heading h2{font-size:25px}
+.history-confirm .scope{margin:22px 0 17px;gap:11px}.history-confirm .scope .avatar{width:39px;height:39px;border-radius:50%;background-size:cover;background-position:center}.history-confirm .scope b{font-weight:900}.history-confirm .scope small{display:block;color:#bcbcc8;font-size:14px}
+dialog.history-confirm p{color:#d7d6df;font-size:15.5px;line-height:1.5}
+.history-confirm ul{padding-left:20px;margin:10px 0 13px}.history-confirm li{margin:5px 0;font-size:15.5px}.history-confirm li::marker{color:#ff9399}
+.history-confirm .keep{border-top:1px solid #ffffff18;margin:19px 0 0;padding-top:18px;color:#babac5}
+.history-confirm .actions{margin-top:24px;justify-content:flex-end;gap:12px}.history-confirm .actions button{background:#27272d;padding:0 21px}.history-confirm .actions button:last-child{background:#ff858b;color:#25080d}.history-confirm .actions button:focus-visible{outline:2px solid #bcaaff;outline-offset:3px}
+
+dialog.history-confirm [role=alert]{color:#ff999f}
+.history-confirm .scope b{overflow-wrap:anywhere}
+.history-clear:hover,.history-confirm .actions button:hover{filter:brightness(1.14)}
+@media(max-width:580px){.history-confirm .actions,.row:has(.history-clear){flex-wrap:wrap}}
+.shell{margin:0;background:#09090b;color:#f9f9fc;font:650 clamp(14px,.96vw,19px)/1.4 Nunito,sans-serif;display:grid;grid-template-columns:clamp(265px,21vw,410px) 1fr;--accent:var(--ui-accent,#bcaaff);--line:#ffffff17;--muted:#afaebb}
 button,select,input{font:inherit;color:inherit;border:none;background:none}button,select,input[type=checkbox]{cursor:pointer}button{padding:0}button:hover{color:white}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 svg{width:1.32em;height:1.32em;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 aside{position:sticky;top:0;background:#101013;border-right:1px solid var(--line);padding:3.3em 1.55em 2em;height:100vh;display:flex;flex-direction:column;overflow:auto}

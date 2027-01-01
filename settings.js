@@ -295,6 +295,39 @@ let caption='<div class="caption" dir="auto" style="bottom:'+({Bottom:9,Raised:2
 view.innerHTML=(page<4?'<h3>'+['Episode preview',null,'Subtitle preview','Episode artwork'][page]+'</h3><div class="scene"><img class="'+(page===3&&v.spoiler?'blur':'')+'" src="art/'+art[scene]+'.jpg" style="--pos:'+([21,35,50,53][scene])+'%"><div class="shade"></div>'+(page===2&&enabled?caption:page===0?'<div class="track"></div><div class="next">'+(v.auto?'Next episode in '+v.count:'Autoplay off')+'</div>':'')+'</div><div class="under"><span>'+[v.stop==='Never'?'No episode limit':'Stop after '+v.stop,null,enabled?v.sub+' · '+v.font:'Subtitles off',v.spoiler?'Spoilers hidden':'Original artwork'][page]+'</span><button class="link" id="change">'+icon('M3 10a9 9 0 0 1 16-4l2 3M21 3v6h-6M21 14a9 9 0 0 1-16 4l-2-3M3 21v-6h6')+'Change scene</button></div>':'')+'<div class="note">'+icon('M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M12 11v6M12 7v.3')+'<span>'+info+'</span></div>'
 if(el('#change'))el('#change').onclick=()=>{scene=(scene+1)%art.length;preview()}
 }
+const trash=icon('M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7')
+function confirmHistory(){
+ const dialog=document.createElement('dialog')
+ dialog.className='history-confirm'
+ dialog.setAttribute('aria-labelledby','confirm-title')
+ dialog.innerHTML=`<div class="heading">${trash}<h2 id="confirm-title">Clear watch history?</h2></div>
+<div class="scope"><span class="avatar"></span><div><b></b><small>${ProfileCache.scope?'All devices synced with this profile':'Guest profile &middot; This device only'}</small></div></div>
+<p>This will permanently erase this profile&#8217;s viewing data.</p>
+<ul><li>Watch history and Continue Watching entries</li><li>Playback progress and watched or completed status</li><li>All watch statistics, streaks and weekly goal progress</li></ul>
+<p>Episodes and movies will play from the beginning.<br><strong>This can&#8217;t be undone.</strong></p>
+<p class="keep">You&#8217;ll keep My List, saved anime, account details, preferences, local videos and the Smart Stream cache. Other profiles won&#8217;t change.</p>
+<p role="alert"></p><div class="actions"><button autofocus>Cancel</button><button>Clear Watch History</button></div>`
+ el('.shell').append(dialog)
+ Dashboard.profilePreview(dialog.querySelector('.scope'))
+ const [cancel,clear]=dialog.querySelectorAll('button')
+ const warning=dialog.querySelector('[role=alert]')
+ dialog.onclose=()=>dialog.remove()
+ dialog.onkeydown=e=>e.stopPropagation()
+ dialog.oncancel=e=>{if(cancel.disabled)e.preventDefault()}
+ cancel.onclick=()=>dialog.close()
+ clear.onclick=async()=>{
+  if(clear.disabled)return
+  cancel.disabled=clear.disabled=true
+  warning.textContent='Clearing history…'
+  try{await ProfileMirror.clearHistory()}
+  catch(error){
+   warning.textContent=error.message
+   cancel.disabled=clear.disabled=false
+   cancel.focus()
+  }
+ }
+ dialog.showModal()
+}
 function render(){
 const q=query.value.trim().toLowerCase()
 el('h2').textContent=q?'Search results':names[page];el('#reset').hidden=!!q;el('#reset').style.display=q||page===6||page>=10?'none':'flex'
@@ -326,7 +359,13 @@ if(first<0)first=i
 html+='<label class="row"><div><b>'+label+'</b>'+(hint?'<p>'+hint+'</p>':'')+'</div>'+(v===null?'<kbd>'+key+'</kbd>':typeof v==='boolean'?'<input id="id'+k+'" type="checkbox" '+(values[k]?'checked':'')+'>':'<span class="picker"><select class="settings-picker" data-section="'+i+'" id="id'+k+'">'+v.split('|').map(x=>'<option '+(values[k]===x?'selected':'')+'>'+x+'</option>').join('')+'</select>'+icon('M6 9l6 6 6-6')+'</span>')+'</label>'
 }
 if(html)rows.insertAdjacentHTML('beforeend','<section class="group"><h3>'+(q?names[i]+' · ':'')+name+'</h3>'+html+'</section>')
-}})
+}
+if(i===7&&(!q||'home & library clear watch history reset viewing activity progress watch statistics continue watching'.includes(q))){
+ if(first<0)first=i
+ rows.insertAdjacentHTML('beforeend',`<section class="group"><h3>Watch history</h3><div class="row"><div><b>Reset viewing activity</b><p>Clear progress and watch statistics for this profile.</p></div><button class="history-clear">${trash}Clear Watch History</button></div></section>`)
+ el('.history-clear').onclick=confirmHistory
+}
+})
 // Surface exact keys (including either half of Space / K) above text matches.
 if(q)for(const key of rows.querySelectorAll('kbd')){
  if(!key.textContent.toLowerCase().split(' / ').includes(q))continue

@@ -46,6 +46,10 @@ const ProfileFormat=(()=>{
    out.progress.push(row)
   }
   if(data.version===2){
+   if(data.historyGeneration!=null){
+    need(positive(data.historyGeneration))
+    out.historyGeneration=data.historyGeneration
+   }
    if(data.profile!=null){
     const v=data.profile;need(object(v))
     const profile=out.profile={}

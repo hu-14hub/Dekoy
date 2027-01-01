@@ -25,7 +25,9 @@ begin
     on conflict(owner) do nothing returning revision into result;
  else
   update public.dekoy_profiles set data=body,revision=revision+1,updated_at=now()
-    where owner=who and revision=expected returning revision into result;
+    where owner=who and revision=expected
+      and coalesce((body->>'historyGeneration')::bigint,0)>=coalesce((data->>'historyGeneration')::bigint,0)
+    returning revision into result;
  end if;
  return result;
 end;

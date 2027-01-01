@@ -62,6 +62,41 @@ test('two devices, offline change, retry, competing edits, user isolation',async
   assert.equal(account(db1,{user:user.slice(0,-1)+'2'}).load().data,null)
  }finally{db1.close();db2.close()}
 })
+test('offline reset wins over stale history, independently of edits and conflict choices',async t=>{
+ let row=null
+ const remote={user,async read(){return row},async write(expected,data){
+  if(expected!==(row?.revision??0))return null
+  row={revision:expected+1,data};return row.revision
+ }}
+ const db1=openProfiles(temp(t)),db2=openProfiles(temp(t))
+ try{
+  const a=account(db1,remote),b=account(db2,remote)
+  a.save(0,fixture);await a.sync();await b.sync()
+  const clear={...fixture,historyGeneration:1,recent:[],progress:[],activity:undefined}
+  a.save(a.load().revision,clear)
+  b.save(b.load().revision,{...fixture,list:[199],settings:{sound:false}})
+  await b.sync();await a.sync()
+  assert.deepEqual(row.data,clean({...clear,list:[199],settings:{sound:false}}))
+  assert.throws(()=>a.save(a.load().revision,fixture),/conflict/)
+  b.save(b.load().revision,{...fixture,list:[199,21],settings:{sound:false}})
+  await b.sync()
+  assert.deepEqual(b.load().data.progress,[])
+  assert.deepEqual(row.data.list,[199,21])
+  await a.sync()
+  a.save(a.load().revision,{...a.load().data,recent:[199],progress:[{id:199,episodes:{1:{position:5,duration:1200,done:false}}}]})
+  await a.sync();await b.sync()
+  assert.equal(b.load().data.progress[0].episodes[1].position,5)
+  a.save(a.load().revision,{...clear,historyGeneration:2,list:[]})
+  b.save(b.load().revision,{...b.load().data,list:[21]})
+  await a.sync()
+  assert.equal((await b.sync()).state,'conflict')
+  await b.sync('device',row.revision)
+  assert.equal(row.data.historyGeneration,2)
+  assert.deepEqual(row.data.list,[21])
+  assert.deepEqual(row.data.progress,[])
+  assert.deepEqual(row.data.recent,[])
+ }finally{db1.close();db2.close()}
+})
 test('optional transport binds validated owner and rejects mismatched rows',async()=>{
  const options={project:'x'.repeat(20),publishableKey:'sb_publishable_test',accessToken:'test-only'}
  const remote=await connect(options,async(url,args)=>{
@@ -110,7 +145,7 @@ test('credentials and provider errors never appear in account responses',async t
 
 test('all Settings fields survive v2, unknown fields, keys, paths and invalid values never travel',()=>{
  const schema=require('../settings-schema.js')
- assert.equal(schema.portable.length,50)
+ assert.equal(schema.portable.length,51)
  for(const id of schema.portable)for(const value of schema.allowed[id]){
   assert.deepEqual(clean({...fixture,settings:{[id]:value}}).settings,{[id]:value})
  }

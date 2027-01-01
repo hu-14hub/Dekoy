@@ -1,9 +1,13 @@
 // Portable backups never include credentials, filesystem paths or the local device binding.
 const LibraryTransfer=(()=>{
  const options={'dekoy:profile':'profile','dekoy:activity':'activity','dekoy:playback-source':'playback','dekoy:smart-providers':'providers'}
- function snapshot(){
-  const progress=[],cards=[],extra={settings:SettingsSchema.read(ProfileCache.store)},all=new Set([...saved,...recent])
-  for(const key of Object.keys(ProfileCache.store).sort()){
+ function snapshot(clear=false){
+  const generation=ProfileCache.currentGeneration||0
+  if(Number(ProfileCache.store.getItem(ProfileCache.generation))!==generation)throw Error('Profile changed')
+  const watching=clear?[]:recent
+  const progress=[],cards=[],extra={settings:SettingsSchema.read(ProfileCache.store)},all=new Set([...saved,...watching])
+  if(clear||generation)extra.historyGeneration=generation+Number(clear)
+  if(!clear)for(const key of Object.keys(ProfileCache.store).sort()){
    if(/^dekoy:progress:\d+$/.test(key)){
     const id=Number(key.split(':')[2])
     progress.push({...JSON.parse(ProfileCache.store.getItem(key)),id})
@@ -12,6 +16,7 @@ const LibraryTransfer=(()=>{
    }
   }
   for(const [key,name] of Object.entries(options)){
+   if(clear&&name==='activity')continue
    const raw=ProfileCache.store.getItem(key)
    if(raw!==null)extra[name]=JSON.parse(raw)
   }
@@ -19,7 +24,7 @@ const LibraryTransfer=(()=>{
    const c=catalog[i]
    if(!ids.includes(i))cards.push({id:c.aniId,name:c.name,format:c.format,genres:c.genres,banner:c.banner,cover:c.cover,poster:c.poster,episodes:c.episodes,status:c.status})
   }
-  return ProfileFormat.clean({version:2,list:saved.map(i=>catalog[i].aniId),recent:recent.map(i=>catalog[i].aniId),
+  return ProfileFormat.clean({version:2,list:saved.map(i=>catalog[i].aniId),recent:watching.map(i=>catalog[i].aniId),
    autoplay:ProfileCache.store.getItem('dekoy:autoplay')!=='false',cards,progress,...extra})
  }
  function download(){
@@ -61,6 +66,7 @@ const LibraryTransfer=(()=>{
    const existing=SettingsSchema.read(target)
    writes.set(SettingsSchema.key,replace?{...existing,...data.settings}:{...data.settings,...existing})
   }
+  if(replace&&data.historyGeneration)writes.set(ProfileCache.generation,data.historyGeneration)
   const backup=new Map()
   try{
    for(const [key,value] of writes){

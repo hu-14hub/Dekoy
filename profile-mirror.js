@@ -3,7 +3,7 @@ const ProfileMirror=(()=>{
  const {store,scope,stamp}=ProfileCache,binding='dekoy:device-binding'
  let key,revision=0,ready=false,dirty=false,timer,pending,blocked=false,switching=false,poll,checking=false
  let status={enabled:false,scope:'',state:'starting'},label=desktop?'Checking local backup…':'Browser storage only'
- const populated=()=>Object.keys(store).some(k=>/^(?:wanoList|wanoRecent|dekoy:(?:progress:\d+|profile|activity|settings:v1|autoplay|playback-source|smart-providers))$/.test(k))
+ const populated=()=>Object.keys(store).some(k=>/^(?:wanoList|wanoRecent|dekoy:(?:progress:\d+|profile|history-generation|activity|settings:v1|autoplay|playback-source|smart-providers))$/.test(k))
  function display(text){
   if(text)label=text
   const el=document.getElementById('profile-storage')
@@ -98,6 +98,27 @@ const ProfileMirror=(()=>{
    later(status.state==='waiting'?10000:status.state==='pending'?30000:120000)
   }
  }
+ async function clearHistory(){
+  if(pending)await pending
+  if(LocalPlayer.busy())throw Error('Stop playback before clearing watch history.')
+  if(blocked)throw Error('Reload DEKOY to refresh this profile before clearing.')
+  if(switching||checking||desktop&&!ready)throw Error('Profile sync is busy. Try again in a moment.')
+  const data=LibraryTransfer.snapshot(true)
+  switching=true
+  try{
+   // Commit the reset to the durable local mirror before invalidating the renderer.
+   // The normal startup sync retries unsent account changes after an offline clear.
+   const result=desktop?await request({action:'save',revision,data}):null
+   ProfileCache.clearViewing(data.historyGeneration)
+   if(result)store.setItem(stamp,String(result.revision))
+   location.reload()
+  }catch{
+   switching=false
+   if(dirty)schedule()
+   later(10000)
+   throw Error('Could not confirm the reset. Reload DEKOY and try again.')
+  }
+ }
  async function auth(input){
   if(!desktop||!key||switching||LocalPlayer.busy())throw Object.assign(Error(),{kind:'busy'})
   await flush()
@@ -127,6 +148,13 @@ const ProfileMirror=(()=>{
    }
    const r=await request({action:'read'})
    revision=r.revision
+   // Recover a reset committed just before a crash or a missed storage event.
+   if((r.data?.historyGeneration||0)>ProfileCache.currentGeneration){
+    if(scope)return switchTo(scope,r.data,revision)
+    ProfileCache.clearViewing(r.data.historyGeneration)
+    LibraryTransfer.merge(r.data,ProfileCache.restoreTarget(),true)
+    store.setItem(stamp,String(revision));location.reload();return
+   }
    if(r.data&&!populated()&&!dirty){
     if(scope)return switchTo(scope,r.data,revision)
     LibraryTransfer.merge(r.data);store.setItem(stamp,String(revision));location.reload();return
@@ -146,5 +174,5 @@ const ProfileMirror=(()=>{
   window.addEventListener('online',()=>sync())
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();else if(Date.now()-lastPush>30000)sync()})
  }
- return {schedule,display,flush,auth,sync,get status(){return status},desktop}
+ return {clearHistory,schedule,display,flush,auth,sync,get status(){return status},desktop}
 })()

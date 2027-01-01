@@ -14,9 +14,21 @@ function combine(base,local,remote,choice){
   if(base&&equal(b,prior))return a
   return choice==='device'?a:choice==='cloud'?b:undefined
  }
- const selected=resolve(left.library,right.library,base?.library)
+ // A clear invalidates only viewing data, even when resolving a library conflict.
+ const reset=local.historyGeneration!==remote.historyGeneration
+ const field=reset?'identity':'library'
+ const selected=resolve(left[field],right[field],base?.[field])
  if(!selected)return null
- const data={...(selected===left.library?local:remote),settings:{}}
+ const data={...(selected===left[field]?local:remote),settings:{}}
+ if(reset){
+  const history=(local.historyGeneration||0)>(remote.historyGeneration||0)?local:remote
+  data.historyGeneration=history.historyGeneration
+  data.recent=history.recent
+  data.progress=history.progress
+  data.activity=history.activity
+  const needed=new Set([...data.list,...data.recent,...data.progress.map(r=>r.id)])
+  data.cards=[...new Map([...history.cards,...data.cards].filter(c=>needed.has(c.id)).map(c=>[c.id,c])).values()]
+ }
  const keys=new Set([...Object.keys(left.preferences),...Object.keys(right.preferences)])
  for(const k of keys){
   const a=left.preferences[k],b=right.preferences[k]

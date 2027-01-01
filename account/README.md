@@ -2,6 +2,10 @@
 
 [Thropic / Dekoy](https://supabase.com/dashboard/project/phievivvidgkvtygbuly) is a Supabase Free project in Mumbai. The desktop service uses the project reference and a publishable key. Never supply a service key, account password, access token or database password in configuration. Leave email verification on.
 
+## Watch history resets
+
+For an existing deployment, apply [history-generation.sql](history-generation.sql) once in the project SQL editor before rolling out to mixed client versions. Fresh installations include the same check in schema.sql. The RPC rejects writes that drop or decrease a stored historyGeneration, including writes by older clients that discard unknown fields. Update those clients before syncing again.
+
 ## Try an account
 
 1. Open Settings → Account in the accounts build. If you want to keep a guest library, use Settings → Library backup → Export library first. That JSON contains private viewing data and pictures. Store it privately.

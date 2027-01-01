@@ -51,9 +51,18 @@ const Artwork=(()=>{
   }
  }
  const v=Preferences.values
- if(v.clean){command('clear');playback(0,v,true)}
+ // A history reset reloads the renderer within the same app session.
+ const historyReload='dekoy:history-reload'
+ const returning=sessionStorage.getItem(historyReload)
+ sessionStorage.removeItem(historyReload)
+ if(v.clean&&!returning){command('clear');playback(0,v,true)}
  configure(v)
- addEventListener('pagehide',()=>{if(v.clean){worker?.postMessage({action:'clear'});for(const k of metadata())sessionStorage.removeItem(k);playback(0,v,true)}})
+ addEventListener('pagehide',()=>{
+  if(Number(ProfileCache.store.getItem(ProfileCache.generation))>ProfileCache.currentGeneration){
+   sessionStorage.setItem(historyReload,'1')
+   return
+  }
+  if(v.clean){worker?.postMessage({action:'clear'});for(const k of metadata())sessionStorage.removeItem(k);playback(0,v,true)}})
  return {configure,display}
 })()
 

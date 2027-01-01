@@ -5,7 +5,7 @@ const digest=value=>crypto.createHash('sha256').update(value).digest('hex')
 // The entire library stays a single conflict domain. Settings merge independently.
 function preferenceBase(data){
  const {settings={},autoplay,playback,providers,...library}=data
- return {library:digest(JSON.stringify(library)),preferences:{...settings,autoplay,playback,providers}}
+ return {identity:digest(JSON.stringify([library.list,library.profile])),library:digest(JSON.stringify(library)),preferences:{...settings,autoplay,playback,providers}}
 }
 function openProfiles(root){
  if(!root||!path.isAbsolute(root))throw Error('Missing user storage')
@@ -47,12 +47,14 @@ function openProfiles(root){
   try{
    const old=row.get(owner)
    if(old?.current!==payload){
-    if((old?.revision??0)!==revision)throw Object.assign(Error('Version conflict'),{status:409})
+    const before=old?JSON.parse(old.current).historyGeneration||0:0
+    const after=JSON.parse(payload).historyGeneration||0
+    if(after<before||(old?.revision??0)!==revision)throw Object.assign(Error('Version conflict'),{status:409})
     if(old?.cloud_rev&&old.cloud_hash===digest(old.current)){
      setBase.run(owner,old.cloud_rev,JSON.stringify(preferenceBase(clean(JSON.parse(old.current)))))
     }
     if(!old)db.prepare('INSERT INTO profiles(owner,revision,current,changed) VALUES(?,1,?,?)').run(owner,payload,Date.now())
-    else db.prepare('UPDATE profiles SET previous=current,current=?,revision=revision+1,changed=? WHERE owner=?').run(payload,Date.now(),owner)
+    else db.prepare('UPDATE profiles SET previous=CASE WHEN ? THEN NULL ELSE current END,current=?,revision=revision+1,changed=? WHERE owner=?').run(Number(after>before),payload,Date.now(),owner)
    }
    const result=get(owner)
    db.exec('COMMIT')

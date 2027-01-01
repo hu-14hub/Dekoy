@@ -17,6 +17,7 @@ AniList supplies catalog information. DEKOY includes no episodes. Playback depen
 - **Start an episode.** Click an episode card once, or highlight it and press Enter or Space. The main button shows **Play**, **Resume**, or **Next Up** based on your progress.
 - **Jump through a long series.** For more than 50 episodes, choose a range or press **/** in the episode list, enter a number, and select **Go**. **Current** takes you back to your episode. Jumping alone does not start playback.
 - **Continue watching.** Choose a Home **Continue Watching** card or select **Resume** on the Home banner or in Profile. DEKOY opens Details and starts playback automatically. Closing the player returns you to Details.
+- **Clear Watch History** under **Settings → Home & library** resets the current profile’s watch history, Continue Watching, completion status, resume positions and viewing statistics after confirmation. Stop playback first. My List, weekly goal target, settings, local videos and stream cache stay intact. Guest resets stay local. Account resets sync when connected. Previously exported files are unchanged.
 - **Review your progress.** Profile shows watch history, viewing activity, weekly goals, and series progress. Use **Edit Profile** to change your name, avatar, or banner.
 
 On launch, the DEKOY logo moves into the sidebar as Home appears. Press a key or click to skip the opening. DEKOY also respects reduced motion.
