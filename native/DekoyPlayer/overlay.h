@@ -105,8 +105,10 @@ private:
     };
     Tint tints[Item]{};
     ULONGLONG animateUntil=0;
-    static constexpr UINT blue=0x72caff;
-    UINT tint(Control id,bool hot) {
+    UINT highlight(UINT original=0x72caff) const {
+        return data.accent==0xffffff ? original : data.accent;
+    }
+    float hoverAmount(Control id,bool hot) {
         auto& state=tints[id];
         auto now=GetTickCount64();
         float t=std::min(1.f,float(now-state.start)/160.f);
@@ -116,7 +118,12 @@ private:
             if (window && !animateUntil) SetTimer(window,hoverTimer,16,nullptr);
             animateUntil=now+160;
         }
-        constexpr UINT base=0xffffff;
+        return value;
+    }
+    UINT tint(Control id,bool hot) {
+        const float value=hoverAmount(id,hot);
+        const UINT base=id==Volume?data.accent:0xffffff;
+        const UINT blue=highlight();
         auto channel=[&](int shift) {
             float a=(base>>shift)&255, b=(blue>>shift)&255;
             return UINT(a+(b-a)*value+.5f)<<shift;
@@ -275,7 +282,7 @@ public:
     hdr::State color;
     struct HdrIndicator { const wchar_t* label; UINT ink; };
     HdrIndicator hdrIndicator() const {
-        return color.mode==hdr::Cinematic ? HdrIndicator{L"HDR",blue} : HdrIndicator{L"SDR",0xffffff};
+        return color.mode==hdr::Cinematic ? HdrIndicator{L"HDR",highlight()} : HdrIndicator{L"SDR",0xffffff};
     }
     void loadVideoOutput() {
         if (prefs.ini.empty()) return;
@@ -521,6 +528,7 @@ public:
 inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     mailbox.previewEnabled=menu==SubSettings;
     mailbox.refresh(data);
+    const UINT blue=highlight();
     for (int i=0;i<3;++i) syncChoices[i].selected=i==prefs.value[SubtitlePrefs::AutoSync];
     syncChoices[3].label=prefs.value[SubtitlePrefs::AutoSync]==2?L"Enable and analyze":
         manualSync?L"Resume AutoSync":L"Analyze again";
@@ -771,7 +779,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
     const float bufferEnd=position(data.time+std::max(0.,data.cache));
     const float half=preview||focus==Seek?3.f:2.f;
     // Reveal chapters and buffer extent while seeking. Keep the resting track continuous.
-    const UINT seekColor=preview?blue:0x56bfff;
+    const UINT seekColor=preview?blue:highlight(0x56bfff);
     float from=timeline.left;
     auto segment=[&](float to) {
         c.box(RectF(from,bar-half,to,bar+half),1,.26f);
@@ -801,15 +809,14 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         float cy=streamCard && h<560?std::min(bar-(h<390?41.f:54.f),std::max(h*.5f,260.f)):h*.5f;
         const float base=mini?28.f:streamCard && h<390?27.f:std::clamp(w*.031f,34.f,55.f);
         auto zoom=[&](Control id,bool hot) {
-            auto ink=tint(id,hot);
-            return 1.f+.09f*(255-(ink>>16))/141.f;
+            return 1.f+.09f*hoverAmount(id,hot);
         };
         float r=base*zoom(Play,add(Play,center(x,cy,2*base,2*base),data.paused?L"Play":L"Pause"));
         for (int i=1;i<=10;++i) {
             float b=r+i*1.5f;
             c.box(center(x,cy+3,2*b,2*b),b,.035f,0x000000);
         }
-        c.box(center(x,cy,2*r,2*r),r);
+        c.box(center(x,cy,2*r,2*r),r,1,data.accent);
         c.foreground=0x0b0b11;
         if (data.paused) c.symbol(Icon::Play,x,cy,.92f*r);
         else for (int side : {-1,1}) c.box(center(x+side*r*.173f,cy,r*.192f,r*.69f),2);
@@ -967,7 +974,7 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
                 const bool on=color.mode==hdr::Cinematic;
                 c.text(item.label,RectF(left+19,r.top,right-106,r.bottom),16,true);
                 c.text(on?L"On":L"Off",center(right-84,cy,38,24),14,false,on?1.f:.75f,false,on?blue:0xffffff);
-                c.box(center(right-40,cy,42,23),11.5f,1,on?0x4ebaff:0x54545d);
+                c.box(center(right-40,cy,42,23),11.5f,1,on?highlight(0x4ebaff):0x54545d);
                 c.box(center(right-40+(on?9.5f:-9.5f),cy,17,17),8.5f);
                 if (over) c.border(center(right-40,cy,42,23),11.5f,.45f);
                 continue;

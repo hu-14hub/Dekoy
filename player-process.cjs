@@ -1,6 +1,7 @@
 const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 const path=require('node:path')
+const {accents}=require('./settings-schema.js')
 
 const {createMultiProvider,providerNames,validProviders}=require('./streaming/multi-provider.cjs')
 const {createResolver,episodeKey}=require('./media-sources.cjs')
@@ -12,6 +13,8 @@ function validState(s){
   s.duration>=0&&typeof s.muted==='boolean'&&typeof s.fullscreen==='boolean'))
 }
 function control(action,value,state){
+ if(action==='accent'&&Number.isInteger(state.accentRGB)&&typeof value==='string'&&Object.hasOwn(accents,value))
+  return 'accent '+parseInt(accents[value].slice(1),16)
  if(action==='heading'&&state.headingUI===1&&Array.isArray(value)&&value.length===2&&
     value.every(v=>typeof v==='string'&&v.length&&Buffer.byteLength(v)<=200&&!/[\x00-\x1f\x7f]/.test(v)))
   return 'heading '+value.join('\t')

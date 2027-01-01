@@ -80,6 +80,12 @@ const mkv=path.join(bin,'再生 test.mkv')
   await status('playing')
   await command('pause',true)
   await status('paused')
+  await p.click('.studio-side [data-page="3"]')
+  for(const name of ['Jade Tide','Sakura Noir','Blue Hour','Ember','Iris Moon','White']){
+   await p.selectOption('#idaccent',name)
+   const rgb=parseInt(require('../settings-schema.js').accents[name].slice(1),16)
+   await until(s=>s.state==='paused'&&s.accentRGB===rgb)
+  }
   assert.equal((await post('open')).status,409)
   assert.equal((await post('stop')).status,403)
   await command('seek',2)

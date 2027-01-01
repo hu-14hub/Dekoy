@@ -316,6 +316,7 @@ void drive(HWND hwnd) {
         break;
     case 61: {
         if (!overlay.pip || !(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)) return;
+        if (overlay.hdrIndicator().ink!=0xbb98ff) return;
         RECT client{};
         if (!GetClientRect(hwnd,&client) || client.right!=480 || client.bottom!=270) return;
         RECT r{0,0,640,300};
@@ -709,6 +710,7 @@ int wmain(int argc,wchar_t** argv) {
     if (window.bridge.transfer.providers!=15 || window.bridge.transfer.seeds!=5 ||
         window.bridge.transfer.attempt!=2) return 12;
     window.bridge.navigation=2;
+    window.bridge.control(nullptr,hwnd,"accent "+std::to_string(0xbb98ff));
     window.bridge.cues.countdownEnabled=true;
     double resume=0;
     deadline=GetTickCount64()+8000;

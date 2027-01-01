@@ -20,6 +20,7 @@ struct PlaybackStats {
     std::string decoder,codec;
 };
 struct Snapshot {
+    UINT accent=0xffffff;
     PlaybackStats stats;
     SyncStatus timing;
 
@@ -421,6 +422,7 @@ public:
         };
         const auto& transfer=bridge.transfer;
         client.series=wide(bridge.series);
+        client.accent=bridge.accent;
         client.episode=wide(bridge.episode);
         client.transfer=transfer;
         if (transfer.peers>=0) {

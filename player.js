@@ -185,6 +185,12 @@ const LocalPlayer=(()=>{
   }catch{} // Optional work must never interfere with playback.
  }
  function sync(){
+  // Only newer players report their RGB value. Reapply on change or source replacement.
+  if(active(current.state)&&Number.isInteger(current.accentRGB)){
+   const name=Preferences.values.accent
+   if(current.accentRGB!==parseInt(SettingsSchema.accents[name].slice(1),16))
+    request('accent',name,token).catch(()=>{})
+  }
   const ep=nowPlaying
   if(!ep)return
   if(active(current.state)){

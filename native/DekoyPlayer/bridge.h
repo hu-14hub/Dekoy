@@ -52,6 +52,7 @@ struct Bridge {
     bool enabled = false;
     std::atomic<ULONGLONG> firstPresent{0};
     std::atomic<int> navigation{0};
+    UINT accent=0xffffff;
     bool paused = false, muted = false;
     double volume = 100;
     PlayerVolume volumePreference;
@@ -217,6 +218,8 @@ struct Bridge {
         } else if (key == "volume" && value <= 100) {
             check(mpv_set_property(mpv, "volume", MPV_FORMAT_DOUBLE, &value), "volume");
             volumePreference.changed(value);
+        } else if (key=="accent" && value<=0xffffff && value==UINT(value)) {
+            accent=UINT(value);
         } else if (key=="countdown" && value<=1) {
             cues.countdownEnabled=value!=0;
         } else if (key=="cancel-next" && value==1) {
@@ -271,7 +274,7 @@ struct Bridge {
         paused = pause;
         muted = mute;
         const auto presented=firstPresent.load();
-        emit("{\"v\":1,\"frameAgeMs\":%lld,\"headingUI\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
+        emit("{\"v\":1,\"accentRGB\":%u,\"frameAgeMs\":%lld,\"headingUI\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"cacheSeconds\":%.2f,\"starved\":%s,\"nextCanceled\":%s,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"subtitleAlternates\":true,\"subtitleSearchDone\":%s,\"subtitleProviders\":true,\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,\"animeToshoSubtitle\":%s,\"subdlSupported\":true,\"subdlSubtitle\":%s,\"subsourceSupported\":true,\"subsourceSubtitle\":%s,\"wyzieSupported\":true,\"wyzieSubtitle\":%s,"
@@ -279,7 +282,7 @@ struct Bridge {
                     "\"vad\":{\"ready\":%s,\"windows\":%u,\"speaking\":%s,\"onset\":%.3f,\"segments\":%u,\"start\":%.3f,\"end\":%.3f,\"peak\":%.3f},"
                     "\"autoSync\":{\"mode\":%d,\"status\":\"%s\",\"source\":\"%s\",\"confidence\":\"%s\",\"matches\":%d,\"indexedCues\":%zu,\"segments\":%zu},"
                     "\"syncCues\":[%zu,%zu],\"audioMatched\":%s,\"speechCues\":%zu,\"driftRate\":%.6f,\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
-                    presented ? static_cast<long long>(GetTickCount64()-presented) : -1LL,
+                    accent,presented ? static_cast<long long>(GetTickCount64()-presented) : -1LL,
                     paused ? "paused" : "playing", position, duration, ahead,buffering?"true":"false",
                     cues.canceled?"true":"false",prompt.kind,prompt.target,prompt.countdown,
                     searchDone?"true":"false",needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",provider=="animetosho"?"true":"false",provider=="subdl"?"true":"false",provider=="subsource"?"true":"false",provider=="wyzie"?"true":"false",
