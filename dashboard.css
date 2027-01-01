@@ -247,28 +247,39 @@ dialog .db-popup{padding:0;font:700 16px/1.35 Nunito,sans-serif;--inset:clamp(17
 .db-empty h3{font-size:21px;font-weight:850;letter-spacing:-.025em;margin:10px 0 0}
 .db-empty p{max-width:320px;color:#b9b9c4;font:600 15px/1.5 Nunito;margin:8px auto 23px}
 .db-popup .ts-button,.db-editor form button:not(.avatar){font:800 14px Nunito;border-radius:8px;min-height:42px;padding:0 18px;gap:8px;box-shadow:none}
-.db-editor .db-banner{height:158px;justify-content:start}
-.db-editor form{padding:0 var(--inset)}
+dialog:has(> .db-editor){width:min(880px,94vw);background:#101013;--editor-gold:#ffcf79}
+dialog:has(> .db-editor)::backdrop{backdrop-filter:blur(4px)}
+.db-editor .db-banner{height:202px;justify-content:space-between;padding:22px var(--inset)}
+.db-editor .db-banner:before{
+ transform:none;background:linear-gradient(0deg,#101013,transparent 59%),linear-gradient(90deg,#090910c9,transparent 85%),var(--profile-image) center var(--profile-y)/cover
+}
+.db-editor .db-banner h2{font-size:24px}
+.db-photo>div:last-child{min-width:0}
+.db-photo strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:1000 34px Nunito}
+.db-editor form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:44px;padding:12px var(--inset) 0}
 .db-photo,.db-avatars,.db-save{display:flex;align-items:center;justify-content:space-between}
-.db-photo{margin-bottom:12px;gap:12px;justify-content:start}
-.db-photo .avatar{position:relative;flex:none;width:94px;height:94px;border:4px solid #121215;margin-top:-49px;box-shadow:none}
-.db-editor form button.db-action{background:none;color:#82ceff;padding:0;min-height:32px;border:0}
-.db-editor .db-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.db-avatars{margin:10px 0 20px}
-.db-avatars button{width:12%;height:auto;aspect-ratio:1;box-shadow:inset 0 0 0 1px #fff2}
+.db-photo{gap:18px;justify-content:start}
+.db-photo .avatar{position:relative;flex:none;width:86px;height:86px;border:3px solid white;box-shadow:none}
+.db-editor form button.db-action{background:none;color:var(--editor-gold);padding:0;min-height:32px;border:0}
+.db-editor .db-line{flex-wrap:wrap;gap:12px}
+.db-avatars{margin:18px 0 20px}
+.db-avatars button{width:13.5%;height:auto;aspect-ratio:1;box-shadow:inset 0 0 0 1px #fff2}
 .db-banners{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0 14px}
-.db-editor form .db-banners button{position:relative;background:center/cover;height:51px;padding:0}
-.db-position{margin-bottom:16px}
-.db-position input{flex:1;min-width:0;accent-color:#66caff}
-:is(.db-avatars,.db-banners) [aria-pressed=true]{outline:2px solid #66caff;outline-offset:3px}
+.db-editor form .db-banners button{position:relative;background:center/cover;height:58px;padding:0}
+.db-position input{flex:1;min-width:0;accent-color:var(--editor-gold)}
+:is(.db-avatars,.db-banners) [aria-pressed=true]{outline:2px solid var(--editor-gold);outline-offset:3px}
 :is(.db-avatars,.db-banners) button:focus-visible{outline:2px solid white;outline-offset:4px}
 :is(.db-avatars,.db-banners) svg{display:none}
-:is(.db-avatars,.db-banners) [aria-pressed=true] svg{display:block;position:absolute;bottom:-3px;right:-3px;width:clamp(17px,5vw,24px);height:auto;padding:2px;border:2px solid #121215;border-radius:50%;background:#66caff;color:#071219;stroke-width:3}
+:is(.db-avatars,.db-banners) [aria-pressed=true] svg{display:block;position:absolute;bottom:-3px;right:-3px;width:19px;height:auto;padding:2px;border:2px solid #121215;border-radius:50%;background:var(--editor-gold);color:#071219;stroke-width:3}
 .db-banners [aria-pressed=true] svg{bottom:4px;right:4px;width:18px;border:0}
-.db-editor label{display:block;margin:0;outline:none;box-shadow:none;background:none;backdrop-filter:none;border:none;padding:0;color:white;font:850 16px Nunito}
-.db-editor label span{display:flex;align-items:center;gap:8px;background:#09090b;border:1px solid #36363d;border-radius:8px;margin:9px 0 26px;padding:0 14px;height:46px}
-.db-editor label span:focus-within{border-color:#66caff}
-.db-editor label input{flex:1;font:700 15px Nunito;padding:0}
+.db-editor label{display:block;margin:0;outline:none;box-shadow:none;background:none;backdrop-filter:none;border:none;padding:0;color:white;font:850 16px/32px Nunito}
+.db-editor label span{display:flex;align-items:center;gap:8px;background:#1a1a1e;border:1px solid #36363d;border-radius:8px;margin:10px 0 28px;padding:0 14px;height:48px}
+.db-editor label span:focus-within{border-color:var(--editor-gold)}
+.db-editor label input{min-width:0;flex:1;font:700 15px Nunito;padding:0}
+.db-effects,.db-save{grid-column:1/-1}
+.db-save small{margin-right:auto}
+.db-editor .ts-button{background:var(--editor-gold);color:#131111}
+.db-editor form .db-save .ts-button{font-weight:900}
 .db-save{margin:0 calc(-1 * var(--inset));border-top:1px solid #ffffff14;padding:19px var(--inset);justify-content:flex-end;gap:8px;color:#c7c7cf}
 .db-editor .feedback:not(:empty){padding:0 var(--inset) 16px;margin:0}
 .avatar[data-avatar="199"]{background-position:center}
@@ -281,19 +292,19 @@ dialog .db-popup{padding:0;font:700 16px/1.35 Nunito,sans-serif;--inset:clamp(17
 .db-image-actions,.db-crop-actions{display:flex;align-items:center;gap:16px}
 .db-image-actions [hidden]{display:none!important}
 .db-editor form button.db-adjust{color:#eceaf9}
-.db-effects{margin:22px 0}
+.db-effects{margin:18px 0 24px;border-top:1px solid #ffffff15;padding-top:18px}
 .db-halos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
 .db-editor form .db-halos button.db-halo{
- display:flex;flex-direction:column;align-items:center;gap:5px;position:relative;isolation:isolate;
- min-width:0;padding:23px 0 12px;border:1px solid #ffffff15;border-radius:13px;
- background:radial-gradient(ellipse at 50% 22%,var(--mist),transparent 72%),#1c1c22;
+ display:flex;align-items:center;gap:16px;position:relative;isolation:isolate;
+ min-width:0;padding:16px 19px;border:1px solid #ffffff15;border-radius:13px;
+ background:radial-gradient(circle at 12% 50%,var(--mist),transparent 45%),#19191d;
  opacity:1;color:white;cursor:not-allowed;transform:none;filter:none
 }
 .db-halo .avatar{
- display:block;width:clamp(46px,13vw,64px);height:auto;aspect-ratio:1;margin-bottom:12px;
+ display:block;width:40px;flex:none;height:auto;aspect-ratio:1;
  box-shadow:0 0 0 2px #12121e,0 0 13px 3px var(--glow)
 }
-.db-halo small{display:flex;align-items:center;gap:4px;font:750 12px Nunito;color:#cdccd7}
+.db-halo small{margin-left:auto;display:flex;align-items:center;gap:4px;font:750 12px Nunito;color:#cdccd7}
 .db-halo small svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9}
 .db-halo .avatar:before,.db-halo .avatar:after,.db-halo i{content:"";position:absolute;inset:-5px;border-radius:50%;pointer-events:none}
 .db-halo .avatar:before{
@@ -312,6 +323,16 @@ dialog .db-popup{padding:0;font:700 16px/1.35 Nunito,sans-serif;--inset:clamp(17
 @keyframes db-spin{to{transform:rotate(1turn)}}
 .less-motion .db-halo .avatar i{animation:none}
 .less-motion .db-halo .avatar:before,.less-motion .db-halo .avatar:after{animation:none}
+@media(max-width:890px){
+ .db-editor form .db-halos button.db-halo{flex-direction:column;gap:9px;padding:17px 2px 10px}
+ .db-halo small{margin-left:0}
+}
+@media(max-width:760px){
+ .db-editor form{grid-template-columns:minmax(0,1fr)}
+ .db-save{flex-wrap:wrap}
+ .db-save small{width:100%}
+ .db-photo strong{font-size:26px}
+}
 @media(max-width:430px){
  .db-halos{gap:6px}
  .db-editor form .db-halos button.db-halo{font-size:12px}
@@ -326,6 +347,6 @@ dialog.db-crop::backdrop{background:#06070bd9;backdrop-filter:blur(6px)}
 .db-frame canvas:active{cursor:grabbing}
 .db-frame canvas.circle{width:min(100%,38vh);border-radius:50%;box-shadow:0 0 0 2px white}
 .db-editor .db-crop label{display:flex;align-items:center;gap:14px;font-size:14px}
-.db-editor .db-crop input{width:0;min-width:0;flex:1;accent-color:#82ceff}
+.db-editor .db-crop input{width:0;min-width:0;flex:1;accent-color:var(--editor-gold)}
 .db-crop output{width:4ch;text-align:right;font-variant-numeric:tabular-nums}
 .db-crop-actions{justify-content:end;margin-top:22px}

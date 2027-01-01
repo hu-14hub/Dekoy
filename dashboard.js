@@ -363,18 +363,23 @@ const Dashboard=(()=>{
     </button>`).join('')}</div></section>`
  }
  function edit(prefs,fromAccount=false){
-  show(`<article class="db-popup db-editor">${profileBanner('Edit profile')}<form>
-   <div class="db-photo"><div class="avatar"></div>
-    <small>Choose an image below or upload your own.<br>JPEG, PNG or WebP up to 10 MB.</small>
+  show(`<article class="db-popup db-editor">
+   <div class="db-banner"><h2 id="dialog-title">Edit profile</h2>
+    <div class="db-photo"><div class="avatar"></div>
+     <div><strong></strong><span>${countLabel(saved.length,'saved title')}</span></div>
+    </div>
    </div>
+   <form><div>
+   <label>Display name<span><input maxlength="24" required><small aria-hidden="true"></small></span></label>
    <div class="db-line"><b id="avatar-label">Avatar</b>${uploadControl('upload-photo','avatar')}</div>
    <div class="db-avatars" role="group" aria-labelledby="avatar-label">${avatars.map(id=>`<button type="button" class="avatar" aria-label="${esc(catalog[MediaModel.key(id)].name)}">${icon('check')}</button>`).join('')}</div>
+   </div><div>
    <div class="db-line"><b id="banner-label">Banner</b>${uploadControl('upload-banner','banner')}</div>
    <div class="db-banners" role="group" aria-labelledby="banner-label">${banners.map(id=>`<button type="button" aria-label="${esc(catalog[MediaModel.key(id)].name)}" style="background-image:url(art/${id}.jpg)">${icon('check')}</button>`).join('')}</div>
    <div class="db-line db-position"><small>Position</small><input aria-label="Banner position" type="range" min="0" max="100"><button type="button" class="db-action">Reset</button></div>
+   </div>
    ${decorations()}
-   <label>Display name<span><input maxlength="24" required><small aria-hidden="true"></small></span></label>
-   <div class="db-save"><button type="button">Cancel</button>
+   <div class="db-save"><small>JPEG, PNG or WebP up to 10 MB</small><button type="button">Cancel</button>
    <button class="ts-button" type="submit">Save changes</button></div></form></article>`)
   const form=modal.querySelector('form'),input=form.querySelector('label input')
   modal.scrollTop=0
@@ -385,12 +390,15 @@ const Dashboard=(()=>{
   }
   form.querySelector('.db-save button').onclick=finish
   input.value=prefs.name||(ProfileCache.scope?'Dekoy member':'Wano Guest')
-  input.oninput=()=>form.querySelector('label small').textContent=input.value.length+' / '+input.maxLength
+  input.oninput=()=>{
+   form.querySelector('label small').textContent=input.value.length+' / '+input.maxLength
+   modal.querySelector('.db-photo strong').textContent=input.value.trim()||'Display name'
+  }
   input.oninput()
   let selected=prefs.avatar
   function choose(src){
    selected=src
-   for(const el of form.querySelectorAll('.db-photo .avatar,.db-halo .avatar'))picture(el,src)
+   for(const el of modal.querySelectorAll('.db-photo .avatar,.db-halo .avatar'))picture(el,src)
    form.querySelector('#upload-photo').previousElementSibling.hidden=!customImage(src)
    form.querySelectorAll('button.avatar').forEach((b,i)=>b.setAttribute('aria-pressed',avatars[i]===(src||21)))
   }
