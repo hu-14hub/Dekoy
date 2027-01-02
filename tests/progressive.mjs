@@ -145,8 +145,8 @@ for(const ext of ['mp4','mkv'])test('progressive native '+ext,async t=>{
  const initial=first.transfer
  assert(!JSON.stringify(first).includes('127.0.0.1'))
  if(desktop){
-  assert.equal(first.providerUI,2)
-  assert.equal(initial.provider,ext==='mp4'?'Nyaa':'TsukiHime + Nyaa + nekoBT')
+  assert.equal(first.providerUI,3)
+  assert.equal(initial.provider,ext==='mp4'?'Nyaa':'TsukiHime + Nyaa + nekoBT + AniRena')
   assert.equal(initial.partial,true)
   assert.equal(initial.seeders,null)
   const modules=execFileSync('powershell.exe',['-NoProfile','-Command','(Get-Process -Id '+app.pid+').Modules.ModuleName'],{windowsHide:true}).toString()

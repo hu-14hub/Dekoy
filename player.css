@@ -185,7 +185,7 @@ html.less-motion *,html.less-motion *::before,html.less-motion *::after{animatio
  border-radius:9px;background:#222229
 }
 .studio .provider-logo img{width:28px;height:28px;object-fit:contain}
-.studio .provider-logo.nyaa img,.studio .provider-logo.nekobt img{width:36px;height:36px}
+.studio .provider-logo.nyaa img,.studio .provider-logo.nekobt img,.studio .provider-logo.anirena img{width:36px;height:36px}
 .studio .provider-logo.nekobt img{filter:brightness(1.75);object-fit:cover}
 .studio .provider-logo.opensubtitles img{width:24px;height:24px;image-rendering:pixelated}
 .studio .studio-note{display:flex;gap:9px;margin:9px 0 0;color:var(--dim)}

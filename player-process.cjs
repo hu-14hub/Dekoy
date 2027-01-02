@@ -52,7 +52,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
  ])
  const {trackerEvidence,describe}=await import('./streaming/release-score.mjs')
- const result=await discovery.discover(value,{signal,enabled,movie})
+ const result=await discovery.discover(value,{signal,enabled,movie,opportunistic:true,excluded,resolution:selectionOptions?.preferences?.resolution})
  signal.throwIfAborted()
  let releases=result.releases.filter(r=>!excluded.has(r.infoHash))
  if(!result.total&&result.providers){
@@ -67,7 +67,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
  try{
   const subtitles=await preferredSubtitles()
   if(preloading)resumeFraction=undefined
-  const select=(pool,cached=false)=>selectRelease(engine,{...result,releases:pool},{...selectionOptions,signal,
+  const select=(pool,cached=false,context=result)=>selectRelease(engine,{...context,releases:pool},{...selectionOptions,signal,
    preferences:{durationSeconds,subtitles,resumeFraction,cached,rateLimit:engineOptions?.downloadLimit>0?engineOptions.downloadLimit:undefined,
     preloadSeconds:preloading?bufferSeconds||10:0,...selectionOptions?.preferences},
    onBatch(first,last,total){stage('Connecting to peers ('+first+'-'+last+' of '+total+')')}
@@ -91,16 +91,33 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   }
   catch(error){
    signal.throwIfAborted()
-   if(!error.attempts||result.anime?.movie||result.expanded||!result.numbering?.aid||result.numbering.specialTitles)throw error
-   stage('Finding best release')
-   const extra=await discovery.discover(value,{signal,enabled,expand:true})
-   const tried=new Set(releases.map(r=>r.infoHash))
-   const remaining=(selectionOptions?.maxCandidates??60)-error.attempts.length
-   const batches=extra.releases.filter(r=>r.batch&&!tried.has(r.infoHash)&&!excluded.has(r.infoHash))
-    .slice(0,Math.max(0,remaining))
-   if(!batches.length)throw error
-   choice=await select(batches)
+   if(!error.attempts)throw error
+   const tried=new Set(result.releases.map(r=>r.infoHash))
+   let remaining=Math.max(0,(selectionOptions?.maxCandidates??60)-error.attempts.length)
+   if(result.late&&remaining){
+    const late=await result.late
+    signal.throwIfAborted()
+    const fresh=late.releases?.filter(r=>!tried.has(r.infoHash)&&!excluded.has(r.infoHash)).slice(0,remaining)
+    if(fresh?.length){
+     try{choice=await select(fresh,false,late)}
+     catch(failure){
+      signal.throwIfAborted()
+      if(!failure.attempts)throw failure
+      remaining-=failure.attempts.length
+      for(const r of fresh)tried.add(r.infoHash)
+     }
+    }
+   }
+   if(!choice){
+    if(!remaining||result.anime?.movie||result.expanded||!result.numbering?.aid||result.numbering.specialTitles)throw error
+    stage('Finding best release')
+    const extra=await discovery.discover(value,{signal,enabled,expand:true,resolution:height})
+    const batches=extra.releases.filter(r=>r.batch&&!tried.has(r.infoHash)&&!excluded.has(r.infoHash)).slice(0,remaining)
+    if(!batches.length)throw error
+    choice=await select(batches)
+   }
   }
+  result.cancel?.()
   excluded.add(choice.release.infoHash)
   const selected=performance.now()
   stage('Buffering')
@@ -133,6 +150,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   }
   return {...stream,timing,sampleFrame,headroom:choice.headroom,group,resolution,providerMask,metrics,subtitleRelease:{name:choice.file.name,group,resolution,animeToshoId:choice.release.providerIds?.animetosho}}
  }catch(error){
+  result.cancel?.()
   await engine.close()
   throw error
  }
@@ -421,10 +439,10 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
      const group=Array.from(job.stream.group||'').slice(0,18).join('')
      const percent=Math.min(100,Math.floor(100*downloaded/Math.max(1,length)))
      const fields=[peers,Math.round(bytesPerSecond/1024),percent]
-     const extended=[1,2].includes(update.providerUI)&&job.stream.metrics
+     const extended=[1,2,3].includes(update.providerUI)&&job.stream.metrics
      if(extended){
       const {seeders}=job.stream.metrics(stats)
-      const mask=job.stream.providerMask&(update.providerUI===2?15:3)
+      const mask=job.stream.providerMask&(update.providerUI>=3?31:update.providerUI===2?15:3)
       fields.push(mask,seeders!=null&&seeders<=10000000?seeders+1:0,job.attempt)
      }
      child.stdin.write((extended?'transfer2 ':'transfer ')+fields.join(' ')+' '+group+'\n')

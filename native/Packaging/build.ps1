@@ -39,7 +39,7 @@ $files+='Manrope.ttf','Nunito.ttf','Nunito-OFL.txt'
 $files+=@(git -C $root ls-files ':(glob)streaming/*.cjs' ':(glob)streaming/*.mjs' ':(glob)streaming/package*.json')
 # Prevent a successful build that silently omits a new Smart Stream module.
 foreach ($module in 'tsukihime-client.cjs','release-discovery.cjs','animetosho-discovery.cjs',
-    'nyaa-doh.cjs','nyaa-discovery.cjs','nekobt-discovery.cjs','multi-provider.cjs',
+    'nyaa-doh.cjs','nyaa-discovery.cjs','nekobt-discovery.cjs','anirena-client.cjs','anirena-discovery.cjs','multi-provider.cjs',
     'release-selector.mjs','release-score.mjs','subtitle-tracks.mjs','arabic-subtitles.cjs',
     'subtitle-identity.cjs','subtitle-settings.cjs','subtitle-engine.cjs','subtitle-keys.cjs','subtitle-selection.cjs',
     'subtitle-archive.cjs','subtitle-text.cjs','animetosho-subtitles.cjs','opensubtitles.cjs',

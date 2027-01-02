@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import WebTorrent from '../streaming/node_modules/webtorrent/index.js'
 import {createPlayer,prepareTorrent} from '../player-process.cjs'
 import {createPlaybackCache} from '../streaming/playback-cache.mjs'
+import {createMultiProvider} from '../streaming/multi-provider.cjs'
 
 // Run directly. No external trackers, metadata services, DHT or public peers.
 const dir=await mkdtemp(join(tmpdir(),'dekoy-bench-'))
@@ -21,13 +22,21 @@ try{
  for(const mode of process.argv.slice(2).length?process.argv.slice(2):['fast','slow','fast','slow','fast','slow','unavailable']){
   const seed=new WebTorrent({tracker:false,dht:false,utPex:false,lsd:false,utp:false,natUpnp:false,natPmp:false,
    uploadLimit:mode==='slow'?320*1024:-1,torrentPort:{host:'127.0.0.1',port:0}})
-  const src=seed.seed(file,{private:true,announce:[],pieceLength:65536})
+  const src=seed.seed(file,{private:!process.env.DEKOY_BENCH_ANIRENA,announce:[],pieceLength:65536})
   await once(src,'seed')
-  const provider={discover:async()=>({episode:1,anime:{},releases:[{name:src.name,infoHash:src.infoHash}]})}
+  const fallback=process.env.DEKOY_BENCH_ANIRENA==='fallback'
+  const fixture={discover:async()=>({episode:1,anime:{},releases:[{id:1,name:src.name,infoHash:fallback?'a'.repeat(40):src.infoHash}]})}
+  const providers=Object.fromEntries(['tsukihime','animetosho','nyaa','nekobt'].map(id=>[id,fixture]))
+  if(process.env.DEKOY_BENCH_ANIRENA){
+   const {fixtureProvider}=await import('./anirena-fixture.mjs')
+   providers.anirena=fixtureProvider(src)
+   if(process.env.DEKOY_BENCH_ANIRENA==='only')for(const id of Object.keys(providers))if(id!=='anirena')delete providers[id]
+  }
+  const provider=createMultiProvider(providers)
   const player=createPlayer(()=>spawn(join(build,'bin/DekoyPlayer.exe'),['--bridge-source'],{env:{...process.env,LOCALAPPDATA:dir}}),
     undefined,provider,(discovery,value,signal,opts)=>prepareTorrent(discovery,value,signal,{...opts,durationSeconds:60,
      engineOptions:{...opts.engineOptions,discovery:false,root:join(dir,'temp')},
-     selectionOptions:{peersFor:()=>mode==='unavailable'?[]:['127.0.0.1:'+seed.address().port]}}),
+     selectionOptions:{peersFor:r=>mode==='unavailable'||r.infoHash!==src.infoHash?[]:['127.0.0.1:'+seed.address().port]}}),
     {playbackCache:createPlaybackCache(join(dir,crypto.randomUUID()))})
   const server=createServer(player.handle)
   server.listen(0,'127.0.0.1')
@@ -53,7 +62,8 @@ try{
     console.log(JSON.stringify({mode,failedMs:Math.round(performance.now()-start)}))
    }else{
     assert.equal(state.state,'playing',state.message)
-    console.log(JSON.stringify({mode,...state.transfer.timing,uploaded:src.uploaded}))
+    if(fallback||process.env.DEKOY_BENCH_ANIRENA==='only')assert.equal(state.transfer.provider,'AniRena')
+    console.log(JSON.stringify({mode,source:state.transfer.provider,...state.transfer.timing,uploaded:src.uploaded}))
     await post('stop')
     while((await post('state')).state!=='stopped'){await wait(60);assert(performance.now()-start<35000)}
    }

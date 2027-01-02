@@ -168,7 +168,7 @@ if(process.argv.includes('--live'))test('live discovery through the DEKOY releas
    },body:JSON.stringify({v:1,action:'releases',value:{aniId,episode}})})
    assert.equal(response.status,200)
    const r=await response.json()
-   assert.deepEqual(Object.keys(r.providers),['tsukihime','animetosho','nyaa','nekobt'])
+   assert.deepEqual(Object.keys(r.providers),['tsukihime','animetosho','nyaa','nekobt','anirena'])
    t.diagnostic(JSON.stringify({aniId,episode,providers:r.providers,duplicates:r.duplicates,total:r.total}))
    assert.equal(r.partial,false)
    assert.equal(r.anime.aniId,aniId)
@@ -186,18 +186,18 @@ if(process.argv.includes('--live'))test('live discovery through the DEKOY releas
  }finally{server.close();server.closeAllConnections()}
 })
 
-test('all 15 provider combinations restrict lookups, merged attribution and expanded batches',async()=>{
- const keys=['tsukihime','animetosho','nyaa','nekobt']
+test('all 31 provider combinations restrict lookups, merged attribution and expanded batches',async()=>{
+ const keys=['tsukihime','animetosho','nyaa','nekobt','anirena']
  const calls=[]
  const service=createMultiProvider(Object.fromEntries(keys.map(id=>[id,{
   async discover(){calls.push(id);return {...primary,numbering:ids}},
   async batches(){calls.push('batches');return []}
  }])))
- for(let mask=1;mask<16;mask++){
+ for(let mask=1;mask<32;mask++){
   const enabled=keys.filter((_,i)=>mask&(1<<i))
   calls.length=0
   const result=await service.discover(value,{enabled,expand:true})
-  assert.deepEqual(calls,enabled.includes('animetosho')?[...enabled,'batches']:enabled)
+  assert.deepEqual(calls.sort(),(enabled.includes('animetosho')?[...enabled,'batches']:[...enabled]).sort())
   assert.deepEqual(Object.keys(result.providers),enabled)
   assert.equal(result.total,1)
   assert.deepEqual(Object.keys(result.releases[0].providerIds),enabled)

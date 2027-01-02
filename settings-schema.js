@@ -12,7 +12,7 @@ const groups=[
 [['Theme',['accent','Accent color','Highlight the active page and primary buttons.',Object.keys(accents).join('|')]],
 ['Browsing',['spoiler','Hide spoilers','Blur artwork for unwatched episodes.',false],['plot','Hide episode summaries','Reveal each summary after watching.',false],['title','Title language','','English|Romaji|Original']],
 ['Motion',['opening','Startup animation','Play the DEKOY logo when the app opens.',true],['motion','Reduce motion','Limit transitions and animated effects.',false]]],
-[['Source',['source','Default source','','Automatic|Smart Stream (P2P)']],['Providers',...['TsukiHime','AnimeTosho','Nyaa','nekoBT'].map(n=>[n,n,'',true])]],
+[['Source',['source','Default source','','Automatic|Smart Stream (P2P)']],['Providers',...['TsukiHime','AnimeTosho','Nyaa','nekoBT','AniRena'].map(n=>[n,n,'',true])]],
 [['Arabic subtitles',...['OpenSubtitles','AnimeTosho','SubDL','SubSource','Wyzie'].map(n=>['subtitle_'+n.toLowerCase(),n,'',true])]],
 [['Cinema Player',...Object.entries({'Play or pause':'Space / K','Fullscreen':'F11','Video output':'H','Subtitles':'C','Open local subtitles':'L','Cycle Anime4K':'F5','Playback statistics':'D','Reset subtitle timing':'Backspace'}).map(([n,k])=>[n,n,'',null,k])]]]
 
@@ -32,7 +32,7 @@ for(const section of groups)for(const [, ...items] of section)for(const [id,,,op
  defaults[id]=allowed[id][0]
 }
 const key='dekoy:settings:v1'
-const portable=Object.keys(allowed).filter(id=>!['source','auto','TsukiHime','AnimeTosho','Nyaa','nekoBT'].includes(id))
+const portable=Object.keys(allowed).filter(id=>!['source','auto','TsukiHime','AnimeTosho','Nyaa','nekoBT','AniRena'].includes(id))
 function clean(input){
  const result={}
  if(input&&typeof input==='object'&&!Array.isArray(input)){

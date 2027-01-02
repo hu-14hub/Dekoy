@@ -58,8 +58,9 @@ export async function selectRelease(engine,discovery,{
  // Give each indexer a turn, including across batches on smaller engines.
  // One merged swarm represents every provider that listed it.
  const represented=new Set()
+ const providerCount=new Set(candidates.flatMap(({release:r})=>Object.keys(r.providerIds??{[r.provider]:true}))).size
  function takeBatch(count){
-  if(width===4)represented.clear()
+  if(width===4&&providerCount<=width)represented.clear()
   const batch=[]
   while(batch.length<count){
    const index=candidates.findIndex(({release:r})=>r.provider&&

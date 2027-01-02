@@ -75,8 +75,9 @@ const ProfileFormat=(()=>{
     if(Object.keys(settings).length)out.settings=settings
    }
    if(data.providers!=null){
-    need(Array.isArray(data.providers)&&data.providers.length>0&&data.providers.every(p=>['tsukihime','animetosho','nyaa','nekobt'].includes(p)))
+    need(Array.isArray(data.providers)&&data.providers.length>0&&data.providers.every(p=>['tsukihime','animetosho','nyaa','nekobt','anirena'].includes(p)))
     out.providers=[...new Set(data.providers)]
+    if(data.providerVersion===2)out.providerVersion=2
    }
   }
   need(new TextEncoder().encode(JSON.stringify(out)).length<=maxBytes)

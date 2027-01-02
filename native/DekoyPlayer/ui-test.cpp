@@ -749,8 +749,8 @@ int wmain(int argc,wchar_t** argv) {
     window.bridge.control(nullptr,hwnd,"heading Test series\tS1 E3");
     window.bridge.control(nullptr,hwnd,"transfer 3 768 42 Test group");
     if (window.bridge.transfer.seeds!=-1) return 11;
-    window.bridge.control(nullptr,hwnd,"transfer2 3 768 42 15 6 2 Test group");
-    if (window.bridge.transfer.providers!=15 || window.bridge.transfer.seeds!=5 ||
+    window.bridge.control(nullptr,hwnd,"transfer2 3 768 42 31 6 2 Test group");
+    if (window.bridge.transfer.providers!=31 || window.bridge.transfer.seeds!=5 ||
         window.bridge.transfer.attempt!=2) return 12;
     window.bridge.navigation=2;
     window.bridge.control(nullptr,hwnd,"accent "+std::to_string(0xbb98ff));

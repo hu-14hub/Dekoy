@@ -110,4 +110,4 @@ function createNyaaDiscovery({client=createNyaaClient(),mapping=createEpisodeMap
  }
  return {discover}
 }
-module.exports={createNyaaDiscovery}
+module.exports={createNyaaDiscovery,aliasesFor,classify}

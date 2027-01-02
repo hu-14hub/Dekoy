@@ -8,7 +8,7 @@ const LocalPlayer=(()=>{
  const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
  let autoplay=true,follow,transition,lastSettings,selectPlaying
  try{autoplay=ProfileCache.store.getItem('dekoy:autoplay')!=='false'}catch{}
- const providers={tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT'}
+ const providers={tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT',anirena:'AniRena'}
  const playbackKey='dekoy:playback-source'
  let preferred='auto'
  try{
@@ -88,7 +88,9 @@ const LocalPlayer=(()=>{
  let enabled=all
  try{
   const saved=JSON.parse(ProfileCache.store.getItem(providerKey))
-  const valid=all.filter(id=>Array.isArray(saved)&&saved.includes(id))
+  const ids=saved?.version===2?saved.ids:saved
+  const valid=all.filter(id=>Array.isArray(ids)&&ids.includes(id))
+  if(Array.isArray(saved)&&valid.length===4&&!valid.includes('anirena'))valid.push('anirena')
   if(valid.length)enabled=valid
  }catch{}
  function providerSettings(row){
@@ -110,7 +112,7 @@ const LocalPlayer=(()=>{
   function save(ids){
    enabled=ids
    sync()
-   try{ProfileCache.store.setItem(providerKey,JSON.stringify(ids));ProfileMirror.schedule()}
+   try{ProfileCache.store.setItem(providerKey,JSON.stringify({version:2,ids}));ProfileMirror.schedule()}
    catch{notify('Saved for this session only.')}
   }
   menu.onchange=()=>save(boxes.filter(box=>box.checked).map(box=>box.value))

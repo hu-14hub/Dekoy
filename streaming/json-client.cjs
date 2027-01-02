@@ -15,6 +15,7 @@ function cooldown(header,now){
 
 // One queue per provider, including retries, across all episodes and callers.
 function createProviderClient({base,name,accept,headers,parse,decode,format,spacing=450,timeoutMs=8000,attempts=2,backoff=750,
+ defaultTTL=60,maxTTL=300,
  queue={next:0,until:0,tail:Promise.resolve()}},
  {request=fetch,now=Date.now,sleep=delay}={}){
  const cache=new Map(),pending=new Map()
@@ -89,7 +90,7 @@ function createProviderClient({base,name,accept,headers,parse,decode,format,spac
     const value=validate(data)
     const control=headers.get('cache-control')||''
     const age=Math.max(0,Number(headers.get('age'))||0)
-    const ttl=Math.min(300,Number(control.match(/\bmax-age=(\d+)/i)?.[1]??60))-age
+    const ttl=Math.min(maxTTL,Number(control.match(/\bmax-age=(\d+)/i)?.[1]??defaultTTL))-age
     if(ttl>0&&!/no-store|no-cache/i.test(control)){
      cache.set(path,{value,size,expires:now()+ttl*1000})
      bytes+=size

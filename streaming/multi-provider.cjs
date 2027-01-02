@@ -2,15 +2,16 @@ const {createDiscovery}=require('./release-discovery.cjs')
 const {createAnimeToshoDiscovery}=require('./animetosho-discovery.cjs')
 const {createNyaaDiscovery}=require('./nyaa-discovery.cjs')
 const {createNekoBTDiscovery}=require('./nekobt-discovery.cjs')
+const {createAniRenaDiscovery}=require('./anirena-discovery.cjs')
 const {sharedMapping}=require('./episode-mapping.cjs')
 const {createIdentityClient}=require('./media-identity.cjs')
 const {ProviderError}=require('./json-client.cjs')
 const {episodeKey}=require('../media-sources.cjs')
 
 // Stable order for the native playback statistics bit mask.
-const providerNames=Object.freeze({tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT'})
+const providerNames=Object.freeze({tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT',anirena:'AniRena'})
 function validProviders(ids){
- return ids===undefined||Array.isArray(ids)&&ids.length>0&&ids.length<=4&&
+ return ids===undefined||Array.isArray(ids)&&ids.length>0&&ids.length<=Object.keys(providerNames).length&&
   new Set(ids).size===ids.length&&ids.every(id=>typeof id==='string'&&Object.hasOwn(providerNames,id))
 }
 
@@ -47,7 +48,8 @@ function defaultSources(){
   tsukihime:createDiscovery(),
   animetosho:createAnimeToshoDiscovery({mapping,identity}),
   nyaa:createNyaaDiscovery({mapping,identity}),
-  nekobt:createNekoBTDiscovery()
+  nekobt:createNekoBTDiscovery(),
+  anirena:createAniRenaDiscovery({mapping,identity})
  }
 }
 
@@ -73,7 +75,50 @@ function createMultiProvider(sources=defaultSources()){
   }
   return []
  }
- async function discover(value,{signal,expand=false,enabled,movie=false}={}){
+ // Give the original providers their full search and sparse batch fallback.
+ // During playback a pending RSS lookup can still rescue a failed selection.
+ async function discover(value,opts={}){
+  const {enabled,signal,opportunistic,excluded}=opts
+  if(!validProviders(enabled))throw RangeError('Invalid provider selection')
+  const ids=entries.filter(id=>!enabled||enabled.includes(id))
+  if(!ids.includes('anirena')||ids.length===1)return collect(value,opts)
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  let ready
+  const extra=collect(value,{...opts,enabled:['anirena'],
+   signal:signal?AbortSignal.any([signal,controller.signal]):controller.signal})
+   .catch(error=>({error})).then(result=>ready=result)
+  let main
+  try{main=await collect(value,{...opts,enabled:ids.filter(id=>id!=='anirena')})}
+  catch(error){
+   signal?.throwIfAborted()
+   const fallback=await extra
+   signal?.throwIfAborted()
+   if(fallback.error)throw error
+   return {...fallback,partial:true,providers:{...error.providers,...fallback.providers}}
+  }
+  if(main.numbering?.specialTitles){cancel();return main}
+  if(!ready&&opportunistic&&main.releases.some(row=>!excluded?.has(row.infoHash))){
+   Object.defineProperties(main,{late:{value:extra},cancel:{value:cancel}})
+   return main
+  }
+  const other=await extra
+  signal?.throwIfAborted()
+  if(other.error){
+   main.providers.anirena=failure(other.error)
+   main.partial=true
+   return main
+  }
+  const unique=new Map(main.releases.map(row=>[row.infoHash,row]))
+  for(const row of other.releases){
+   if(unique.has(row.infoHash))main.duplicates++
+   merge(unique,'anirena',row)
+  }
+  return {...main,numbering:main.numbering??other.numbering,anime:{...other.anime,...main.anime},
+   providers:{...main.providers,...other.providers},total:unique.size,releases:[...unique.values()],
+   scanned:main.scanned+other.scanned,truncated:main.truncated||other.truncated}
+ }
+ async function collect(value,{signal,expand=false,enabled,movie=false,resolution}={}){
   if(!validProviders(enabled))throw RangeError('Invalid provider selection')
   const selected=entries.filter(id=>!enabled||enabled.includes(id))
   if(!selected.length)throw RangeError('No enabled providers')
@@ -86,7 +131,7 @@ function createMultiProvider(sources=defaultSources()){
   const mappings={}
   const results=await Promise.all(selected.map(async source=>{
    try{
-    const data=await sources[source].discover(value,{signal:combined,expand,
+    const data=await sources[source].discover(value,{signal:combined,expand,resolution,
      onMapping:ids=>{mappings[source]=ids}})
     if(data.anime?.aniId!=null&&data.anime.aniId!==value.aniId||
        data.episode!=null&&data.episode!==value.episode||!Array.isArray(data.releases)){
@@ -98,7 +143,7 @@ function createMultiProvider(sources=defaultSources()){
    }catch(error){return {source,error:failure(error)}}
   }))
   signal?.throwIfAborted()
-  const numbering=mappings.animetosho??mappings.nyaa??mappings.nekobt
+  const numbering=mappings.animetosho??mappings.nyaa??mappings.nekobt??mappings.anirena
   const providers={},unique=new Map(),anime={aniId:value.aniId}
   // A missing movie flag from the first indexer must not override a known film.
   if(value.episode===1&&(movie||numbering?.movie))anime.movie=true

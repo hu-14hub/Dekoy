@@ -101,7 +101,7 @@ test('episode activation, native rejection, automatic retry and stop',async t=>{
  await page.evaluate(()=>showEpisodes(0,true))
  await page.locator('.episode-playback [data-play]:enabled').press('Shift+F10')
  await page.click('.provider-toggle')
- for(const id of ['nyaa','nekobt'])await page.locator('.provider-options input[value='+id+']').uncheck()
+ for(const id of ['nyaa','nekobt','anirena'])await page.locator('.provider-options input[value='+id+']').uncheck()
  await page.getByText('Done',{exact:true}).click()
  await page.keyboard.press('Escape')
  const tile=page.locator('[data-watch="0-892"]')

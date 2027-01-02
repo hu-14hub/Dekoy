@@ -18,7 +18,7 @@ player.createPlayer=(launch,resolve)=>{
  }}
  const discovery=createMultiProvider(name.endsWith('.mp4')?
   {tsukihime:available,animetosho:available,nyaa:available,nekobt:recovering}:
-  {tsukihime:available,animetosho:recovering,nyaa:available,nekobt:available})
+  {tsukihime:available,animetosho:recovering,nyaa:available,nekobt:available,...(process.env.DEKOY_EMBEDDED_TEST==='1'?{anirena:available}:{})})
  const prepare=(provider,value,signal,options)=>prepareTorrent(provider,value,signal,{...options,
   engineOptions:{...options.engineOptions,discovery:false,root,downloadLimit:1024*1024},
   selectionOptions:{peersFor:()=>['127.0.0.1:'+port],sampleMs:350}

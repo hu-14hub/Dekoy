@@ -28,7 +28,7 @@ const errors=[]
 const mushoku=process.argv.includes('--public-mushoku')
 const flagged=process.argv.includes('--public-flagged')
 const provider=process.argv.find(arg=>arg.startsWith('--public-provider='))?.split('=')[1]
-if(provider)assert(['tsukihime','animetosho','nyaa','nekobt'].includes(provider))
+if(provider)assert(['tsukihime','animetosho','nyaa','nekobt','anirena'].includes(provider))
 const publicAudioSync=process.argv.includes('--public-audio-sync')
 const publicImport=process.argv.includes('--public-import')
 const publicDrift=publicImport||process.argv.includes('--public-drift')

@@ -28,6 +28,7 @@ Bundled site icons used for provider identification. The ICO files were converte
 - [TsukiHime](https://tsukihime.org/favicon.ico)
 - [Nyaa](https://raw.githubusercontent.com/nyaadevs/nyaa/master/nyaa/static/favicon.png)
 - [nekoBT](https://nekobt.to/cdn/pfp/null/64)
+- [AniRena](https://www.anirena.com/content/images/apple-touch-icon.png)
 - [OpenSubtitles](https://www.opensubtitles.org/favicon.ico)
 - [SubDL](https://subdl.com/favicon.ico)
 - [SubSource](https://subsource.net/icon.png)

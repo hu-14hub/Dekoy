@@ -189,7 +189,7 @@ struct Bridge {
             number(sample.kib,100000000);
             number(sample.percent,100);
             if (key=="transfer2") {
-                number(sample.providers,15);
+                number(sample.providers,31);
                 number(sample.seeds,10000001);
                 --sample.seeds; // Wire value zero means unknown, one means zero seeds.
                 number(sample.attempt,3);
@@ -274,7 +274,7 @@ struct Bridge {
         paused = pause;
         muted = mute;
         const auto presented=firstPresent.load();
-        emit("{\"v\":1,\"accentRGB\":%u,\"frameAgeMs\":%lld,\"headingUI\":1,\"transferUI\":1,\"providerUI\":2,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
+        emit("{\"v\":1,\"accentRGB\":%u,\"frameAgeMs\":%lld,\"headingUI\":1,\"transferUI\":1,\"providerUI\":3,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
                     "\"cacheSeconds\":%.2f,\"starved\":%s,\"nextCanceled\":%s,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"subtitleAlternates\":true,\"subtitleSearchDone\":%s,\"subtitleProviders\":true,\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,\"animeToshoSubtitle\":%s,\"subdlSupported\":true,\"subdlSubtitle\":%s,\"subsourceSupported\":true,\"subsourceSubtitle\":%s,\"wyzieSupported\":true,\"wyzieSubtitle\":%s,"

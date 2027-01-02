@@ -19,6 +19,10 @@ const LibraryTransfer=(()=>{
    if(clear&&name==='activity')continue
    const raw=ProfileCache.store.getItem(key)
    if(raw!==null)extra[name]=JSON.parse(raw)
+   if(name==='providers'&&extra[name]?.version===2){
+    extra.providerVersion=2
+    extra.providers=extra[name].ids
+   }
   }
   for(const i of all){
    const c=catalog[i]
@@ -58,7 +62,7 @@ const LibraryTransfer=(()=>{
   for(const [key,name] of Object.entries(options)){
    if(data[name]===undefined)continue
    const old=JSON.parse(target.getItem(key))
-   if(old==null)writes.set(key,data[name])
+   if(old==null)writes.set(key,name==='providers'&&data.providerVersion===2?{version:2,ids:data[name]}:data[name])
    else if(name==='activity'||name==='profile')writes.set(key,{...data[name],...old})
   }
   if(target.getItem('dekoy:autoplay')===null)writes.set('dekoy:autoplay',data.autoplay!==false)

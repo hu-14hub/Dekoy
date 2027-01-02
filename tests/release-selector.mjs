@@ -153,6 +153,11 @@ test('four providers share a limited probe budget and merged releases use one sl
  }
  await run(4)
  assert.deepEqual(seen,['tsukihime','animetosho','nyaa','nekobt'])
+ engine.maxSessions=4
+ releases.push({provider:'anirena',name:'Demo 1080p',infoHash:'b'.repeat(40)})
+ await run(5)
+ assert.deepEqual(seen,['tsukihime','animetosho','nyaa','nekobt','anirena'])
+ engine.maxSessions=2
  releases[0].providerIds={tsukihime:1,nyaa:12}
  await run(3)
  assert.deepEqual(seen,['tsukihime','animetosho','nekobt'])
@@ -399,7 +404,7 @@ if(process.env.DEKOY_LIVE_METADATA==='1')test('rank merged live release metadata
  for(const [aniId,episode] of [[21234,1],[21,892],[154587,1]]){
   const result=await service.discover({aniId,episode})
   t.diagnostic(JSON.stringify(result.providers))
-  assert.equal(Object.keys(result.providers).length,4)
+  assert.equal(Object.keys(result.providers).length,5)
   assert.equal(result.partial,false)
   const ranked=rankCandidates(result.releases)
   assert.equal(ranked.length,result.total)

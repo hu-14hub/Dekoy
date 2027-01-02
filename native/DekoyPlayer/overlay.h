@@ -632,8 +632,8 @@ inline void Overlay::draw(Canvas& c,UINT pixelsX,UINT pixelsY) {
         if (t.providers) {
             // Separate the indexers from the swarm counters, even on compact windows.
             std::wstring source;
-            const wchar_t* names[]={L"TsukiHime",L"AnimeTosho",L"Nyaa",L"nekoBT"};
-            for (int i=0;i<4;i++) if (t.providers & (1<<i)) {
+            const wchar_t* names[]={L"TsukiHime",L"AnimeTosho",L"Nyaa",L"nekoBT",L"AniRena"};
+            for (int i=0;i<5;i++) if (t.providers & (1<<i)) {
                 if (!source.empty()) source+=L" + ";
                 source+=names[i];
             }

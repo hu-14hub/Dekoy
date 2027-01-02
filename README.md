@@ -28,7 +28,7 @@ On launch, the DEKOY logo moves into the sidebar as Home appears. Press a key or
 | --- | --- |
 | Local library | Put an MP4 or MKV in `%USERPROFILE%\Videos\Dekoy\<AniList ID>\<episode number>.mkv` or use the same path ending in `.mp4`. For example, `%USERPROFILE%\Videos\Dekoy\154587\1.mkv` maps to the first episode of Frieren. |
 | Configured files and streams | Add entries to `%LOCALAPPDATA%\Dekoy\sources.json` for local paths, direct HTTPS media, HLS, or DASH. See the [example configuration](TECHNICAL.md#resume-and-autoplay). |
-| Smart Stream | In **Settings → Smart Stream**, choose which of TsukiHime, AnimeTosho, Nyaa, and nekoBT to check. Use **Shift+F10** on the playback button to choose a source or start over. |
+| Smart Stream | In **Settings → Smart Stream**, choose which of TsukiHime, AnimeTosho, Nyaa, nekoBT, and AniRena to check. Use **Shift+F10** on the playback button to choose a source or start over. |
 
 **Smart Stream uses peer-to-peer transfers.** Other peers can see your IP address and receive pieces of the video. Use it only for material you have permission to share. Keep private URLs and credentials out of the repository.
 

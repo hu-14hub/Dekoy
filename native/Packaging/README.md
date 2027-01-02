@@ -36,7 +36,7 @@ Run `npm audit --prefix streaming`, `npm audit --prefix streaming --omit=dev` an
 
 The build checks the tracked four-provider modules before packaging. VerifyOnly loads discovery, selection and streaming with the installed Node runtime and verifies installed files against the staging manifest.
 
-For an explicitly authorized public P2P playback test, close DEKOY Desktop and set DEKOY_TEST_INSTALL to the installed folder. Run `node tests/desktop.cjs --public-provider=nyaa 154587` with one of tsukihime, animetosho, nyaa or nekobt. This exposes your IP and can upload torrent pieces. Each invocation uses a fresh temporary profile, enables just that provider, checks native playback and forward and backward seeks, then stops playback and checks session cleanup. The optional final argument is the AniList ID and defaults to Frieren, episode 1. The ordinary installer checks do not join public swarms.
+For an explicitly authorized public P2P playback test, close DEKOY Desktop and set DEKOY_TEST_INSTALL to the installed folder. Run `node tests/desktop.cjs --public-provider=nyaa 154587` with one of tsukihime, animetosho, nyaa, nekobt or anirena. This exposes your IP and can upload torrent pieces. Each invocation uses a fresh temporary profile, enables just that provider, checks native playback and forward and backward seeks, then stops playback and checks session cleanup. The optional final argument is the AniList ID and defaults to Frieren, episode 1. The ordinary installer checks do not join public swarms.
 
 ## Phase 20.6 AutoSync verification
 
