@@ -39,11 +39,19 @@ Local medians in milliseconds over three runs per speed, instrumented baseline �
 
 One unavailable run per version timed out at 9078 → 9012 ms.
 
+## Smart Stream 2.0
+
+Playback starts with the first usable mapped results, or an eligible cache hint, while indexers continue in parallel. The rolling selector merges later provider evidence by v1 hash, skips excluded swarms and cancels outstanding lookups once a winner is retained. A title without a safe episode map can still require waiting for the other providers. The metadata endpoint returns the full search.
+
+The optional match file lives beside cached torrent info. It counts toward the cache limit and is removed with the torrent. It records the last selected file and episode for that hash. Disabled sources and a different requested resolution invalidate the shortcut. The engine rechecks the actual metadata, pieces, episode and file before use. Recent provider latency and matches, group results and torrent performance influence ranking locally. Up to 512 observations decay with a four-hour half-life and expire after a day. A failed swarm is deprioritized for one minute. The latest 16 observations can survive restart with a retained match. No performance data goes to the account.
+
+Run `node --test --test-concurrency=1 tests/smart-stream-v2.mjs tests/release-selector.mjs tests/smart-stream.mjs tests/cache-resume.mjs tests/one-click.mjs` with the native player built. With DEKOY_BENCH_ANIRENA=all, `node tests/stream-benchmark.mjs fast slow delayed unavailable` adds a 2.5-second indexer delay case. CPU time and resident memory are for the Node process including the local seeder, excluding the native child.
+
 ## Desktop playback verification (Phase 16.6)
 
-Smart Stream ranks verified candidates by sustained throughput relative to estimated media bitrate, then by the existing score within each tier. Automatic startup targets roughly 2–10 seconds, bounded by 16 MiB and one eighth of the file. Reading uses rolling high-priority windows of approximately 30–90 seconds, capped at 64 MiB. Seeking cancels the old read and preserves verified data.
+Smart Stream ranks verified candidates by sustained throughput relative to estimated media bitrate, then by the existing score within each tier. Automatic startup targets roughly 2–10 seconds, bounded by 16 MiB and one eighth of the file. In automatic mode, speed variability and recent low samples can raise the refill target to 30 seconds within the byte limits. Reading uses rolling high-priority windows of approximately 30–90 seconds, capped at 64 MiB. Seeking cancels the old read and preserves verified data.
 
-Native snapshots report demuxer cache duration and buffering. After 5 seconds of starvation or 10 seconds of low cache and insufficient delivery, the service can probe another release while the original keeps playing. Only a buffered replacement with sufficient throughput triggers the switch. The service restores the playback timestamp, pause, mute and fullscreen state. The three-attempt limit still applies.
+Native snapshots report demuxer cache duration and buffering. After 2 seconds of starvation, 2.5 seconds of predicted depletion or 6 seconds of low cache and insufficient delivery, the service can probe another release while the original keeps playing. A proactive switch requires a buffered replacement with at least 20% headroom and a verified header duration within 1.5 seconds of the current duration. This cannot identify every edit. On a restart, the service restores position, speed, volume, pause, mute and fullscreen state and requests unambiguous matching audio and subtitle languages. The three-attempt limit still applies.
 
 An optional next-episode request holds one buffered prefix. The next session must match the previous owner token, episode, providers and streaming preferences to reuse it. Stop, cancellation, loss of headroom and timeouts discard speculative work. Run `node --test tests/smart-stream.mjs` with the built player and FFmpeg fixtures to verify preload reuse, cleanup and recovery from a throttled loopback peer.
 
@@ -107,7 +115,7 @@ Node callers can reuse createMultiProvider() from streaming/multi-provider.cjs a
 
 AniRena uses public /rss?cat=anime&q= searches and UUID-matched .torrent enclosures from www.anirena.com. No credentials are needed. Search uses up to two title aliases and an episode-specific retry for a capped first feed. Verify title, episode and actual files before passing a v1 hash to the existing selector. Skip private, v2-only, ambiguous and malformed entries. Hybrid torrents use their v1 data. RSS does not establish swarm health or subtitle availability.
 
-The adapter has a six-second deadline and three-second HTTP timeout. It checks up to two metadata files per normal search or four on expansion, capped at 20 per rolling minute per client. Separate bounded RSS and metadata caches default to five minutes and six hours, subject to response cache directives. Both respect a shared cooldown. During playback the original sources can proceed while AniRena is pending. If their candidates fail, try distinct late results within the candidate budget. The releases endpoint waits for the bounded lookup. Native providerUI 3 adds bit 16. Legacy all-four settings enable all five, while custom subsets and versioned opt-outs survive reloads.
+The adapter has a six-second deadline and three-second HTTP timeout. It checks up to two metadata files per normal search or four on expansion, capped at 20 per rolling minute per client. Separate bounded RSS and metadata caches default to five minutes and six hours, subject to response cache directives. Both respect a shared cooldown. AniRena participates in the same progressive playback queue as the other providers. The releases endpoint waits for the bounded lookup. Native providerUI 3 adds bit 16. Legacy all-four settings enable all five, while custom subsets and versioned opt-outs survive reloads.
 
 Run `node --test tests/anirena.mjs tests/multi-provider.cjs tests/release-selector.mjs` offline. Set DEKOY_BENCH_ANIRENA to all, only or fallback before running `node tests/stream-benchmark.mjs fast` for local five-provider, isolated AniRena or failed-primary tests. Leave it unset for the four-provider control. The local fixture serves generated torrent metadata in memory with public peer discovery disabled.
 
@@ -215,7 +223,7 @@ try {
 
 ### Four-provider smart selection (Phase 18.5)
 
-Pass the Node result from createMultiProvider().discover(value) to selectRelease(engine, result, options) to evaluate merged candidates. Use rankCandidates(result.releases, preferences) for metadata ordering alone. All providers use the same score. Provider IDs, initial score, tracker source and measured score breakdown are recorded on successful probes. Metadata ordering controls which group is evaluated first. Only viable torrents in that group compete on live scores.
+Pass the Node result from createMultiProvider().discover(value) to selectRelease(engine, result, options) to evaluate merged candidates. Use rankCandidates(result.releases, preferences) for metadata ordering alone. All providers use the same score. Provider IDs, initial score, tracker source and measured score breakdown are recorded on successful probes. Metadata orders initial probes. Vacancies are filled as failures arrive, within the same connection and attempt limits.
 
 Startup time runs from opening the probe to receiving a verified media header. After the header, connection continuity measures the fraction of samples with connected peers. Contributors are connected wires with recent payload traffic. Only verified selected-file bytes count toward throughput. The score blends the full transfer average (25%) with the post-header rate capped at that average (75%). Incomplete files with no further download progress over a sample of at least one second are rejected. A completed file earns full delivery points even if peers leave. Tests use real loopback swarms with generated media and controlled provider entries. Set DEKOY_LIVE_METADATA=1 when running tests/release-selector.mjs to also rank live provider metadata without joining public swarms.
 
@@ -223,20 +231,21 @@ For split seasons, Smart Stream carries AniZip season, episode and unique absolu
 
 When the regular episode key matches the first-season episode, Smart Stream and subtitle lookup discard a conflicting absolute filename alias. Explicit absolute lookups still use the original index. Run `node tests/episode-mapping.cjs` for mapping and subtitle regressions and `node tests/autosync-torrent.mjs --episodes` with the desktop closed for two private multi-file playback tests.
 
-The selector deduplicates by info hash and ranks metadata before opening at most four sessions in parallel. Each round favors a representative from each available provider before filling remaining slots by rank. A shared hash represents all its providers. It considers up to 60 candidates by default, advancing only when the current group has no viable choice. At 9 seconds a probe without peers or metadata stops. Connected or metadata-ready probes get up to 27 seconds total by default (configurable via maxProbeMs). The default transfer sample starts after the header and lasts 1.5 seconds unless the file completes or the probe deadline expires. The player shows batch progress and summarizes rejection reasons. Cancel with AbortSignal. Failed and losing sessions are stopped. Keep the chosen session for the consumer and stop it on completion. Each attempt records measured values or a rejection reason.
+The selector deduplicates by info hash and ranks metadata before opening at most four sessions in parallel. Each round favors a representative from each available provider before filling remaining slots by rank. A shared hash represents all its providers. It considers up to 60 candidates by default. Idle probes can stop at four seconds with alternatives. An isolated torrent still gets nine seconds. Connected or metadata-ready probes get up to 27 seconds total by default (configurable via maxProbeMs). The default transfer sample starts after the header and lasts 1.5 seconds unless the file completes or the probe deadline expires. The player shows batch progress and summarizes rejection reasons. Cancel with AbortSignal. Failed and losing sessions are stopped. Keep the chosen session for the consumer and stop it on completion. Each attempt records measured values or a rejection reason.
 
 The episode matcher accepts explicit season/episode tags, filenames with episode numbers and zero-based specials. Pass season when known and absoluteEpisode only with a confirmed numbering map. Multiple matches, conflicting season markers and missing numbers in series files are rejected. Movie mode accepts a single eligible video. Filename evidence is heuristic. The probe checks verified opening bytes for an EBML or MP4 family signature. It does not decode tracks or guarantee that a filename is accurate.
 
 | Factor | Maximum points |
 | --- | ---: |
 | Verified bytes per second relative to estimated media rate | 25 |
-| Recent payload contributors, connection continuity, startup time and connected peers | 28 |
-| Advertised and verified piece coverage plus contiguous startup bytes | 9 |
-| Proximity to target vertical resolution | 12 |
-| Preferred audio (3) and subtitle (15) languages | 18 |
-| Codec compatibility | 3 |
-| Selected file size | 2 |
-| Fresh tracker seeder and leecher counts | 3 |
+| Recent payload contributors, connection continuity, startup time and connected peers | 20 |
+| Advertised and verified piece coverage plus contiguous startup bytes | 15 |
+| Proximity to target vertical resolution | 15 |
+| Preferred audio and subtitle languages | 15 |
+| Local performance history | 5 |
+| Codec compatibility | 2 |
+| Selected file size | 1 |
+| Fresh tracker seeder and leecher counts | 2 |
 
 Full observed piece coverage is required. A peer advertisement cannot guarantee eventual delivery. The selector favors a fresh WebTorrent tracker announce, including a zero-seed report. Otherwise it uses a timestamped provider observation at 75% confidence. Confidence falls linearly to zero over five minutes. Unknown, stale, invalid or future counts add no points. Observations are never summed. No extra trackers or scrapes are enabled. The throughput reference defaults to 1 MiB/s when duration is unknown. Codec and quality hints come from filenames and release names. Use preferences.codecs for an allowed list of known codec labels and preferences.maxBytes for a hard file size limit. Unknown codec labels get a lower score.
 

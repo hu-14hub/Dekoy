@@ -32,6 +32,10 @@ try{
    providers.anirena=fixtureProvider(src)
    if(process.env.DEKOY_BENCH_ANIRENA==='only')for(const id of Object.keys(providers))if(id!=='anirena')delete providers[id]
   }
+  if(mode==='delayed')providers.nyaa={async discover(_,options){
+   await wait(2500,undefined,{signal:options.signal})
+   return fixture.discover()
+  }}
   const provider=createMultiProvider(providers)
   const player=createPlayer(()=>spawn(join(build,'bin/DekoyPlayer.exe'),['--bridge-source'],{env:{...process.env,LOCALAPPDATA:dir}}),
     undefined,provider,(discovery,value,signal,opts)=>prepareTorrent(discovery,value,signal,{...opts,durationSeconds:60,
@@ -49,6 +53,7 @@ try{
    return res.json()
   }
   try{
+   const cpu=process.cpuUsage()
    const start=performance.now()
    await post('torrent',{aniId:42,episode:1})
    let state
@@ -63,7 +68,8 @@ try{
    }else{
     assert.equal(state.state,'playing',state.message)
     if(fallback||process.env.DEKOY_BENCH_ANIRENA==='only')assert.equal(state.transfer.provider,'AniRena')
-    console.log(JSON.stringify({mode,source:state.transfer.provider,...state.transfer.timing,uploaded:src.uploaded}))
+    const {user,system}=process.cpuUsage(cpu)
+    console.log(JSON.stringify({mode,cpuMs:Math.round((user+system)/1000),rssMiB:Math.round(process.memoryUsage.rss()/1048576),source:state.transfer.provider,...state.transfer.timing,uploaded:src.uploaded}))
     await post('stop')
     while((await post('state')).state!=='stopped'){await wait(60);assert(performance.now()-start<35000)}
    }

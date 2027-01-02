@@ -52,7 +52,9 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   import('./streaming/torrent-engine.mjs'),import('./streaming/release-selector.mjs'),import('./streaming/stream-server.mjs')
  ])
  const {trackerEvidence,describe}=await import('./streaming/release-score.mjs')
- const result=await discovery.discover(value,{signal,enabled,movie,opportunistic:true,excluded,resolution:selectionOptions?.preferences?.resolution})
+ const lookup=(discovery.progressive??discovery.discover).bind(discovery)
+ const result=await lookup(value,{signal,enabled,movie,excluded,cache:engineOptions?.cache,
+  resolution:selectionOptions?.preferences?.resolution})
  signal.throwIfAborted()
  let releases=result.releases.filter(r=>!excluded.has(r.infoHash))
  if(!result.total&&result.providers){
@@ -67,8 +69,8 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
  try{
   const subtitles=await preferredSubtitles()
   if(preloading)resumeFraction=undefined
-  const select=(pool,cached=false,context=result)=>selectRelease(engine,{...context,releases:pool},{...selectionOptions,signal,
-   preferences:{durationSeconds,subtitles,resumeFraction,cached,rateLimit:engineOptions?.downloadLimit>0?engineOptions.downloadLimit:undefined,
+  const select=(pool,cached=false)=>selectRelease(engine,{...result,excluded,releases:pool},{...selectionOptions,signal,
+   preferences:{history:result.history,durationSeconds,subtitles,resumeFraction,cached,rateLimit:engineOptions?.downloadLimit>0?engineOptions.downloadLimit:undefined,
     preloadSeconds:preloading?bufferSeconds||10:0,...selectionOptions?.preferences},
    onBatch(first,last,total){stage('Connecting to peers ('+first+'-'+last+' of '+total+')')}
   })
@@ -76,7 +78,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   // A previous quality must not bypass selection after a settings change.
   const height=selectionOptions?.preferences?.resolution
   const matches=height&&releases.filter(r=>describe(r).resolution===height)
-  const prior=await engineOptions?.cache?.newest(matches?.length?matches:releases).catch(()=>null)
+  const prior=result.next?null:await engineOptions?.cache?.newest(matches?.length?matches:releases).catch(()=>null)
   try{
    if(prior){
     const previous=releases.find(r=>r.infoHash===prior)
@@ -87,35 +89,20 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
      releases=releases.filter(r=>r!==previous)
     }
    }
-   choice??=await select(releases)
+   choice??=await select(releases,!!result.cached)
   }
   catch(error){
    signal.throwIfAborted()
    if(!error.attempts)throw error
    const tried=new Set(result.releases.map(r=>r.infoHash))
-   let remaining=Math.max(0,(selectionOptions?.maxCandidates??60)-error.attempts.length)
-   if(result.late&&remaining){
-    const late=await result.late
-    signal.throwIfAborted()
-    const fresh=late.releases?.filter(r=>!tried.has(r.infoHash)&&!excluded.has(r.infoHash)).slice(0,remaining)
-    if(fresh?.length){
-     try{choice=await select(fresh,false,late)}
-     catch(failure){
-      signal.throwIfAborted()
-      if(!failure.attempts)throw failure
-      remaining-=failure.attempts.length
-      for(const r of fresh)tried.add(r.infoHash)
-     }
-    }
-   }
-   if(!choice){
-    if(!remaining||result.anime?.movie||result.expanded||!result.numbering?.aid||result.numbering.specialTitles)throw error
-    stage('Finding best release')
-    const extra=await discovery.discover(value,{signal,enabled,expand:true,resolution:height})
-    const batches=extra.releases.filter(r=>r.batch&&!tried.has(r.infoHash)&&!excluded.has(r.infoHash)).slice(0,remaining)
-    if(!batches.length)throw error
-    choice=await select(batches)
-   }
+   const remaining=Math.max(0,(selectionOptions?.maxCandidates??60)-error.attempts.length)
+   for(const attempt of error.attempts)tried.add(attempt.hash)
+   if(!remaining||result.anime?.movie||result.expanded||!result.numbering?.aid||result.numbering.specialTitles)throw error
+   stage('Finding best release')
+   const extra=await discovery.discover(value,{signal,enabled,expand:true,resolution:height})
+   const batches=extra.releases.filter(r=>r.batch&&!tried.has(r.infoHash)&&!excluded.has(r.infoHash)).slice(0,remaining)
+   if(!batches.length)throw error
+   choice=await select(batches)
   }
   result.cancel?.()
   excluded.add(choice.release.infoHash)
@@ -137,6 +124,8 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
   const stream=await openStream(choice,{signal,durationSeconds,bufferSeconds,resumeFraction,onBuffer(stats,target){
    stage('Buffering',{...metrics(stats),buffered:stats.buffered,target})
   }})
+  result.history?.success(choice.release,choice.headroom)
+  if(result.history&&!preloading)await engineOptions?.cache?.remember?.(value,choice,result).catch(()=>{})
   if(preloading)stream.session.hold(true)
   const times={connecting,selected,...choice.session.timings,playable:performance.now()}
   const timing=Object.fromEntries(Object.entries(times).map(([k,v])=>[k+'Ms',Math.round(v-started)]))
@@ -148,7 +137,7 @@ async function prepareTorrent(discovery,value,signal,{enabled,engineOptions,sele
    if(starving!=null)timing.rebufferMs+=Math.round(now-starving)
    starving=timing.firstFrameMs!=null&&update.state==='playing'&&update.starved?now:null
   }
-  return {...stream,timing,sampleFrame,headroom:choice.headroom,group,resolution,providerMask,metrics,subtitleRelease:{name:choice.file.name,group,resolution,animeToshoId:choice.release.providerIds?.animetosho}}
+  return {...stream,duration:choice.media.duration,timing,sampleFrame,headroom:choice.headroom,group,resolution,providerMask,metrics,subtitleRelease:{name:choice.file.name,group,resolution,animeToshoId:choice.release.providerIds?.animetosho}}
  }catch(error){
   result.cancel?.()
   await engine.close()
@@ -200,11 +189,12 @@ function streamHealth(update,stats){
  const complete=stats.state==='complete'
  const playing=update.state==='playing'&&update.position>0
  const ahead=update.cacheSeconds||0
- const slow=playing&&!complete&&remaining>8&&(update.starved||
+ const predicted=stats.risk>=.35&&ahead<9&&stats.speed<stats.rate&&stats.buffered<stats.rate*4
+ const slow=playing&&!complete&&remaining>8&&(update.starved||predicted||
   (ahead<3&&stats.speed<stats.rate*.75&&stats.buffered<stats.rate*2))
  const spare=playing&&remaining>0&&remaining<=90&&!update.starved&&
   (complete||ahead>=Math.min(25,remaining)&&stats.speed>=stats.rate*1.5)
- return {slow,spare,complete}
+ return {slow,spare,complete,predicted}
 }
 
 function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,prepareStream=prepareTorrent,{preferencesOnly=false,playbackCache}={}){
@@ -253,7 +243,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   if(now<job.sampleAt)return
   job.sampleAt=now+500
   const stats=job.stream.stats()
-  const {slow,spare,complete}=streamHealth(update,stats)
+  const {slow,spare,complete,predicted}=streamHealth(update,stats)
   if(warm&&(update.starved||update.duration-update.position>100||
      !complete&&update.cacheSeconds<8&&update.duration-update.position>10))discardNext()
   if(job.next!=null&&spare&&!warm&&(complete||!(job.options.engineOptions?.downloadLimit>0))){
@@ -266,7 +256,7 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
    return
   }
   job.slowSince??=now
-  if(job.attempt>=3||job.probe||now<job.retryAt||now-job.slowSince<(update.starved?5000:10000))return
+  if(job.attempt>=3||job.probe||now<job.retryAt||now-job.slowSince<(update.starved?2000:predicted?2500:6000))return
   // Keep the original stream alive until a distinct, sustainable alternative
   // is ready. Cancel speculative work if the active playback recovers.
   const probe=job.probe=new AbortController()
@@ -274,11 +264,15 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
   const deadline=setTimeout(()=>probe.abort(),20000).unref()
   const signal=AbortSignal.any([probe.signal,job.controller.signal])
   job.probing=prepareStream(releaseLookup,job.value,signal,{...job.options,enabled:job.enabled,excluded,
+   bufferSeconds:job.options.bufferSeconds||2,
    durationSeconds:update.duration,resumeFraction:update.position/update.duration,engineOptions:{...job.options.engineOptions,maxSessions:1},
-   selectionOptions:{...job.options.selectionOptions,maxCandidates:3}
+   selectionOptions:{...job.options.selectionOptions,maxCandidates:3,
+    preferences:{...job.options.selectionOptions?.preferences,recovery:true}}
   }).then(stream=>{
    if(signal.aborted||job!==torrent||!processHandle||job.failed||state.state!=='playing'||
-      !(stream.headroom>=1.1))return stream.close()
+      !(stream.headroom>=1.2)||Math.abs(state.position-update.position)>7||
+      !(Math.abs(stream.duration-update.duration)<=1.5)||
+      !streamHealth(state,job.stream.stats()).slow)return stream.close()
    job.replacement=stream
    job.excluded=excluded
    job.failed=true
@@ -451,7 +445,14 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
     if(active.has(update.state)){
      if(!job.started&&job.resume){
       if(update.state!=='paused')return
-      const {position,muted,fullscreen,paused}=job.resume
+      const {position,muted,fullscreen,paused,audioLang,subLang,playbackSpeed,volume}=job.resume
+      if(update.audioLang!==undefined){
+       const restore=(key,value)=>child.stdin.write('resume-'+key+' '+value+'\n')
+       if(/^[a-z]{2,3}$/.test(audioLang))restore('audio',audioLang)
+       if(/^[a-z]{2,3}$/.test(subLang))restore('sub',subLang)
+       if(playbackSpeed>=.1&&playbackSpeed<=4)restore('speed',playbackSpeed)
+       if(volume>=0&&volume<=100)child.stdin.write('volume '+volume+'\n')
+      }
       const seek=Math.max(0,Math.min(position,update.duration-.5))
       child.stdin.write('seek '+seek+'\nmute '+Number(muted)+'\nfullscreen '+Number(fullscreen)+'\npause '+Number(paused)+'\n')
       restored=true
@@ -460,7 +461,8 @@ function createPlayer(launch=launchPlayer,resolve=createResolver(),discovery,pre
      }
      job.started=true
      if(restored)update.restored=true
-     job.resume={position:update.position,muted:update.muted,fullscreen:update.fullscreen,paused:update.state==='paused'}
+     job.resume={position:update.position,audioLang:update.audioLang,subLang:update.subtitleId===0&&update.subtitleSearchDone?'off':update.subLang,
+      playbackSpeed:update.playbackSpeed,volume:update.volume,muted:update.muted,fullscreen:update.fullscreen,paused:update.state==='paused'}
      monitor(job,update)
     }
     update.attempt=job.attempt

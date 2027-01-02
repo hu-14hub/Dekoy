@@ -1,6 +1,6 @@
 import {embeddedSubtitles} from './subtitle-tracks.mjs'
 export const weights=Object.freeze({
- throughput:25,connectivity:28,availability:9,quality:12,language:18,codec:3,size:2,tracker:3
+ throughput:25,connectivity:20,availability:15,quality:15,language:15,history:5,codec:2,size:1,tracker:2
 })
 const clamp=n=>Math.max(0,Math.min(1,n))
 const aliases={jpn:'ja',eng:'en',japanese:'ja',english:'en',spa:'es',fra:'fr',deu:'de',ger:'de',ara:'ar',arabic:'ar','العربية':'ar','عربي':'ar','عربية':'ar',chi:'zh',zho:'zh',kor:'ko',por:'pt',fre:'fr',ita:'it',rus:'ru',hin:'hi',tur:'tr',ind:'id',tha:'th',vie:'vi',nld:'nl',dut:'nl',pol:'pl',fas:'fa',per:'fa'}
@@ -95,7 +95,8 @@ export function scoreRelease(media,live={},preferences={}){
   availability:complete?1:0.75*clamp(live.coverage||0)+0.25*clamp((live.buffered||0)/Math.min(media.bytes||Infinity,2*target)),
   quality:preferences.adaptiveQuality ? (media.resolution?Math.min(1,media.resolution/2160):.45) :
    media.resolution?Math.min(media.resolution/resolution,resolution/media.resolution):0.45,
-  language:(3*language(media.audio,audio)+15*subtitleScore)/weights.language,
+  language:(language(media.audio,audio)+5*subtitleScore)/6,
+  history:clamp(live.history??.5),
   codec:media.codec?(media.codec==='h264'?1:0.9):0.5,
   size:media.bytes?1/(1+media.bytes/1073741824):0.5,
   tracker:stats?stats.confidence*stats.seeders/(stats.seeders+stats.leechers+1):0

@@ -40,7 +40,7 @@ $files+=@(git -C $root ls-files ':(glob)streaming/*.cjs' ':(glob)streaming/*.mjs
 # Prevent a successful build that silently omits a new Smart Stream module.
 foreach ($module in 'tsukihime-client.cjs','release-discovery.cjs','animetosho-discovery.cjs',
     'nyaa-doh.cjs','nyaa-discovery.cjs','nekobt-discovery.cjs','anirena-client.cjs','anirena-discovery.cjs','multi-provider.cjs',
-    'release-selector.mjs','release-score.mjs','subtitle-tracks.mjs','arabic-subtitles.cjs',
+    'release-selector.mjs','stream-history.cjs','release-score.mjs','subtitle-tracks.mjs','arabic-subtitles.cjs',
     'subtitle-identity.cjs','subtitle-settings.cjs','subtitle-engine.cjs','subtitle-keys.cjs','subtitle-selection.cjs',
     'subtitle-archive.cjs','subtitle-text.cjs','animetosho-subtitles.cjs','opensubtitles.cjs',
     'subdl.cjs','subsource.cjs','wyzie.cjs','torrent-engine.mjs','peer-network.mjs','playback-cache.mjs','stream-server.mjs') {

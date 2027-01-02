@@ -60,6 +60,24 @@ function mp4(data){
  }
  return subs
 }
+// Probe only verified bytes. Unknown or truncated timing cannot justify a switch.
+export function mediaDuration(header){
+ try{
+  let seconds
+  if(header.readUInt32BE(0)===0x1a45dfa3){
+   const info=child(child(header,0x18538067,true),0x1549a966,true)
+   const scale=child(info,0x2ad7b1,true)
+   const ticks=child(info,0x4489,true)
+   const value=ticks.length===4?ticks.readFloatBE():ticks.readDoubleBE()
+   seconds=value*(scale?scale.readUIntBE(0,scale.length):1000000)/1e9
+  }else{
+   const h=child(child(header,'moov'),'mvhd')
+   const offset=h[0]===1?20:12
+   seconds=(h[0]===1?Number(h.readBigUInt64BE(24)):h.readUInt32BE(16))/h.readUInt32BE(offset)
+  }
+  if(seconds>0&&seconds<604800)return seconds
+ }catch{}
+}
 export function embeddedSubtitles(header){
  try{
   return header.readUInt32BE(0)===0x1a45dfa3?matroska(header):mp4(header)

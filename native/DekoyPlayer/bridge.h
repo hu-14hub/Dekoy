@@ -141,11 +141,41 @@ struct Bridge {
         check(mpv_set_property(mpv, key, MPV_FORMAT_FLAG, &v), key);
     }
 
+    // IDs are container-local. Only restore an unambiguous language on a new cut.
+    static std::string trackLanguage(mpv_handle* mpv,const std::string& key) {
+        char* raw=mpv_get_property_string(mpv,key.c_str());
+        if(!raw) return "";
+        std::string lang(raw);
+        mpv_free(raw);
+        if(lang.size()<2 || lang.size()>3 || lang=="und" ||
+           lang.find_first_not_of("abcdefghijklmnopqrstuvwxyz")!=lang.npos) return "";
+        return lang;
+    }
+    static void restoreLanguage(mpv_handle* mpv,bool audio,std::string_view lang) {
+        const char* property=audio?"aid":"sid";
+        if(!audio && lang=="off"){mpv_set_property_string(mpv,property,"no");return;}
+        int64_t count=0,match=0;
+        if(lang.empty() || mpv_get_property(mpv,"track-list/count",MPV_FORMAT_INT64,&count)<0 || count>256) return;
+        for(int64_t n=0;n<count;n++){
+            const auto key="track-list/"+std::to_string(n)+"/";
+            char* type=mpv_get_property_string(mpv,(key+"type").c_str());
+            if(!type) continue;
+            bool same=std::string_view(type)==(audio?"audio":"sub");
+            mpv_free(type);
+            if(!same || trackLanguage(mpv,key+"lang")!=lang) continue;
+            if(match || mpv_get_property(mpv,(key+"id").c_str(),MPV_FORMAT_INT64,&match)<0) return;
+        }
+        if(match>0) mpv_set_property(mpv,property,MPV_FORMAT_INT64,&match);
+    }
     void control(mpv_handle* mpv, HWND hwnd, std::string_view line) {
         auto split = line.find(' ');
         if (split == line.npos) throw std::runtime_error("Invalid control");
         auto key = line.substr(0, split);
         auto arg = line.substr(split + 1);
+        if(key=="resume-audio" || key=="resume-sub"){
+            restoreLanguage(mpv,key=="resume-audio",arg);
+            return;
+        }
         if (key=="heading") {
             auto tab=arg.find('\t');
             if (tab==arg.npos || !tab || tab>200 || arg.size()-tab-1>200)
@@ -218,6 +248,8 @@ struct Bridge {
         } else if (key == "volume" && value <= 100) {
             check(mpv_set_property(mpv, "volume", MPV_FORMAT_DOUBLE, &value), "volume");
             volumePreference.changed(value);
+        } else if (key=="resume-speed" && value>=0.1 && value<=4) {
+            mpv_set_property(mpv,"speed",MPV_FORMAT_DOUBLE,&value);
         } else if (key=="accent" && value<=0xffffff && value==UINT(value)) {
             accent=UINT(value);
         } else if (key=="countdown" && value<=1) {
@@ -273,9 +305,13 @@ struct Bridge {
         mpv_get_property(mpv,"paused-for-cache",MPV_FORMAT_FLAG,&buffering);
         paused = pause;
         muted = mute;
+        const auto audioLang=trackLanguage(mpv,"current-tracks/audio/lang");
+        const auto subLang=trackLanguage(mpv,"current-tracks/sub/lang");
+        double playbackSpeed=1;
+        mpv_get_property(mpv,"speed",MPV_FORMAT_DOUBLE,&playbackSpeed);
         const auto presented=firstPresent.load();
         emit("{\"v\":1,\"accentRGB\":%u,\"frameAgeMs\":%lld,\"headingUI\":1,\"transferUI\":1,\"providerUI\":3,\"state\":\"%s\",\"position\":%.3f,\"duration\":%.3f,"
-                    "\"cacheSeconds\":%.2f,\"starved\":%s,\"nextCanceled\":%s,"
+                    "\"audioLang\":\"%s\",\"subLang\":\"%s\",\"playbackSpeed\":%.3f,\"cacheSeconds\":%.2f,\"starved\":%s,\"nextCanceled\":%s,"
                     "\"skip\":\"%s\",\"skipEnd\":%.3f,\"countdown\":%d,"
                     "\"subtitleAlternates\":true,\"subtitleSearchDone\":%s,\"subtitleProviders\":true,\"needsArabic\":%s,\"externalArabic\":%s,\"arabicCue\":%s,\"animeToshoSubtitle\":%s,\"subdlSupported\":true,\"subdlSubtitle\":%s,\"subsourceSupported\":true,\"subsourceSubtitle\":%s,\"wyzieSupported\":true,\"wyzieSubtitle\":%s,"
                     "\"mono\":{\"ready\":%s,\"frames\":%u,\"signal\":%u,\"epoch\":%u},"
@@ -283,7 +319,7 @@ struct Bridge {
                     "\"autoSync\":{\"mode\":%d,\"status\":\"%s\",\"source\":\"%s\",\"confidence\":\"%s\",\"matches\":%d,\"indexedCues\":%zu,\"segments\":%zu},"
                     "\"syncCues\":[%zu,%zu],\"audioMatched\":%s,\"speechCues\":%zu,\"driftRate\":%.6f,\"autoSyncSeconds\":%.2f,\"subtitleId\":%lld,\"volume\":%.1f,\"muted\":%s,\"fullscreen\":%s}\n",
                     accent,presented ? static_cast<long long>(GetTickCount64()-presented) : -1LL,
-                    paused ? "paused" : "playing", position, duration, ahead,buffering?"true":"false",
+                    paused ? "paused" : "playing", position, duration,audioLang.c_str(),subLang.c_str(),playbackSpeed,ahead,buffering?"true":"false",
                     cues.canceled?"true":"false",prompt.kind,prompt.target,prompt.countdown,
                     searchDone?"true":"false",needsArabic?"true":"false",attached?"true":"false",visible?"true":"false",provider=="animetosho"?"true":"false",provider=="subdl"?"true":"false",provider=="subsource"?"true":"false",provider=="wyzie"?"true":"false",
                     mono.available()?"true":"false",mono.total(),mono.signalFrames(),mono.epoch(),

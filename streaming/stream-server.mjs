@@ -21,9 +21,19 @@ export function byteRange(header,size){
 
 // Avoid filling the entire file before launch. Allow a larger cushion on a
 // slower swarm and a much shorter one for seeks and container index probes.
-export function bufferTarget({size,duration,speed,remaining,seek}){
+// Require multiple observations before reacting to bursty piece delivery.
+export function deliveryRisk(samples,rate){
+ if(samples.length<5||!rate)return 0
+ const mean=samples.reduce((a,b)=>a+b,0)/samples.length
+ const low=samples.filter(n=>n<rate*.8).length
+ if(!low||mean>=rate*2)return 0
+ const variance=samples.reduce((a,b)=>a+(b-mean)**2,0)/samples.length
+ return Math.min(1,(low/samples.length)*(.5+Math.sqrt(variance)/rate))
+}
+export function bufferTarget({size,duration,speed,remaining,seek,risk=0}){
  const rate=duration>0?size/duration:512*KiB
- const seconds=speed>=rate*2?2:speed>=rate*1.35?4:speed>=rate?6:10
+ const base=speed>=rate*2?2:speed>=rate*1.35?4:speed>=rate?6:10
+ const seconds=seek||!risk?base:Math.max(base,Math.ceil(10+20*risk))
  const cap=seek?256*KiB:16*1024*KiB
  return Math.min(remaining,Math.ceil(size/8),cap,Math.max(64*KiB,Math.ceil(rate*seconds*(seek?0.25:1))))
 }
@@ -41,13 +51,19 @@ export async function openStream(choice,{signal,durationSeconds,resumeFraction,b
  const cancel=new AbortController()
  let host,active,closing,position=0,target=0,requests=0,duration=durationSeconds
  let speed=choice.live?.postHeaderBps, sampled=0
+ const samples=[]
+ const risk=()=>bufferSeconds||!duration?0:deliveryRisk(samples,rate())
  const rate=()=>duration>0?size/duration:512*KiB
  const steady=choice.live?.measuredMs>=1000&&choice.live.connectedFraction>=.95&&
   choice.live.coverage===1&&choice.headroom>=1.35
- function sample(){
+ function sample(snapshot){
   const now=performance.now()
   if(!sampled||now-sampled>=500){
-   const current=session.stats(position).bytesPerSecond||0
+   const {bytesPerSecond:current=0,buffered:ahead}=snapshot??session.stats(position)
+   if(ahead<rate()*15){
+    samples.push(current)
+    if(samples.length>10)samples.shift()
+   }else samples.length=0
    speed=speed==null?current:speed*.65+current*.35
    sampled=now
   }
@@ -71,15 +87,15 @@ export async function openStream(choice,{signal,durationSeconds,resumeFraction,b
  }
  function stats(){
   const current=session.stats(position)
-  return {...current,offset:position,target,requests,rate:rate(),speed:sample()}
+  return {...current,offset:position,target,requests,rate:rate(),speed:sample(current),risk:risk()}
  }
  function goal(start,remaining,seek){
   if(resumeFraction&&start===0)return Math.min(remaining,256*KiB)
   const speed=sample()
-  const target=bufferTarget({size,duration,speed,remaining,seek})
+  const target=bufferTarget({size,duration,speed,remaining,seek,risk:requests?risk():0})
   // Only shorten automatic startup after sustained delivery and a second
   // speed check. Keep fixed, unknown-rate and stalled streams conservative.
-  if(start===0&&!bufferSeconds&&duration>0&&steady&&speed>=rate()*1.35)
+  if(start===0&&!bufferSeconds&&!risk()&&duration>0&&steady&&speed>=rate()*1.35)
    return Math.min(target,Math.max(64*KiB,Math.ceil(rate()*3)))
   return target
  }
@@ -105,7 +121,7 @@ export async function openStream(choice,{signal,durationSeconds,resumeFraction,b
   requests++
   target=goal(start,length,start!==0)
   session.prioritize(start,target)
-  const source=session.read(start,end,()=>lookAheadBytes(rate(),sample()))
+  const source=session.read(start,end,()=>lookAheadBytes(rate(),risk()>.3?rate():sample()))
   res.flushHeaders()
   // pipeline propagates both socket backpressure and cancellation to WebTorrent.
   await pipeline(source,async function* gate(chunks){

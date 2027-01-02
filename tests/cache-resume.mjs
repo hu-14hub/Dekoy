@@ -10,6 +10,7 @@ import {join,resolve} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import WebTorrent from '../streaming/node_modules/webtorrent/index.js'
 import {createPlaybackCache} from '../streaming/playback-cache.mjs'
+import {createMultiProvider} from '../streaming/multi-provider.cjs'
 import {createPlayer,prepareTorrent} from '../player-process.cjs'
 import {createDekoyServer} from '../serve.cjs'
 
@@ -52,7 +53,11 @@ test('native partial resume across a new player service and page',async t=>{
  await once(seed,'seed')
  const requests=[],seeks=[]
  seed.on('wire',wire=>wire.on('request',i=>requests.push(i)))
- const discovery={discover:async()=>({anime:{},episode:892,releases:[{name:seed.name,infoHash:seed.infoHash}]})}
+ let offline=false
+ const discovery=createMultiProvider({nyaa:{discover:async()=>{
+  if(offline)throw Object.assign(Error('Offline fixture'),{status:503})
+  return {anime:{},episode:892,releases:[{id:1,name:seed.name,infoHash:seed.infoHash}]}
+ }}})
  async function start(){
   if(process.env.DEKOY_EMBEDDED_TEST==='1'){
    port=4180
@@ -150,6 +155,7 @@ test('native partial resume across a new player service and page',async t=>{
  await shutdown()
  const cached=new Set((await readdir(join(dir,'persistent',seed.infoHash))).filter(n=>n.endsWith('.piece')).map(n=>parseInt(n)))
  assert(cached.size>0&&cached.size<seed.pieces.length)
+ offline=true
  requests.length=0
  await start()
  await play(true)

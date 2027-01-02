@@ -19,7 +19,7 @@ export function createPlaybackCache(root,limit=5e9){
   return task
  }
  function entry(hash){
-  return {hash,path:join(root,hash),pieces:new Map(),time:0,pins:0,meta:0,discard:false}
+  return {hash,path:join(root,hash),pieces:new Map(),time:0,pins:0,meta:0,hint:0,discard:false}
  }
  async function load(){
   await mkdir(root,{recursive:true})
@@ -34,6 +34,12 @@ export function createPlaybackCache(root,limit=5e9){
     if(!item.isFile())continue
     const name=item.name,path=join(e.path,name)
     if(name==='writing'){await unlink(path);continue}
+    if(name==='match'){
+     e.hint=(await stat(path)).size
+     bytes+=e.hint
+     if(e.hint<=8192)try{e.match=JSON.parse(await readFile(path,'utf8'))}catch{}
+     continue
+    }
     const piece=name.match(pieceName)
     if(!piece&&name!=='info')continue
     const {size,mtimeMs}=await stat(path)
@@ -56,7 +62,8 @@ export function createPlaybackCache(root,limit=5e9){
   if(e.pins){e.discard=true;return}
   for(const i of e.pieces.keys())await drop(e,i)
   if(e.meta)await unlink(join(e.path,'info')).catch(err=>{if(err.code!=='ENOENT')throw err})
-  bytes-=e.meta
+  if(e.hint)await unlink(join(e.path,'match')).catch(err=>{if(err.code!=='ENOENT')throw err})
+  bytes-=e.meta+e.hint
   entries.delete(e.hash)
   await rmdir(e.path).catch(()=>{})
  }
@@ -161,6 +168,35 @@ export function createPlaybackCache(root,limit=5e9){
  }
  return {
   open,
+  // A routing hint is never evidence of playable data. The engine still checks
+  // the info hash, rehashes cached pieces and selects the exact episode.
+  remember:({aniId,episode},choice,result)=>run(async()=>{
+   const {infoHash,name,group,batch,providerIds}=choice.release
+   const e=entries.get(infoHash)
+   if(!e?.meta||!e.pins||e.discard||!providerIds)return
+   const hint={aniId,episode,name,group,batch,providerIds,movie:!!result.anime.movie,
+    numbering:choice.numbering,resolution:choice.media.resolution,file:choice.file.name,history:result.history?.snapshot()}
+   const data=Buffer.from(JSON.stringify(hint))
+   if(data.length>8192||bytes+data.length-e.hint>limit)return
+   await save(e,'match',data)
+   bytes+=data.length-e.hint
+   e.hint=data.length
+   e.match=hint
+  }),
+  lookup:({aniId,episode},allowed,resolution,history)=>run(()=>{
+   for(const e of entries.values())if(!e.discard)history?.restore(e.match?.history)
+   for(const e of [...entries.values()].sort((a,b)=>b.time-a.time)){
+    const h=e.match
+    if(!e.meta||e.pins||e.discard||!e.pieces.size||history?.evidence({infoHash:e.hash}).cooling||h?.aniId!==aniId||h.episode!==episode||
+       resolution&&h.resolution!==resolution||h.group!=null&&typeof h.group!=='string'||typeof h.name!=='string'||typeof h.file!=='string')continue
+    const ids=allowed.filter(id=>Object.hasOwn(h.providerIds??{},id))
+    if(!ids.length)continue
+    const providerIds=Object.fromEntries(ids.map(id=>[id,h.providerIds[id]]))
+    const release={name:h.name,infoHash:e.hash,batch:h.batch,group:h.group,providerIds,
+     provider:ids[0],id:providerIds[ids[0]],cachedFile:h.file,fileMatch:true}
+    return {cached:true,anime:{aniId,movie:h.movie},episode,numbering:h.numbering,total:1,releases:[release]}
+   }
+  }),
   newest:releases=>run(()=>releases.map(r=>entries.get(r.infoHash)).filter(e=>e?.meta&&!e.pins&&e.pieces.size)
    .sort((a,b)=>b.time-a.time)[0]?.hash),
   configure:budget=>run(async()=>{

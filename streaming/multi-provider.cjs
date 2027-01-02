@@ -8,6 +8,8 @@ const {createIdentityClient}=require('./media-identity.cjs')
 const {ProviderError}=require('./json-client.cjs')
 const {episodeKey}=require('../media-sources.cjs')
 
+const extra=/(?:^|[\s._\[\]()-])(?:ova|oad|specials?|recap|bonus|ncop|nced|s0{1,2}[ ._-]*e)\d*(?=$|[\s._\[\]()-])/i
+
 // Stable order for the native playback statistics bit mask.
 const providerNames=Object.freeze({tsukihime:'TsukiHime',animetosho:'AnimeTosho',nyaa:'Nyaa',nekobt:'nekoBT',anirena:'AniRena'})
 function validProviders(ids){
@@ -55,6 +57,7 @@ function defaultSources(){
 
 // Explicitly supplied providers form a closed set (e.g. private test fixtures).
 function createMultiProvider(sources=defaultSources()){
+ const history=require('./stream-history.cjs').createHistory()
  const entries=Object.keys(providerNames).filter(key=>sources[key])
  if(!entries.length)throw RangeError('No discovery providers')
  // Indexer file lists are optional. Only accept a matching info hash and
@@ -118,7 +121,7 @@ function createMultiProvider(sources=defaultSources()){
    providers:{...main.providers,...other.providers},total:unique.size,releases:[...unique.values()],
    scanned:main.scanned+other.scanned,truncated:main.truncated||other.truncated}
  }
- async function collect(value,{signal,expand=false,enabled,movie=false,resolution}={}){
+ async function collect(value,{signal,expand=false,enabled,movie=false,resolution,report}={}){
   if(!validProviders(enabled))throw RangeError('Invalid provider selection')
   const selected=entries.filter(id=>!enabled||enabled.includes(id))
   if(!selected.length)throw RangeError('No enabled providers')
@@ -130,17 +133,26 @@ function createMultiProvider(sources=defaultSources()){
   // Each adapter owns its mapping even if its downstream feed fails.
   const mappings={}
   const results=await Promise.all(selected.map(async source=>{
+   const began=performance.now()
    try{
     const data=await sources[source].discover(value,{signal:combined,expand,resolution,
-     onMapping:ids=>{mappings[source]=ids}})
+     onMapping:ids=>{
+      mappings[source]=ids
+      if(ids?.aniId===value.aniId&&ids.episode===value.episode)report?.(source,null,mappings)
+     }})
     if(data.anime?.aniId!=null&&data.anime.aniId!==value.aniId||
        data.episode!=null&&data.episode!==value.episode||!Array.isArray(data.releases)){
      delete mappings[source]
      throw new ProviderError('Mismatched provider response.')
     }
     mappings[source]??=data.numbering
+    history.provider(source,performance.now()-began,data.releases.length>0)
+    report?.(source,data,mappings)
     return {source,data}
-   }catch(error){return {source,error:failure(error)}}
+   }catch(error){
+    if(!combined.aborted)history.provider(source,performance.now()-began,null)
+    return {source,error:failure(error)}
+   }
   }))
   signal?.throwIfAborted()
   const numbering=mappings.animetosho??mappings.nyaa??mappings.nekobt??mappings.anirena
@@ -149,7 +161,6 @@ function createMultiProvider(sources=defaultSources()){
   if(value.episode===1&&(movie||numbering?.movie))anime.movie=true
   let scanned=0,truncated=false,duplicates=0,eid
   const errors=[]
-  const extra=/(?:^|[\s._\[\]()-])(?:ova|oad|specials?|recap|bonus|ncop|nced|s0{1,2}[ ._-]*e)\d*(?=$|[\s._\[\]()-])/i
   for(const {source,data,error} of results){
    if(error){
     errors.push(error)
@@ -185,7 +196,8 @@ function createMultiProvider(sources=defaultSources()){
   }
   // An episode feed can be empty even when a full season is indexed by aid.
   let expanded=false
-  if((unique.size<=2||expand)&&numbering?.aid&&!numbering.specialTitles&&animetosho?.batches&&
+  const originalCount=[...unique.values()].filter(row=>row.provider!=='anirena').length
+  if((originalCount<=2||expand)&&numbering?.aid&&!numbering.specialTitles&&animetosho?.batches&&
      [200,404,504].includes(providers.animetosho.status)&&!anime.movie){
    expanded=true
    try{
@@ -226,6 +238,66 @@ function createMultiProvider(sources=defaultSources()){
   return {anime,expanded,episode:value.episode,eid,numbering,providers,partial:errors.length>0,
    total:unique.size,scanned,truncated,duplicates,releases:[...unique.values()]}
  }
- return {discover}
+ // Playback consumes verified snapshots as providers finish. Metadata-only
+ // callers still get the complete, deterministically ordered result.
+ async function progressive(value,opts={}){
+  const {signal,excluded,enabled,cache,resolution}=opts
+  if(!episodeKey(value)||!validProviders(enabled))throw RangeError('Invalid discovery request')
+  signal?.throwIfAborted()
+  const controller=new AbortController()
+  const combined=signal?AbortSignal.any([signal,controller.signal]):controller.signal
+  const allowed=entries.filter(id=>!enabled||enabled.includes(id))
+  const rows=new Map(),completed=new Map()
+  let wake=Promise.withResolvers(),finished=false,last
+  const cancel=()=>controller.abort()
+  function publish(result){
+   last=result
+   wake.resolve()
+  }
+  function report(source,data,mappings){
+   if(data)completed.set(source,data)
+   const numbering=mappings.animetosho??mappings.nyaa??mappings.anirena??mappings.nekobt
+   // Never guess local numbering while an episode map is still pending.
+   if(!numbering&&!opts.movie&&!data?.anime?.movie&&allowed.some(id=>!completed.has(id)))return
+   if(numbering?.specialTitles)return
+   rows.clear()
+   const anime={aniId:value.aniId,movie:!!opts.movie}
+   for(const id of allowed){
+    const part=completed.get(id)
+    if(!part)continue
+    if(part.anime?.movie)anime.movie=true
+    for(const row of part.releases){
+     if(value.episode>0&&extra.test(row.name))continue
+     merge(rows,id,row)
+    }
+   }
+   const releases=[...rows.values()].filter(r=>!excluded?.has(r.infoHash))
+   if(releases.length)publish({episode:value.episode,anime,numbering,releases,total:releases.length})
+  }
+  collect(value,{...opts,signal:combined,report}).then(data=>{
+   finished=true
+   publish(data)
+  },error=>{
+   finished=true
+   publish({error})
+  })
+  async function next(){
+   if(!last&&finished)return
+   await wake.promise
+   signal?.throwIfAborted()
+   const result=last
+   last=undefined
+   wake=Promise.withResolvers()
+   if(result.error)throw result.error
+   return result
+  }
+  try{
+   const cached=await cache?.lookup?.(value,allowed,resolution,history).catch(()=>null)
+   signal?.throwIfAborted()
+   const first=cached&&!excluded?.has(cached.releases[0].infoHash)?cached:await next()
+   return {...first,next,cancel,history}
+  }catch(error){cancel();throw error}
+ }
+ return {discover,progressive}
 }
 module.exports={createMultiProvider,providerNames,validProviders}
