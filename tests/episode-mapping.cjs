@@ -18,6 +18,46 @@ function fixture(overrides={}){
 }
 const target=episode=>({aniId:42,episode})
 
+test('first-season offsets cannot redirect video or Arabic subtitles to later episodes',async()=>{
+ const {matchEpisode}=await import('../streaming/episode-matcher.mjs')
+ const {matches}=require('../streaming/subtitle-archive.cjs')
+ const {candidates}=require('../streaming/opensubtitles.cjs')
+ const episodes={},files=[]
+ for(let n=1;n<=79;n++){
+  episodes[n]={episode:n,anidbEid:100+n,seasonNumber:1,episodeNumber:n,absoluteEpisodeNumber:n+2}
+  files.push({name:'[Erai-raws] Ashita no Joe - '+String(n).padStart(2,'0')+' [1080p CR WEB-DL AVC EAC3][MultiSub].mkv',length:100})
+ }
+ const m=fixture({episodes,mappings:{anilist_id:42,anidb_id:55,imdb_id:'tt1234567'}})
+ for(let n=1;n<=79;n++){
+  const ids=await m.mapEpisode(target(n)),sub=await m.subtitleIdentity(target(n))
+  assert.equal(ids.absoluteEpisode,null)
+  assert.equal(sub.absoluteEpisode,null)
+  assert.equal(matchEpisode(files,{...ids,batch:true}),files[n-1])
+  assert.equal(matchEpisode(files,{...ids,absoluteEpisode:n+2,batch:true}),files[n-1])
+  assert.equal(matchEpisode(files.slice(n),ids),null)
+  assert(matches(n+'.srt',sub,true))
+  assert(!matches((n+2)+'.srt',sub,true))
+  const rows=[n,n+2].map(k=>({lang:'ara',season:1,episode:n,subtitleFileName:'Ashita no Joe - '+k,
+   url:'https://subs.strem.io/en/download/subencoding-stremio-utf8/src-api/file/'+k}))
+  assert.deepEqual(candidates(rows,sub),[rows[0]])
+  const numbered=rows.map((row,i)=>({...row,subtitleFileName:(n+2*i)+'.ara.srt'}))
+  assert.deepEqual(candidates(numbered,sub),[numbered[0]])
+ }
+ assert.equal((await m.mapEpisode(target(3),{numbering:'absolute'})).eid,101)
+})
+
+test('later seasons and split cours retain genuine absolute subtitle and video aliases',async()=>{
+ const {matches}=require('../streaming/subtitle-archive.cjs')
+ for(const [seasonNumber,episodeNumber,absoluteEpisodeNumber] of [[2,1,26],[1,12,12],[21,1,892]]){
+  const m=fixture({mappings:{anilist_id:42,anidb_id:55,imdb_id:'tt1234567'},
+   episodes:{1:{episode:1,anidbEid:101,seasonNumber,episodeNumber,absoluteEpisodeNumber}}})
+  const sub=await m.subtitleIdentity(target(1))
+  assert.equal((await m.mapEpisode(target(1))).absoluteEpisode,absoluteEpisodeNumber)
+  assert(matches(absoluteEpisodeNumber+'.srt',sub,true))
+  assert(matches('S'+seasonNumber+'E'+episodeNumber+'.ass',sub,true))
+ }
+})
+
 test('one cached anime index serves concurrent requests and explicit numbering modes',async()=>{
  const m=fixture()
  const ac=new AbortController()

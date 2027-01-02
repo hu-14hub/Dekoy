@@ -39,6 +39,8 @@ function aliases(titles){
 function compatible(name,identity,names){
  const {movie,season,episode,absoluteEpisode}=identity
  const text=name.replaceAll('_',' ')
+ const paired=text.match(/(?:^|\s-\s|\bep?\s*)(\d{1,5})\s*\((\d{1,5})\)/i)
+ if(paired&&!movie&&(+paired[2]!==absoluteEpisode||![episode,identity.ordinal].includes(+paired[1])))return false
  if(/\b(forced|signs|songs|commentary|trailer|sample|ncop|nced)\b/i.test(text))return false
  const markers=[...text.matchAll(/\b(?:s(\d{1,2})[ .-]*e|(\d{1,2})x|season[ .-]*(\d{1,2})[ .-]*episode[ .-]*)(\d{1,5})(?:v\d+)?(?!\d)/gi)]
  if(movie&&names.length){
@@ -47,15 +49,19 @@ function compatible(name,identity,names){
  }
  if(markers.length){
   const [marker]=markers
-  if(movie||markers.length>1||Number(marker[1]||marker[2]||marker[3])!==season||+marker[4]!==episode)return false
+  const s=Number(marker[1]||marker[2]||marker[3]),n=+marker[4]
+  const cumulative=n===identity.ordinal&&((s===season&&identity.cumulativeTag)||(s===1&&identity.firstSeasonTag))
+  if(movie||markers.length>1||(!cumulative&&(s!==season||n!==episode)))return false
   if(/^(?:e\d|[ .]*[-+&][ .]*e?\d{1,3}\b)/i.test(text.slice(marker.index+marker[0].length)))return false
   const prefix=normalize(text.slice(0,marker.index).replace(/\[[^\]]*\]/g,'').replace(/\b(?:19|20)\d\d\b/g,''))
   if(names.length&&prefix.length>=5&&!names.some(n=>prefix.includes(n)||n.includes(prefix)))return false
  }else{
   const tagged=text.match(/\b(?:s|season[ .-]*)(\d{1,2})\b/i)
   if(tagged&&+tagged[1]!==season)return false
-  const number=text.match(/(?:\bep?(?:isode)?[ .-]*|\s-\s)(\d{1,5})(?:v\d+)?\b/i)
-  if(number&&(movie||(+number[1]!==episode&&+number[1]!==absoluteEpisode)))return false
+  const number=text.match(/(?:\bep?(?:isode)?[ .-]*|\s-\s)(\d{1,5})(?:v\d+)?\b/i)||
+   (!movie&&text.match(/^(?:\[[^\]]+\]\s*)?(\d{1,5})(?:v\d+)?(?:[ .-](?:ara?|arabic))?\.(?:srt|ass|ssa|vtt)$/i))
+  if(number&&(movie||(+number[1]!==episode&&+number[1]!==absoluteEpisode&&
+    !(paired&&+number[1]===+paired[1]))))return false
  }
  return true
 }

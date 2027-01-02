@@ -215,6 +215,8 @@ Startup time runs from opening the probe to receiving a verified media header. A
 
 For split seasons, Smart Stream carries AniZip season, episode and unique absolute numbers into filename matching. Season-tagged files use the mapped season and episode. Part or cour labels allow local numbering. Regular episodes exclude OVA, OAD, recap and season-zero extras.
 
+When the regular episode key matches the first-season episode, Smart Stream and subtitle lookup discard a conflicting absolute filename alias. Explicit absolute lookups still use the original index. Run `node tests/episode-mapping.cjs` for mapping and subtitle regressions and `node tests/autosync-torrent.mjs --episodes` with the desktop closed for two private multi-file playback tests.
+
 The selector deduplicates by info hash and ranks metadata before opening at most four sessions in parallel. Each round favors a representative from each available provider before filling remaining slots by rank. A shared hash represents all its providers. It considers up to 60 candidates by default, advancing only when the current group has no viable choice. At 9 seconds a probe without peers or metadata stops. Connected or metadata-ready probes get up to 27 seconds total by default (configurable via maxProbeMs). The default transfer sample starts after the header and lasts 1.5 seconds unless the file completes or the probe deadline expires. The player shows batch progress and summarizes rejection reasons. Cancel with AbortSignal. Failed and losing sessions are stopped. Keep the chosen session for the consumer and stop it on completion. Each attempt records measured values or a rejection reason.
 
 The episode matcher accepts explicit season/episode tags, filenames with episode numbers and zero-based specials. Pass season when known and absoluteEpisode only with a confirmed numbering map. Multiple matches, conflicting season markers and missing numbers in series files are rejected. Movie mode accepts a single eligible video. Filename evidence is heuristic. The probe checks verified opening bytes for an EBML or MP4 family signature. It does not decode tracks or guarantee that a filename is accurate.
@@ -314,6 +316,24 @@ OpenSubtitles and AnimeTosho need no key. Use **Add key**, **Change key** or **R
 During episode playback press **C** for Subtitles. With automatic or Arabic preference and no embedded Arabic dialogue, DEKOY selects the highest-ranked match. Switch to any other provider-labelled Arabic track from the same search. Identical versions are grouped under their highest-ranked provider. When another language or embedded dialogue is playing, choose **Find Arabic subtitles**, then reopen Subtitles to pick a match. Each episode session runs at most one search. Local files opened without an episode identity still support **Add subtitle file** via **L**.
 
 Run **node tests/desktop.cjs --subtitle-settings** for temporary-profile credential and preference checks. **node tests/desktop.cjs --multi-subtitles** also checks selection of a second distinct version, manual search with English active, and provider filtering.
+
+### Arabic subtitles for split series
+
+For a later season or a split episode range, DEKOY can check TVmaze for an alternate series listing. The lookup uses the public anime title and a shortened series title. It requires a unique matching animated show with an IMDb ID and a unique matching episode title within one day of the mapped air date. A cumulative episode alias also requires agreement between the independent episode order and the parent season episode, with no occupied slot at the alias.
+
+The lookup is shared within one subtitle search. Existing enabled providers can retry a miss with verified numbering. AnimeTosho retains its AniDB checks and uses the alternate season and episode only for matching attachment labels. Arabic source hints affect probe order only. Conflicting season folders and ambiguous archives are rejected. The video selection and AutoSync clock do not use the fallback identities.
+
+Run `node --test tests/multi-subtitles.cjs tests/animetosho-subtitles.cjs` for simulated catalog, archive and attachment regressions.
+
+### AutoSync 2.0
+
+The native matcher uses media seconds and adjusts MPV sub-delay only. The existing Automatic, Offset only, Off and manual controls still apply. The normal offset estimate checks coverage, duration agreement, median absolute deviation, agreement between halves and improvement over zero. A distinctive, fully supported offset of at least 500 ms can lock after five reference or six speech pairs. Smaller corrections need seven or more. Strong ordinary estimates use 140 ms and 230 ms thresholds respectively. Uncertain matches retain the more conservative thresholds. Timing is inferred from boundaries, not the meaning of dialogue.
+
+The active audio ID invalidates the old automatic clock on a track switch. Reference scoring favors matching languages. When speech is available the initial reference is cross-checked in Automatic mode. A conflict over 550 ms drops automatic timing until reanalysis. Commentary is excluded from speech analysis when identified by title. The VAD model loads on demand. The diagnostic-only VAD test requests samples without a subtitle using DEKOY_VAD_PROBE.
+
+Automatic mode indexes sidecar timing asynchronously, with a 4 MiB / 20,000 cue cap. It keeps per-segment drift and uses recent distinctive matches to recover after cuts. Stable window centers can establish small clock differences across longer intervals. All timing maps are session-local. Rendering and provider conversions are separate from this index.
+
+Run `node tests/autosync-torrent.mjs` with DEKOY closed for generated MKVs in a private loopback swarm. The test uses temporary profiles, the desktop service and native player. It checks diagnosis, correction and retention after a seek. `--baseline` reports pre-upgrade timing without requiring the new error bounds. See also `node tests/desktop.cjs --audio-sync` for a simulated dub switch and `native/DekoyPlayer/test-ui.ps1` for the native matcher and UI tests.
 
 ### Provider Multi-Segment AutoSync (Phase 21.8)
 

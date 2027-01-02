@@ -532,7 +532,7 @@ int wmain(int argc,wchar_t** argv) {
         ui::SubtitleSync sync;
         double t=0;
         for (int i=0;i<15;++i) {
-            double d=mode==0?2:mode==1?12:mode==2?.2:mode==3?1:-1.25;
+            double d=mode==0?2:mode==1?12:mode==2?.1:mode==3?1:-1.25;
             for (int j=0;j<4;++j) {
                 sync.sample(t,{t-j*.5,t-j*.5+.7},{t-j*.5+d,t-j*.5+d+.7});
                 t+=.5;
@@ -541,6 +541,37 @@ int wmain(int argc,wchar_t** argv) {
             if (mode!=0) t+=.04*((i*i+3*i)%13);
         }
         if (sync.correction!=(mode==4?-1.25:0)) { std::fprintf(stderr,"sync %d: %.2f\n",mode,sync.correction); return 14; }
+    }
+    // A distinctive 300 ms shift should move, an isolated bad line should not.
+    for(double lag:{0.,.2,.3,-.3}){
+        ui::SubtitleSync sync;
+        for(int i=0;i<20;++i){
+            double t=1+i*2.4+(i%3)*.37;
+            double d=lag+(i==3?.95:0);
+            sync.sample(t,{t+d,t+d+1},{t,t+1});
+            double next=1+(i+1)*2.4+((i+1)%3)*.37;
+            for(double u=t+.5;u<next;u+=.5)sync.sample(u,{-1,-1},{-1,-1});
+        }
+        if(!sync.done || std::abs(sync.correction+lag)>.02)return 75;
+    }
+    // Read-only UTF-16, short WebVTT timestamps and overlapping ASS layers.
+    {
+        auto file=folder/L"index-utf16.vtt";
+        std::ofstream out(file,std::ios::binary);
+        out<<"\xff\xfe";
+        for(char c:std::string("WEBVTT\n\n01:02.125 --> 01:03.500\nLine\n"))out.put(c).put(0);
+        out.close();
+        ui::SubtitleSync sync;
+        sync.loadTimings(file);
+        if(sync.index.size()!=1 || sync.index[0].start!=62.125)return 76;
+        std::ofstream ass(folder/L"index-layers.ass");
+        ass<<"Dialogue: 0,0:00:03.00,0:00:05.00,Default,,0,0,0,,{\\k25}Song\n"
+             "Dialogue: 0,0:00:06.00,0:00:08.00,Default,,0,0,0,,Text\n"
+             "Dialogue: 1,0:00:06.00,0:00:08.00,Default,,0,0,0,,Text\n";
+        ass.close();
+        ui::SubtitleSync layers;
+        layers.loadTimings(folder/L"index-layers.ass");
+        if(layers.index.size()!=1 || layers.index.front().start!=6)return 77;
     }
     // Reacquire after an edit even when the earlier alignment is still
     // in the observation window. A seek must restore the correct segment.
@@ -676,12 +707,24 @@ int wmain(int argc,wchar_t** argv) {
             if (std::abs(sync.correction-.4-expected*10)>.04) return 40;
         }
     }
+    // A previously calibrated segment must retain its drift after a cut and seek.
+    {
+        ui::SubtitleSync s;
+        s.done=true;
+        s.rate=.01;s.anchor=0;s.from=0;s.to=80;s.matched=15;
+        s.accept(100,-5,9,false);
+        s.advance(60);
+        if(s.rate!=.01 || std::abs(s.correction-.6)>.01)return 78;
+        s.advance(110);
+        if(s.rate || s.correction!=-5)return 79;
+    }
     // A 0.1% clock mismatch only becomes distinguishable over minutes.
     {
         ui::SubtitleSync sync;
         double t=1;
         for (int i=0;i<210;++i) {
             sync.sample(t,{t*1.001,t*1.001+1},{t,t+1});
+            if(t>240 && !sync.rate)return 80;
             double next=t+1.8+.17*((i*i+3*i)%13);
             for (double u=t+.5;u<next;u+=.5) sync.sample(u,{-1,-1},{-1,-1});
             t=next;

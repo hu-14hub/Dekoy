@@ -39,6 +39,8 @@ export function matchEpisode(files,{episode,season,movie=false,absoluteEpisode,s
  }
  const eligible=videos.filter(f=>!extra.test(f.path||f.name))
  const matches=[]
+ // Fallback indexes can supply their own numbering without AniZip.
+ absoluteEpisode=identity.releaseAbsolute(episode,season,seasonEpisode,absoluteEpisode)
  const offset=absoluteEpisode!=null&&absoluteEpisode!==episode
  for(const file of eligible){
   const parsed=identify(file,movie)

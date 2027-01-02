@@ -62,6 +62,8 @@ Press **H** during playback to open **Video output**. Click **Cinematic HDR** or
 | F5 | Cycle Anime4K modes |
 | D | Toggle playback statistics |
 
+**Arabic AutoSync** uses a hidden reference track or local speech detection to adjust timing during playback. Automatic mode can follow gradual drift and changes between scenes. Switching audio tracks starts a fresh timing check. If the evidence conflicts, use **C → Subtitle settings → AutoSync → Analyze again** or adjust the delay manually. Your original subtitle files stay unchanged.
+
 Use **Settings → Subtitle providers** to configure Arabic subtitle searches and manage provider keys. For timing adjustments, see the [native player guide](native/DekoyPlayer/README.md#subtitle-settings).
 
 ## Settings

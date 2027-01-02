@@ -36,21 +36,33 @@ function createArabicSearch(options={}){
   const stop=new AbortController()
   const deadline=AbortSignal.timeout(options.timeoutMs??16000)
   const signal=AbortSignal.any(cancel?[cancel,deadline,stop.signal]:[deadline,stop.signal])
-  let identity,grace
-  const resolveIdentity=()=>identity??=mapping.subtitleIdentity(value,signal)
+  let identity,grace,lookupSeries,alternatives
+  const resolveIdentity=()=>identity??=mapping.subtitleIdentity(value,signal,lookup=>{lookupSeries=lookup})
+  async function alternateSeries(){
+   await resolveIdentity()
+   return alternatives??=lookupSeries?.()??[]
+  }
   const results=[]
   const jobs=sources.map(async(provider,index)=>{
    if(enabled&&!enabled.includes(provider.id))return
-   let query
+   let query,usedIdentity=false
    if(provider===animeTosho){
-    query={ids:await mapping.mapEpisode(value,{signal}),release}
+    query={ids:await mapping.mapEpisode(value,{signal}),release,alternateSeries}
    }else if(provider===openSubtitles){
     const mapped=await resolveIdentity()
     if(!mapped)return
+    usedIdentity=true
     query={identity:mapped,release}
-   }else query={resolveIdentity,release}
+   }else query={resolveIdentity:()=>{usedIdentity=true;return resolveIdentity()},release}
    // Keep each provider's ranked candidates and retry budget independent.
-   const track=await engine.find(provider.id,query,{signal,smart:true})
+   let track=await engine.find(provider.id,query,{signal,smart:true})
+   if(!track&&usedIdentity&&lookupSeries&&!signal.aborted){
+    for(const alternate of await alternateSeries()){
+     signal.throwIfAborted()
+     track=await engine.find(provider.id,{identity:alternate,release},{signal,smart:true})
+     if(track)break
+    }
+   }
    if(!track||signal.aborted)return
    results[index]=track
    // Allow slower providers to contribute without waiting out a stalled lookup.

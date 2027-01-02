@@ -47,6 +47,7 @@ class Speech {
     std::mutex mutex;
     unsigned generation=0;
     Detection latest;
+    std::atomic<bool> enabled{false};
     std::jthread worker;
 
     void publish(unsigned epoch,Detection value){
@@ -71,6 +72,8 @@ class Speech {
     }
 
     void run(std::stop_token stop,Mono& mono){
+        while(!enabled && !stop.stop_requested()) Sleep(20);
+        if(stop.stop_requested()) return;
         static const auto dir=initialize();
         Ort::Env env(ORT_LOGGING_LEVEL_ERROR,"DEKOY");
         Ort::SessionOptions opts;
@@ -98,6 +101,13 @@ class Speech {
         size_t used=64;
         double next=-1,begin=0;
         while(!stop.stop_requested()){
+            if(!enabled){
+                while(mono.pop(frame)){}
+                if(next>=0)publish(0,{});
+                next=-1;
+                Sleep(40);
+                continue;
+            }
             if(!mono.pop(frame)){ Sleep(8); continue; }
             if(epoch!=frame.generation || std::abs(frame.position-next)>.01){
                 epoch=frame.generation;
@@ -122,6 +132,7 @@ class Speech {
         }
     }
 public:
+    void enable(bool value){enabled=value;}
     void start(Mono& mono){
         if(GetEnvironmentVariableW(L"DEKOY_DISABLE_MONO",nullptr,0)) return;
         try {

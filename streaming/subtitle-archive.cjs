@@ -33,7 +33,17 @@ async function extract(data,identity,pack,signal){
       (entry.externalFileAttributes>>>16&0xf000)===0xa000)continue
    files.push(entry)
   }
-  const possible=files.filter(entry=>matches(entry.fileName.split('/').pop(),identity,pack||files.length>1))
+  const possible=files.filter(entry=>{
+   const parts=entry.fileName.split('/')
+   const name=parts.pop()
+   if(!identity.movie){
+    for(const part of parts){
+     const season=part.match(/(?:^|[ ._-])(?:season[ ._-]*|s)(\d{1,2})(?:$|[ ._-])/i)
+     if(season&&+season[1]!==identity.season)return false
+    }
+   }
+   return matches(name,identity,pack||files.length>1)
+  })
   if(possible.length!==1)return
   const entry=possible[0]
   const stream=await zip.openReadStreamPromise(entry)

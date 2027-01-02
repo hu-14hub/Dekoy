@@ -25,4 +25,11 @@ function containsTitle(name,titles){
  const text=normalize(name)
  return titles.some(t=>normalize(t).length>=5&&text.includes(normalize(t)))
 }
-module.exports={createIdentityClient,normalize,containsTitle}
+// A first-season release numbered from 1 has no earlier season to count.
+// Some indexes include preceding specials in the absolute number. Using it
+// as a filename alias would select another regular episode in the same pack.
+function releaseAbsolute(episode,season,seasonEpisode,absoluteEpisode){
+ if(season===1&&seasonEpisode===episode&&absoluteEpisode!==episode)return null
+ return absoluteEpisode
+}
+module.exports={createIdentityClient,normalize,containsTitle,releaseAbsolute}

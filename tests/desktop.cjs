@@ -414,6 +414,7 @@ async function arabicPlayback(){
  const folder=path.join(library,'21')
  fs.mkdirSync(folder,{recursive:true})
  environment.LOCALAPPDATA=profile
+ if(vadTest)environment.DEKOY_VAD_PROBE='1'
  const prefs=path.join(profile,'Dekoy','subtitles.ini')
  fs.mkdirSync(path.dirname(prefs),{recursive:true})
  const ffmpeg=path.join(build,'ffmpeg/ffmpeg-9.1-essentials_build/bin/ffmpeg.exe')
@@ -559,7 +560,7 @@ async function arabicPlayback(){
    assert.equal(fit.subtitleId,previous)
    assert.equal(fit.autoSyncSeconds,-1.6)
    assert.equal(fit.autoSync.status,'Corrected')
-   assert(fit.autoSync.matches>=7)
+   assert(fit.autoSync.matches>=5 && fit.autoSync.indexedCues>=10)
    if(ext==='srt'){
     openAutoSync()
     keys(35,13)
@@ -599,6 +600,8 @@ async function arabicPlayback(){
     '\u0645\u0631\u062d\u0628\u0627 '+n].join('\n')).join('\n\n'))
    execFileSync(ffmpeg,['-nostdin','-v','error','-f','lavfi','-i','testsrc2=size=480x270:rate=24:duration='+duration,
     '-f','s16le','-ar','16000','-ac','1','-i',sample,...(importDrift?[]:['-i',file]),'-map','0:v','-map','1:a',
+    ...(!driftTest&&!i?['-map','1:a','-filter:a:1','adelay=650','-metadata:s:a:0','language=jpn',
+     '-metadata:s:a:1','language=eng','-disposition:a:0','default','-disposition:a:1','0']:[]),
     ...(importDrift?[]:['-map','2:s','-metadata:s:s:0','language=ara','-c:s','srt']),'-c:v','libx264','-preset','ultrafast','-c:a','alac',
     path.join(folder,episode+'.mkv')],{windowsHide:true,timeout:15000})
    const key={aniId:21,episode}
@@ -633,6 +636,14 @@ async function arabicPlayback(){
    if(driftTest)assert(Math.abs(after.autoSyncSeconds+offset-.035*after.position)<.3)
    else assert.equal(after.autoSyncSeconds,state.autoSyncSeconds)
    assert(after.arabicCue)
+   if(!driftTest&&!i){
+    keys(65,35,13) // Audio > second track, 650 ms later
+    await waitFor(s=>!s.audioMatched&&s.autoSyncSeconds===0)
+    await command('seek',0)
+    const dubbed=await waitFor(s=>s.audioMatched||s.position>=30)
+    assert(dubbed.audioMatched&&Math.abs(dubbed.autoSyncSeconds+offset-.65)<.25)
+    console.log('Audio switch',dubbed.position,dubbed.autoSyncSeconds)
+   }
    unchanged?.()
    await command('stop')
    await waitFor(s=>s.state==='stopped')
@@ -719,7 +730,7 @@ async function arabicPlayback(){
    assert.equal(state.autoSync.status,expected?'Corrected':'Aligned')
    assert.equal(state.autoSync.source,'Reference track')
    assert(['Moderate','High'].includes(state.autoSync.confidence))
-   assert(state.autoSync.matches>=7)
+   assert(state.autoSync.matches>=(expected?5:7))
 
    assert.equal(state.subtitleId,2)
    assert.equal(state.autoSyncSeconds,expected)

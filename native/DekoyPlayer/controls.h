@@ -1,5 +1,6 @@
 #pragma once
 #include <mutex>
+#include <future>
 #include <map>
 #include <set>
 #include "subtitles.h"
@@ -72,7 +73,15 @@ class Mailbox {
     std::string selectedProvider;
     bool requested=false, finished=false;
     bool imported=false,selectedExternalArabic=false;
-    SubtitleSync sync;
+    SubtitleSync sync,validation;
+    std::future<std::vector<SubtitleSync::Cue>> indexing;
+    std::string indexingTrack;
+    int64_t syncAudio=0;
+    bool commentary=false,speechFallback=false,validated=false;
+    bool needsSpeech() const {
+        return !syncTarget.empty() && !commentary && !manualTiming && !syncFailed && syncMode!=2 &&
+            !(syncMode==1 && sync.done) && (syncReference.empty() || speechFallback || !validated);
+    }
     std::string syncTarget, syncReference;
     int syncMode=0;
     bool monitoring=false, manualTiming=false, syncFailed=false;
@@ -84,7 +93,7 @@ class Mailbox {
         else if (syncFailed) info.state="Sync unavailable";
         else if (syncTarget.empty()) info.state=preferred<0?"Manual track":"Waiting for Arabic";
         else {
-            info.source=syncReference.empty()?"Speech detection":"Reference track";
+            info.source=(syncReference.empty() || speechFallback)?"Speech detection":"Reference track";
             if (sync.done) {
                 info.state=sync.rate?"Tracking drift":sync.correction?"Corrected":"Aligned";
                 info.confidence=sync.confidence;
@@ -92,8 +101,9 @@ class Mailbox {
             }
             if (client.paused) info.state="Paused";
             else if (client.buffering) info.state="Buffering";
-            else if (syncReference.empty() && client.muted) info.state="Audio muted";
-            else if (syncReference.empty() && !audioReady) info.state="Waiting for audio";
+            else if ((syncReference.empty() || speechFallback) && commentary) info.state="Sync unavailable";
+            else if ((syncReference.empty() || speechFallback) && client.muted) info.state="Audio muted";
+            else if ((syncReference.empty() || speechFallback) && !audioReady) info.state="Waiting for audio";
             else if (sync.arabic.size()>=10 && std::max(sync.reference.size(),sync.speech.size())>=10) {
                 info.state="Checking timing";
                 info.confidence="Low";
@@ -114,6 +124,9 @@ class Mailbox {
         endMonitor(mpv);
         if (sync.correction && !manualTiming) mpv_set_property_string(mpv,"sub-delay","0");
         sync={};
+        validation={};
+        indexingTrack.clear();
+        validated=speechFallback=false;
         syncFailed=false;
         syncTarget.clear();
         syncReference.clear();
@@ -121,15 +134,17 @@ class Mailbox {
     void monitor(mpv_handle* mpv,double time,const audio::Detection& vad,unsigned epoch) {
         if (syncFailed || syncMode==2 || manualTiming || syncTarget.empty() || tracksDirty || property(mpv,"sid")!=syncTarget) return;
         if (sync.done && syncMode==1) return;
-        if (!syncReference.empty() && !monitoring) {
+        if(indexingTrack==syncTarget && indexing.valid() &&
+           indexing.wait_for(std::chrono::seconds(0))==std::future_status::ready){
+            try{sync.index=indexing.get();}catch(...){} // Live sampling remains available.
+        }
+        if (!syncReference.empty() && !monitoring && !speechFallback) {
             auto secondary=property(mpv,"secondary-sid");
             if ((secondary!="no" && secondary!="auto" && secondary!="unavailable") ||
                 mpv_set_property_string(mpv,"secondary-sub-visibility","no")<0 ||
                 mpv_set_property_string(mpv,"secondary-sid",syncReference.c_str())<0) {
-                syncFailed=true;
-                return;
-            }
-            monitoring=true;
+                speechFallback=true;
+            } else monitoring=true;
         }
         auto read=[&](const char* key){
             double v{};
@@ -141,13 +156,33 @@ class Mailbox {
         const double previous=sync.correction;
         if (monitoring) {
             if (epoch!=sync.epoch) {
+                validation={};
                 sync.epoch=epoch;
                 sync.arabic.clear();
                 sync.reference.clear();
                 sync.history.clear();
             }
             sync.sample(time,cue,{read("secondary-sub-start"),read("secondary-sub-end")});
-        } else
+            // Validate the initial clock independently. Never average incompatible cuts.
+            if(!validated && !commentary && !client.muted && vad.windows){
+                validation.allowDrift=false;
+                validation.sampleSpeech(time,cue,{vad.start,vad.end},epoch,vad.windows);
+                if(validation.done && sync.done){
+                    if(std::abs(validation.correction-sync.correction)>.55){
+                        // Conflicting sources: drop speculative timing rather than following
+                        // either clock blindly. The user can retry or choose a different track.
+                        sync={};
+                        syncFailed=true;
+                    } else validated=true;
+                } else if(validation.done && !sync.done && validation.speech.size()>=9){
+                    endMonitor(mpv);
+                    speechFallback=true;
+                    validation.index=std::move(sync.index);
+                    sync=std::move(validation);
+                    sync.allowDrift=syncMode==0;
+                } else if(sync.done && sync.reference.size()>=14) validated=true;
+            }
+        } else if(!commentary && !client.muted)
             sync.sampleSpeech(time,cue,{vad.start,vad.end},epoch,vad.windows);
         if (sync.correction!=previous &&
             mpv_set_property(mpv,"sub-delay",MPV_FORMAT_DOUBLE,&sync.correction)<0) {
@@ -166,6 +201,17 @@ class Mailbox {
         int64_t count{};
         if (mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count) < 0) return;
         const auto selectedId=property(mpv,"sid");
+        int spoken=0;
+        commentary=false;
+        for(int64_t n=0;n<count;++n){
+            auto key="track-list/"+std::to_string(n)+"/";
+            if(property(mpv,(key+"type").c_str())!="audio" ||
+               property(mpv,(key+"id").c_str())!=std::to_string(syncAudio)) continue;
+            spoken=languageIndex(property(mpv,(key+"lang").c_str()));
+            auto words=subtitleWords(wide(property(mpv,(key+"title").c_str())));
+            commentary=words.find(L" commentary ")!=words.npos;
+            break;
+        }
         imported=selectedExternalArabic=false;
         selectedProvider.clear();
         std::string match;
@@ -189,7 +235,8 @@ class Mailbox {
             bool sidecar=kind=="sub" && read("external")=="yes";
             if (kind=="sub" && !sidecar && language>0 && language!=arabic) {
                 int score=arabicPriority(subtitleWords(title),read("forced")=="yes",read("default")=="yes",true);
-                if (score && language==languageIndex("en")) score+=8;
+                if(score && language==spoken) score+=16;
+                else if (score && language==languageIndex("en")) score+=8;
                 if (score>referenceScore) { referenceScore=score; reference=id; }
             }
             if (kind=="sub" && !sidecar) {
@@ -255,7 +302,17 @@ class Mailbox {
                 resetMonitor(mpv);
                 if (syncMode==0) {
                     for (const auto& [file,id]:external)
-                        if (id==match) { sync.loadTimings(file); break; }
+                        if (id==match) {
+                            try{
+                                indexing=std::async(std::launch::async,[file]{
+                                    SubtitleSync reader;
+                                    reader.loadTimings(file);
+                                    return std::move(reader.index);
+                                });
+                                indexingTrack=id;
+                            }catch(...){} // A failed optional index must never stop playback.
+                            break;
+                        }
                 }
             }
             syncTarget=match;
@@ -471,9 +528,16 @@ public:
             }
         }
         client.prompt=cues.at(time,client.duration,client.speed,next);
-        if (tracksDirty) tracks(mpv);
         int64_t aid=0;
         mpv_get_property(mpv,"aid",MPV_FORMAT_INT64,&aid);
+        if(aid!=syncAudio){
+            syncAudio=aid;
+            resetMonitor(mpv);
+            tracksDirty=true;
+        }
+        if (tracksDirty) tracks(mpv);
+        static const bool probeSpeech=GetEnvironmentVariableW(L"DEKOY_VAD_PROBE",nullptr,0)!=0;
+        speech.enable((needsSpeech() || probeSpeech) && !client.muted && aid>0);
         mono.update(time,client.speed,aid,!client.paused&&!client.buffering,seek);
         auto vad=speech.snapshot(mono.epoch());
         monitor(mpv,time,vad,mono.epoch());

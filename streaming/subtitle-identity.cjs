@@ -78,4 +78,49 @@ function titleMatches(identity,title,year,tmdb){
   identity.titles.some(t=>normalize(t)===normalize(title))&&
   (!identity.tmdbId||!tmdb||Number(tmdb)===identity.tmdbId)
 }
-module.exports={createRecovery,titleMatches,valid}
+// A sequel may also have a standalone series ID. Require an independent
+// episode title and air date match before using a different catalog.
+function createSeriesLookup(options){
+ const api=createJsonClient({base:'https://api.tvmaze.com/',name:'TVmaze',attempts:1,timeoutMs:3000},options)
+ const rows=data=>Array.isArray(data)?data:[]
+ return async function alternatives(primary,title,entry,signal){
+  const date=Date.parse(entry.date)
+  const names=entry.titles.map(normalize).filter(Boolean)
+  if(!title||!Number.isFinite(date)||!names.length)return []
+  const base=title.replace(/\s+(?:[-–—]\s+.*|(?:season|part|cour)\s+\d+.*)$/i,'').trim()
+  for(const alias of new Set([title,base])){
+   if(normalize(alias).length<4)continue
+   const results=await api.get('search/shows?q='+encodeURIComponent(alias),rows,signal)
+   const shows=results.map(r=>r?.show).filter(s=>s?.type==='Animation'&&Number.isSafeInteger(s.id)&&
+    normalize(s.name)===normalize(alias)&&valid(s.externals?.imdb))
+   if(shows.length!==1)continue
+   const show=shows[0]
+   const episodes=(await api.get('shows/'+show.id+'/episodes',rows,signal)).filter(e=>
+    Number.isSafeInteger(e?.season)&&e.season>0&&Number.isSafeInteger(e.number)&&e.number>0)
+   const hits=episodes.filter(e=>names.includes(normalize(e.name))&&Math.abs(Date.parse(e.airdate)-date)<=86400000)
+   if(hits.length!==1)continue
+   const hit=hits[0],season=hit.season,episode=hit.number
+   if(show.externals.imdb===primary.imdb&&season===primary.season&&episode===primary.episode)continue
+   if(episodes.filter(e=>e.season===season&&e.number===episode).length!==1)continue
+   const titles=[...primary.titles,show.name]
+   const [series,subtitle]=show.name.split(': ')
+   if(subtitle)titles.push(series+' '+subtitle.split(/[\s-]+/).map(w=>w[0]).join(''))
+   const mapped={imdb:show.externals.imdb,titles,season,episode,absoluteEpisode:primary.absoluteEpisode,verifiedSeries:true}
+   const choices=[mapped]
+   // Cumulative numbering must agree with the original season episode.
+   const ordinal=episodes.indexOf(hit)+1
+   if(ordinal===primary.episode&&ordinal!==episode){
+    mapped.ordinal=ordinal
+    const vacant=s=>!episodes.some(e=>e.season===s&&e.number===ordinal)
+    if(vacant(season))mapped.cumulativeTag=true
+    if(season!==1&&vacant(1)){
+     mapped.firstSeasonTag=true
+     choices.push({...mapped,season:1,episode:ordinal,cumulativeTag:false})
+    }
+   }
+   return choices
+  }
+  return []
+ }
+}
+module.exports={createRecovery,titleMatches,valid,createSeriesLookup}

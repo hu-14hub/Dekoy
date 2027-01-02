@@ -1,8 +1,8 @@
 const {createJsonClient,ProviderError}=require('./json-client.cjs')
 const {episodeKey}=require('../media-sources.cjs')
 
-const {normalize}=require('./media-identity.cjs')
-const {createRecovery,valid}=require('./subtitle-identity.cjs')
+const {normalize,releaseAbsolute}=require('./media-identity.cjs')
+const {createRecovery,valid,createSeriesLookup}=require('./subtitle-identity.cjs')
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const special=k=>typeof k==='string'&&/^S[1-9]\d{0,4}$/.test(k)
 function positive(v){
@@ -41,8 +41,16 @@ function indexAnime(raw,aniId){
   year:positive(entries.get('1')?.date?.slice?.(0,4)),imdb:raw.mappings.imdb_id,movie:raw.mappings.type==='MOVIE',titles:Object.values(raw.titles||{}).filter(t=>typeof t==='string')}
 }
 
+// Keep explicit absolute lookup intact. Only expose safe aliases to video
+// and subtitle searches, using the same regular episode key for both.
+function releaseNumber(entry,absolute){
+ if(absolute.get(entry.absoluteEpisode)!==entry)return null
+ return releaseAbsolute(Number(entry.key),entry.season,entry.seasonEpisode,entry.absoluteEpisode)
+}
+
 function createEpisodeMapping(options){
  const recover=createRecovery(options)
+ const seriesLookup=createSeriesLookup(options)
  const {get}=createJsonClient({base:'https://api.ani.zip/mappings',name:'AniZip',spacing:1000,timeoutMs:12000},options)
  async function lookup(aniId,signal,requireAniDB=true){
   if(!episodeKey({aniId,episode:1}))throw RangeError('Invalid AniList ID')
@@ -66,7 +74,7 @@ function createEpisodeMapping(options){
   if(entry===null||entry?.conflict)throw new ProviderError('Ambiguous AniZip episode mapping.',409)
   if(!entry?.eid)throw missing('episode')
   return {aniId,episode,aid,...(movie&&episode===1?{movie:true}:{}),...(shifted?{fileEpisode:episode}:{}),eid:entry.eid,key:entry.key,
-   absoluteEpisode:entry.absoluteEpisode&&absolute.get(entry.absoluteEpisode)===entry?entry.absoluteEpisode:null,
+   absoluteEpisode:releaseNumber(entry,absolute),
    ...(entry.season&&entry.seasonEpisode?{season:entry.season,seasonEpisode:entry.seasonEpisode}:{})}
  }
  async function parentSpecial(identity,{signal}={}){
@@ -77,7 +85,7 @@ function createEpisodeMapping(options){
   return {aid,eid:hits[0].eid,specialTitles:identity.titles}
  }
  async function seriesTitles(aniId,signal){return (await lookup(aniId,signal)).titles}
- async function subtitleIdentity(value,signal){
+ async function subtitleIdentity(value,signal,onAlternatives){
   if(!episodeKey(value))return
   const anime=await lookup(value.aniId,signal,false)
   const {movie,entries,prologue,titles,absolute,tmdbId,name,year}=anime
@@ -87,8 +95,11 @@ function createEpisodeMapping(options){
   if(!imdb&&!tmdbId&&!(name&&year))return
   const identity=imdb?{imdb,titles}:{titles,name,year,tmdbId}
   if(movie)return {...identity,movie}
-  return {...identity,season:entry.season,episode:entry.seasonEpisode,
-    absoluteEpisode:absolute.get(entry.absoluteEpisode)===entry?entry.absoluteEpisode:null}
+  const primary={...identity,season:entry.season,episode:entry.seasonEpisode,
+    absoluteEpisode:releaseNumber(entry,absolute)}
+  if(entry.season>1||entry.seasonEpisode!==value.episode)
+   onAlternatives?.(()=>seriesLookup(primary,name,entry,signal))
+  return primary
  }
  return {mapAnime,mapEpisode,parentSpecial,seriesTitles,subtitleIdentity}
 }

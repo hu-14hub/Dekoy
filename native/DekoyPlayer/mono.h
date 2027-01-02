@@ -51,7 +51,13 @@ class Mono {
     std::mutex lock;
     std::array<Frame,100> ring{};
     unsigned head=0,count=0,generation=0;
-    double position=0,speed=1;
+    double position=0,speed=1,observed=0;
+    static double clockSeconds(){
+        LARGE_INTEGER now,freq;
+        QueryPerformanceFrequency(&freq);
+        QueryPerformanceCounter(&now);
+        return double(now.QuadPart)/freq.QuadPart;
+    }
     int64_t track=0;
     bool active=false;
     std::atomic<unsigned> frames{0},nonSilent{0};
@@ -89,7 +95,8 @@ class Mono {
             UINT32 n=0;
             DWORD flags=0;
             BYTE* raw=nullptr;
-            auto hr=capture->GetBuffer(&raw,&n,&flags,nullptr,nullptr);
+            UINT64 timestamp=0;
+            auto hr=capture->GetBuffer(&raw,&n,&flags,nullptr,&timestamp);
             if(FAILED(hr)) break;
             if(hr==AUDCLNT_S_BUFFER_EMPTY){ Sleep(8); continue; }
             {
@@ -100,7 +107,13 @@ class Mono {
                     next=-1;
                 }
                 if(active){
-                    if(next<0 || std::abs(next-position)>.25) next=position;
+                    // WASAPI timestamps the first sample in 100 ns QPC units.
+                    // Fall back to the media clock for invalid or stale timestamps.
+                    double age=timestamp*1e-7-observed;
+                    double packet=position;
+                    if(!(flags&AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) && std::abs(age)<.2)
+                        packet=std::max(0.,position+age*speed);
+                    if(next<0 || std::abs(next-packet)>.25) next=packet;
                     auto samples=reinterpret_cast<const int16_t*>(raw);
                     for(UINT32 i=0;i<n;++i){
                         frame.pcm[used++]=(flags&AUDCLNT_BUFFERFLAGS_SILENT)?0:samples[i];
@@ -143,6 +156,7 @@ public:
         active=playing;
         track=aid;
         position=time;
+        observed=clockSeconds();
         speed=rate;
     }
     bool pop(Frame& frame){

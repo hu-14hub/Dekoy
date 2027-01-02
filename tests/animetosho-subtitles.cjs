@@ -1,6 +1,8 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {createArabicDiscovery}=require('../streaming/arabic-subtitles.cjs')
+const {createSubtitleEngine}=require('../streaming/subtitle-engine.cjs')
+const {animeTosho}=require('../streaming/animetosho-subtitles.cjs')
 const {convert,unpack,videoFile}=require('../streaming/animetosho-subtitles.cjs')
 const ids={aid:20,eid:30,episode:1,season:2,seasonEpisode:5,absoluteEpisode:25}
 const video={aniId:42,episode:1}
@@ -9,6 +11,23 @@ const track={type:'subtitle',info:{language_code:'ara',name:'Arabic',format:'ASS
 const file={size:10,filename:'Show S02E05.mkv',attachments:[track]}
 const row={id:7,title:'[Group] Show S02E05',anidb_aid:20,anidb_eid:30,status:'unknown',info_hash:'a'.repeat(40)}
 const xz=Buffer.from('/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4ACBACpdABiCglwMZizdwI10n2AfLLohpxkLgdOxwOXasuSceiHDE6U27YBYGadAAAAAAJvJ2+yiaekfAAFGggEAAAA7uc5pscRn+wIAAAAABFla','base64')
+test('alternate series attachment still requires the exact episode and AniDB identity',async()=>{
+ const label='Show.S01E46.1080p.Shahid.WEB-DL'
+ const query={ids:{...ids,episode:6,season:17,seasonEpisode:46,absoluteEpisode:412},
+  alternateSeries:async()=>[{season:4,episode:6},{season:1,episode:46,titles:['Show']}]}
+ for(const [filename,eid,expected] of [[label+'.mkv',30,true],['Show.S01E47.mkv',30,false],[label+'.mkv',31,false]]){
+  const listing={...row,title:label}
+  const engine=createSubtitleEngine([animeTosho],{sleep:async()=>{},request:async url=>{
+   if(url.includes('?eid='))return Response.json([...Array.from({length:13},(_,i)=>({...row,id:100+i})),listing])
+   if(url===storage)return new Response(xz)
+   const id=Number(new URL(url).searchParams.get('id'))
+   return Response.json({...listing,id,anidb_eid:eid,files:[{...file,filename,torrent_id:id}]})
+  }})
+  const track=await engine.find('animetosho',query,{smart:true})
+  assert.equal(!!track,expected)
+  assert.equal(query.ids.season,17)
+ }
+})
 function fixture({rows=[row],files=[file],detail={},status=200,imdb,bytes=xz}={}){
  const calls=[]
  const find=createArabicDiscovery({keys:{get:async()=>undefined},includeProvider:true,sleep:async()=>{},request:async(url,{redirect})=>{

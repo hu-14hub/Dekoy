@@ -1,7 +1,27 @@
 const {createProviderClient,ProviderError}=require('./json-client.cjs')
 const {createKeyStore}=require('./subtitle-keys.cjs')
-
+const {matches}=require('./subtitle-archive.cjs')
 const {releaseScore,dialogueScore,selectionScore}=require('./subtitle-selection.cjs')
+
+// AnimeTosho already scopes results to a single AniDB episode. Some of its
+// attachments use the standalone series numbering rather than the parent.
+async function mapAttachments(ranked,query,signal){
+ const ids=query.ids
+ if(!query.alternateSeries||!ids?.season||ids.season===1&&ids.episode===ids.seasonEpisode)return
+ let alternatives
+ for(const candidate of ranked){
+  const label=candidate.row?.hint?.labels?.[0]
+  const marker=label?.match(/\bS(\d{1,2})[ ._-]*E(\d{1,5})\b/i)
+  if(!marker||(+marker[1]===ids.season&&+marker[2]===ids.seasonEpisode))continue
+  try{alternatives??=await query.alternateSeries()}catch{signal.throwIfAborted();return}
+  const mapped=alternatives.find(a=>a.season===+marker[1]&&a.episode===+marker[2]&&matches(label,a,true))
+  if(!mapped)continue
+  candidate.row={...candidate.row,ids:{...ids,season:mapped.season,seasonEpisode:mapped.episode}}
+  // Put probable Arabic tracks within the existing bounded probe budget.
+  // The adapter still verifies the actual attachment language and format.
+  if(/\b(?:shahid|ara|arabic)\b/i.test(label))candidate.probePriority=60
+ }
+}
 
 // One provider per lookup. Each adapter gets its own queue, cooldown and key scope.
 // search returns ordered {id, language, format} candidates. download returns clean SRT.
@@ -34,9 +54,14 @@ function createSubtitleEngine(factories,{keys=createKeyStore(),timeoutMs=16000,.
   const seen=new Set()
   let best
   const ranked=rows.map(row=>({row,match:smart?releaseScore(query.release,row?.hint):0}))
-  if(smart)ranked.sort((a,b)=>b.match-a.match)
+  if(smart&&id==='animetosho')await mapAttachments(ranked,query,signal)
+  if(smart)ranked.sort((a,b)=>b.match+(b.probePriority||0)-a.match-(a.probePriority||0))
   for(const {row,match} of ranked){
    if(!row?.id||row.language!=='ar'||row.format!=='srt'||seen.has(row.id))continue
+   // Alternate series searches must have episode evidence in a label or
+   // in the archive member selected by the existing provider adapter.
+   if(query.identity?.verifiedSeries&&!row.pack&&!row.requireEpisode&&
+      !row.hint?.labels?.some(label=>typeof label==='string'&&matches(label,query.identity,true)))continue
    seen.add(row.id)
    try{
     const text=await provider.download(row,signal)
